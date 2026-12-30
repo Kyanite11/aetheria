@@ -14,6 +14,7 @@ import { mesh } from './meshgrid';
 import { hallway } from './hallway';
 import { spectrum } from './spectrum';
 import { studio } from './studio';
+import { vinyl } from './vinyl';
 import { orbits } from './orbits';
 import { slinky } from './slinky';
 import { lattice } from './lattice';
@@ -61,7 +62,7 @@ export const ARTWORKS: ArtworkDef[] = [
   // Landscape
   horizon, aurora, caustics, nightdrive, rain,
   // Meters
-  spectrum, studio,
+  spectrum, vinyl, studio,
 ];
 // Pieces with depth get a slow camera drift (a Drift camera control), unless they already steer their own
 for (const a of ARTWORKS) {
