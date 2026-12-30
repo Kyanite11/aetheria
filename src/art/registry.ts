@@ -34,6 +34,7 @@ import { rings } from './rings';
 import { warp } from './warp';
 import { corona } from './corona';
 import { binary } from './binary';
+import { iris } from './iris';
 import { silk } from './silk';
 import { kaleido } from './kaleido';
 import { lightfall } from './lightfall';
@@ -54,7 +55,7 @@ export const ARTWORKS: ArtworkDef[] = [
   // Cosmos
   tunnel, rings, singularity, binary, corona, warp,
   // Form
-  orb, ferrofluid, bounce, hallway,
+  orb, iris, ferrofluid, bounce, hallway,
   // Painterly
   impression, nocturne, watercolor, sumi,
   // Poster

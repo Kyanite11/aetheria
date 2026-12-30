@@ -96,6 +96,7 @@ vec4 mus(float pitch, float ago) {
          + (textureLod(uMus, vec2(a.x, b.y) * s, 0.0) * g0.x + textureLod(uMus, b * s, 0.0) * g1.x) * g1.y;
   return r * (1.0 - smoothstep(6.5, 7.8, ago));
 }
+float played(vec4 m) { return clamp(m.r * m.r * 0.85 + m.g * 0.45, 0.0, 1.0); }
 void main() {
   vec2 ip = floor(gl_FragCoord.xy);
   float sheet = floor(ip.y / uGrid.y), n = sheet / max(uGrid.z - 1.0, 1.0);
@@ -109,17 +110,17 @@ void main() {
     pitch = 0.5 + 0.5 * X / (uSpan * 0.95);
     float ago = v * uLag + sheet * 0.5, S = sheet * 2.3;
     vec4 m = mus(pitch, ago);
-    float a = 0.45 + 0.6 * sin(0.75 * X + 0.23 * T + S) + 0.28 * sin(1.7 * X - 0.31 * T + 1.0 + S);
+    float a = mix(0.32, 0.6, sheet) + mix(0.40, 0.62, sheet) * sin(0.75 * X + 0.23 * T + S) + 0.22 * sin(1.7 * X - 0.31 * T + 1.0 + S);
     vec2 d = vec2(cos(a), sin(a)), q = vec2(-d.y, d.x);
     vec2 c = vec2(-0.5 * sheet, 0.17 * sin(0.8 * X - 0.33 * T - S) + 0.09 * sin(1.9 * X + 0.27 * T + 2.0) + 0.12 * sheet) * uBillow;
     float off = (0.20 * sin(w * 2.5 + X * 0.8 + 0.5 * T + S) + 0.08 * sin(w * 5.3 - X * 1.3 + 0.41 * T)) * uBillow;
     float swell = m.a * 0.34 * sin(X * 0.9 - w * 1.2 + 0.6 * T + S);
     // a fold spreads, leans over and settles as it travels
-    float lift = mix(m.r, m.b, smoothstep(0.1, 0.8, v)) * uAmp * 0.62 * (1.0 - 0.45 * v) * smoothstep(-0.02, 0.09, v) * (1.0 - 0.75 * sheet);
+    float lift = mix(m.r, m.b, smoothstep(0.1, 0.8, v)) * uAmp * 0.85 * (1.0 - 0.4 * v) * smoothstep(-0.02, 0.09, v) * (1.0 - 0.75 * sheet);
     float lean = 0.5 + 1.9 * v;
     vec2 zy = c + d * w + q * (off + swell) + (q * cos(lean) + d * sin(lean)) * lift * 0.7 + vec2(0.0, 0.45) * lift;
     p = vec3(X, zy.y - 0.12, zy.x);
-    glow = m.g * mix(1.0, 0.2, v) * (1.0 - 0.8 * sheet);
+    glow = played(m) * mix(1.0, 0.3, v) * (1.0 - 0.7 * sheet);
   } else if (uForm == 1) {
     // five ribbons, one per register, crossing in depth; notes run along each like a wave along a rope
     float X = (u - 0.5) * 2.6 * uSpan, k = sheet, w = (v - 0.5) * mix(1.0, 0.42, n);
@@ -127,14 +128,14 @@ void main() {
     vec4 m = mus(pitch, u * uLag);
     float ph = k * 1.7;
     float a = 0.3 + 0.95 * sin(0.7 * X + ph + 0.21 * T) + 0.5 * sin(1.3 * X - ph * 1.3 - 0.26 * T);
-    float y = (n - 0.5) * 0.5 + 0.34 * sin(0.62 * X + ph * 1.9 + 0.13 * T) * (0.6 + 0.6 * uBillow) + 0.13 * sin(1.5 * X - 0.3 * T + ph) * uBillow;
+    float y = (n - 0.5) * 1.0 - 0.12 + 0.40 * sin(0.62 * X + ph * 1.9 + 0.13 * T) * (0.6 + 0.6 * uBillow) + 0.13 * sin(1.5 * X - 0.3 * T + ph) * uBillow;
     float z = 0.8 * sin(ph * 1.3 + 0.55 * X + 0.17 * T) - 0.2;
     vec2 d = vec2(cos(a), sin(a)), q = vec2(-d.y, d.x);
     float off = 0.07 * uBillow * sin(v * 5.0 + X * 1.6 - 0.6 * T + ph);
-    float lift = m.b * uAmp * mix(0.85, 0.6, n);
+    float lift = mix(m.r, m.b, 0.5) * uAmp * mix(1.25, 1.0, n);
     vec2 zy = vec2(z, y) + d * w + q * off + vec2(0.25, 0.85) * lift;
     p = vec3(X, zy.y - 0.1, zy.x);
-    glow = m.g * (1.0 - 0.5 * u);
+    glow = played(m) * (1.0 - 0.45 * u);
   } else if (uForm == 2) {
     // a curtain: threads hang down, pitch from left to right; a note gathers the cloth at the rail and the fold falls to the hem
     float X = (u - 0.5) * 2.5 * uSpan;
@@ -145,9 +146,9 @@ void main() {
     float g2 = 17.0 * X + 1.4 * sin(1.3 * X - 0.11 * T) + 0.7 * sin(v * 3.0 + 0.3 * T);
     float fold = mix(m.r, m.b, v * 0.8) * uAmp;
     p = vec3(X + (0.21 * cos(g) + 0.05 * cos(g2)) * uBillow * hang + sway * v * uBillow, 1.55 - 2.55 * v, (0.34 * sin(g) + 0.08 * sin(g2)) * uBillow * hang);
-    p.z += fold * 0.8 * hang; p.x += sin(g * 0.5 + v * 2.0) * fold * 0.16; p.y += fold * 0.34 * v * v + 0.10 * sin(X * 1.1 + 0.2 * T) * v;
+    p.z += fold * 1.3 * hang; p.x += sin(g * 0.5 + v * 2.0) * fold * 0.30; p.y += fold * 0.8 * v * v + 0.10 * sin(X * 1.1 + 0.2 * T) * v;
     p.x += m.a * 0.10 * sin(1.2 * X - v * 2.5 + 0.7 * T) * v; p.z += m.a * 0.3 * sin(0.8 * X - v * 2.0 + 0.5 * T) * v;
-    glow = m.g * (1.0 - 0.55 * v);
+    glow = min(played(m) * 1.5, 1.0);
   } else if (uForm == 3) {
     // one closed ribbon tied into a trefoil; low notes on one side of the loop, high ones on the other
     float s = u * TAU, tube = 3.0 * s, c2 = cos(2.0 * s), s2 = sin(2.0 * s);
@@ -157,17 +158,17 @@ void main() {
     vec3 c = vec3((2.0 + cos(tube)) * c2, (2.0 + cos(tube)) * s2, 1.15 * sin(tube)) * 0.47;
     vec3 t = normalize(vec3(-2.0 * (2.0 + cos(tube)) * s2 - 3.0 * sin(tube) * c2, 2.0 * (2.0 + cos(tube)) * c2 - 3.0 * sin(tube) * s2, 3.45 * cos(tube)));
     vec3 b = normalize(cross(t, e)); e = cross(b, t);
-    float w = (v - 0.5) * (0.62 + 0.12 * sin(s * 2.0 + 0.3 * T)), a = s + 0.35 * T + 0.5 * sin(s * 2.0 - 0.2 * T) + w * 1.4 * uBillow;
+    float w = (v - 0.5) * (0.62 + 0.12 * sin(s * 2.0 + 0.3 * T)) * (0.76 + 0.24 * cos(tube)), a = s + 0.35 * T + 0.5 * sin(s * 2.0 - 0.2 * T) + w * 1.4 * uBillow;
     vec3 d = b * cos(a) + e * sin(a), q = e * cos(a) - b * sin(a);
     float lift = mix(m.r, m.b, 0.4) * uAmp;
-    p = c + d * w + q * (0.05 * uBillow * sin(v * 6.0 + s * 4.0 - 0.6 * T) + m.a * 0.10 * sin(s * 2.0 + 0.7 * T)) + (q * 0.45 * (0.3 + v) + d * 0.35 * (v - 0.2)) * lift;
-    glow = m.g * mix(1.0, 0.4, v);
+    p = c + d * w + q * (0.05 * uBillow * sin(v * 6.0 + s * 4.0 - 0.6 * T) + m.a * 0.10 * sin(s * 2.0 + 0.7 * T)) + (q * 0.60 * (0.3 + v) + d * 0.50 * (v - 0.2)) * lift;
+    glow = played(m) * mix(1.0, 0.5, v);
   } else if (uForm == 4) {
     // a rose from above: every petal is a pitch, big low ones outside, small high ones in the heart. A note opens its petal.
     float r = 1.0 - n, x = u * 2.0 - 1.0, ax = abs(x), k = uGrid.z - 1.0 - sheet;
     pitch = 1.0 - r;
     vec4 m = mus(pitch, v * 0.5);
-    float open = mix(0.10, 1.22, pow(r, 0.75)) + 0.05 * sin(0.4 * T + k * 1.3) + (mix(m.r, m.b, 0.4) * 0.55 + m.g * 0.12) * uAmp * (0.4 + 0.6 * r) + m.a * 0.10 * r;
+    float open = mix(0.10, 1.22, pow(r, 0.75)) + 0.05 * sin(0.4 * T + k * 1.3) + (mix(m.r, m.b, 0.3) * 0.85 + m.g * 0.2) * uAmp * (0.4 + 0.6 * r) + m.a * 0.10 * r;
     float len = mix(0.50, 1.12, r) * (0.75 + 0.25 * uBillow), half_ = mix(1.55, 0.60, pow(r, 0.7));
     float vv = v * (1.0 - 0.30 * ax * ax * ax + 0.05 * exp(-x * x * 14.0) * v);
     float ang = open * (0.45 + 0.62 * vv) + (0.75 + 0.35 * sin(k * 2.1)) * pow(vv, 5.0) * mix(0.45, 1.0, r);
@@ -178,7 +179,7 @@ void main() {
     float ruff = vv * vv * (0.035 * sin(x * 5.0 + k * 2.7 + 0.5 * T) + 0.02 * sin(x * 11.0 - k * 1.1 - 0.4 * T)) * uBillow * (0.4 + r);
     rad = rad * cup + ruff * 0.6; hgt += ruff + x * x * 0.10 * r * vv - 0.30 * r;
     p = vec3(rad * cos(az), hgt - 0.12, rad * sin(az)) * 1.05;
-    glow = m.g * (0.35 + 0.65 * v);
+    glow = played(m) * (0.35 + 0.65 * v);
   } else {
     // a twisted cord that comes apart into single strands, one pitch each: low at the bottom, high at the top
     float X = (u - 0.5) * 2.6 * uSpan, g = smoothstep(0.10, 0.95, u + 0.05 * sin(0.2 * T)), q = v - 0.5;
@@ -190,8 +191,8 @@ void main() {
     vec3 fan = vec3(X, q * 2.3 + 0.16 * uBillow * sin(b) + 0.07 * uBillow * sin(2.3 * b - 0.5 * T), 0.75 * uBillow * sin(q * 4.0 + 0.8 * X - 0.3 * T));
     p = mix(cord, fan, g);
     float lift = m.r * uAmp;
-    p.y += lift * 0.34 * mix(0.35, 1.0, g) + m.a * 0.12 * g * sin(X * 1.2 - 0.8 * T); p.z += lift * 0.4 * g;
-    glow = clamp(m.g * 0.8 + m.r * 0.5, 0.0, 1.0);
+    p.y += lift * 0.52 * mix(0.35, 1.0, g) + m.a * 0.12 * g * sin(X * 1.2 - 0.8 * T); p.z += lift * 0.4 * g;
+    glow = played(m);
   }
   fragColor = vec4(p, floor(clamp(pitch, 0.0, 1.0) * 255.0) + clamp(glow, 0.0, 1.0) * 0.98);
 }`;
@@ -250,10 +251,10 @@ void main() {
   float sh = uShimmer * smoothstep(0.3, 0.9, pitch) * pow(0.5 + 0.5 * sin(run * 6.2831853 + rnd * 40.0 - uT * (1.6 + rnd)), 14.0) * mix(0.12, line, fine);
   // colour stays in the shadows and the light only touches the folds
   vec3 lit = c * 1.25 + uLit * 0.10, hot = mix(c * 1.6, uLit, 0.35);
-  vec3 col = c * (0.062 * dens + uBody * (0.30 * d1 * d1 + 0.06 * d2)) * (0.75 + 0.25 * pitch)
-           + lit * uSheen * uBody * (1.0 * s1 + 0.55 * s2)
+  vec3 col = c * (0.050 * dens + uBody * (0.22 * d1 * d1 + 0.05 * d2)) * (0.75 + 0.25 * pitch)
+           + lit * uSheen * uBody * (1.0 * s1 + 0.55 * s2) * (0.55 + 0.9 * glow)
            + hot * sh * 0.22 * min(dens, 4.0)
-           + hot * glow * (0.085 * dens + uBody * 0.55 * d1 * d1);
+           + hot * glow * (0.12 * dens + uBody * (0.16 + 0.75 * d1 * d1));
   // a soft hem, with a finer brighter line where the cloth is stitched
   float edge = uRim > 0.5 ? min((1.0 - vC.y) * 0.8, min(vC.x, 1.0 - vC.x)) : min(vC.y, 1.0 - vC.y);
   float hem = smoothstep(0.0, uRim > 0.5 ? 0.035 : 0.05, edge);
@@ -301,7 +302,7 @@ void main() {
   vec3 c = pitch < 0.5 ? mix(uLow, uMid, smoothstep(0.0, 1.0, pitch * 2.0)) : mix(uMid, uHigh, smoothstep(0.0, 1.0, pitch * 2.0 - 1.0));
   float a = clamp(vPxHalf + 0.5 - abs(vSide), 0.0, 1.0) * vInfo.z;
   float round_ = 0.55 + 0.45 * (1.0 - vSide * vSide / (vPxHalf * vPxHalf + 1.0));
-  vec3 col = c * (0.26 + 0.25 * uSheen) * round_ + mix(c * 1.6, uLit, 0.3) * glow * (0.5 + 1.2 * uSheen);
+  vec3 col = c * (0.18 + 0.2 * uSheen) * round_ + mix(c * 1.6, uLit, 0.3) * glow * (0.9 + 1.2 * uSheen);
   a *= mix(0.45, 1.0, smoothstep(0.05, 0.5, vAlong)); // the cord is many strands deep
   a *= smoothstep(0.0, 0.06, min(vAlong, 1.0 - vAlong) + 0.02);
   fragColor = vec4(col * a * uGain, a * 0.55);
