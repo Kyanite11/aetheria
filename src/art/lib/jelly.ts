@@ -35,6 +35,8 @@ export interface Species {
   body: number;
   /** Seconds one stroke takes, relative. */
   pace: number;
+  /** 1 = the tentacles hang in tufts under the bell. */
+  mane: number;
   /** How many times the pitch range repeats around the bell. */
   sym: number;
 }
@@ -60,6 +62,7 @@ uniform float uPx, uTime, uGlow;
 uniform vec4 uBell;   // lappets, lappet depth, sym, guides
 uniform vec4 uArm;    // arms, width, ruffle, length
 uniform vec4 uTent;   // tentacles, width, length, lights
+uniform float uMane;  // 1 = tentacles in eight thick tufts under the bell instead of along its rim
 ` + TRAIL_GLSL + `
 out vec3 vN;
 out vec3 vP;
@@ -99,7 +102,7 @@ void bell(float s, float az, float depth, out vec3 p, out vec3 n, out float sq) 
   vec4 q = curve(row, se);
   sq = q.w;
   // the squeezed bell folds into soft pleats
-  float m = uBell.x * 0.5, amp = 0.055 * q.w * smoothstep(0.25, 0.95, s);
+  float m = uBell.x * 0.5, amp = 0.034 * q.w * smoothstep(0.25, 0.95, s);
   float a = az * TAU, r = max(q.x, 1e-4);
   float dr = amp * cos(a * m), ddr = -amp * m * sin(a * m);
   vec3 R = iSide.xyz * cos(a) + cross(iUp.xyz, iSide.xyz) * sin(a);
@@ -176,14 +179,15 @@ void main() {
     float G = uBell.w, j = h1(id * 1.31 + seed), az = (id + 0.15 + 0.7 * j) / uTent.x;
     float x = az * G, g0 = floor(x), t = x - g0;
     int ra = row + 2 + int(g0 + 0.5), rb = row + 2 + int(mod(g0 + 1.0, G) + 0.5);
-    float tl = 0.45 + 0.55 * h1(id * 3.77 + seed * 2.0);
+    float j2 = h1(id * 3.77 + seed * 2.0), tl = mix(0.45 + 0.55 * j2, 0.22 + 0.78 * j2 * j2, uMane);
+    if (uMane > 0.5) { float q = az * 8.0; az = (floor(q) + 0.5 + (fract(q) - 0.5) * (0.55 + 0.35 * j2)) / 8.0; }
     float w = u * tl;
     vec3 pa, ta, pb, tb, root, rn;
     strand(ra, w, pa, ta); strand(rb, w, pb, tb);
     p = mix(pa, pb, t);
     vec3 T = normalize(mix(ta, tb, t) + vec3(1e-5));
     vec3 r0 = mix(cell(ra, 0).xyz, cell(rb, 0).xyz, t);
-    bell(0.985, az, 0.0, root, rn, sq);
+    bell(mix(0.985, 0.55 + 0.43 * h1(id * 7.13), uMane), az, 0.10 * uMane, root, rn, sq);
     p += (root - r0) * pow(1.0 - w, 3.0);
     // each hangs its own way
     float am = R * 0.11 * w * (1.0 - 0.3 * w);
@@ -218,7 +222,7 @@ flat in vec4 vI;
 in vec2 vS;
 uniform vec3 uEye, uSun;
 uniform vec3 uBellA, uBellB, uHeart, uNote, uHaze;
-uniform float uGlow, uSolid, uHeartAmt, uPattern, uCanals, uArms;
+uniform float uTentGain, uGlow, uSolid, uHeartAmt, uPattern, uCanals, uArms;
 const float TAU = 6.2831853;
 // light of strength x: amber where it is faint, cream where it is strong
 vec3 warm(float x) { return mix(mix(uHeart, uNote, 0.35), uNote, smoothstep(0.05, 0.75, x)) * x; }
@@ -299,7 +303,7 @@ void main() {
     vec3 ac = mix(uHeart, bellC, 0.18 + 0.35 * u);
     float along = smoothstep(0.0, 0.16, u) * smoothstep(1.0, 0.72, u);
     c = ac * ((shell * 0.26 + silk * 0.30) * fold * (0.4 + 0.6 * av) + 0.22 * lace + 0.10 * exp(-av * av * 60.0)) * (0.55 + 0.45 * (0.5 + 0.5 * N.y)) * edge;
-    c += mix(ac, uNote, 0.6) * (light * 0.8 + hit * 0.4) * (0.10 + shell * 0.6 + silk * 0.5 + 0.35 * lace) * edge;
+    c += mix(ac, uNote, 0.6) * (light * 0.55 + hit * 0.4) * (0.10 + shell * 0.6 + silk * 0.5 + 0.35 * lace) * edge;
     c *= along;
     a = 0.02 * edge * along;
   } else if (part == 5) {
@@ -310,12 +314,12 @@ void main() {
     float g = exp(-v * v * 5.0);
     float beads = 0.8 + 0.2 * cos(vS.x * 90.0) * (1.0 - smoothstep(0.004, 0.012, vS.y));
     c = mix(bellC, uHeart, 0.25) * g * 0.17 * beads;
-    c += warm(g * (light * light * 0.5 + hit * 1.15));
+    c += warm(g * (light * light * 0.5 + hit * 1.15)) * uTentGain;
     c *= vL.w;
   }
   // far animals sink into the color of the water
   float lum = dot(c, vec3(0.3, 0.55, 0.15));
-  c = mix(c, uHaze * lum * 1.6, vI.z * 0.72) * (1.0 - 0.62 * vI.z);
+  c = mix(c, uHaze * lum * 2.2, vI.z * 0.28) * (1.0 - 0.70 * vI.z);
   fragColor = vec4(max(c, 0.0) * vI.w, clamp(a * vI.w * (1.0 - vI.z * 0.5), 0.0, 1.0));
 }`;
 
@@ -366,19 +370,20 @@ void main() {
   float far = length(dir);
   dir /= max(far, 1e-3);
   float beams = vnoise(dir * 5.5 + vec2(uTime * 0.05, 3.0)) * 0.6 + vnoise(dir * 13.0 - vec2(uTime * 0.07, uTime * 0.03)) * 0.4;
-  beams = smoothstep(0.30, 0.85, beams);
+  beams = mix(0.35, smoothstep(0.30, 0.85, beams), smoothstep(0.10, 0.55, far));   // they lose themselves around the sun
   float up = 0.5 + 0.5 * d;
-  float body = pow(up, 3.2);
+  float body = pow(up, 3.2) * (1.0 - 0.72 * smoothstep(0.35, 0.85, d));
   vec3 col = uDeep * (0.25 + 0.85 * up * up);
   // one soft shaft, with finer rays inside it
-  float x = (dir.x - 0.02) / 0.28, shaft = mix(exp(-x * x), 1.0, smoothstep(0.80, 0.30, far)) * step(0.0, dir.y + 0.6);
+  float x = (dir.x - 0.02) / 0.28, shaft = mix(exp(-x * x), 1.0, smoothstep(0.80, 0.30, far)) * smoothstep(-0.9, 0.2, dir.y + smoothstep(0.8, 0.3, far) * 2.0);
   col += uLight * body * (0.05 + (0.18 + 0.62 * beams) * shaft * smoothstep(-0.45, 0.45, d)) * uShaft;
   // looking up: the surface itself, a bright trembling disk
   if (d > 0.35) {
     vec2 s = dir * far / max(d, 0.2) * 3.0;
-    float w = vnoise(s * 2.3 + uTime * 0.16) + 0.5 * vnoise(s * 5.1 - uTime * 0.21);
-    float web = pow(max(1.0 - abs(w - 0.75) * 2.2, 0.0), 3.0);
-    col += uLight * smoothstep(0.55, 1.0, d) * (0.30 + 0.55 * web * smoothstep(0.75, 0.98, d)) * uLook;
+    float w = vnoise(s * 3.1 + uTime * 0.16) * 0.6 + vnoise(s * 7.3 - uTime * 0.21) * 0.4;
+    float web = smoothstep(0.25, 0.85, w);
+    float disk = 0.6 * exp((d - 1.0) * 60.0) + 0.4 * exp((d - 1.0) * 16.0);
+    col += mix(uLight, vec3(1.0), 0.22 * disk) * disk * (0.85 + 0.5 * web) * uLook;
   }
   vec4 f = texture(uFar, vUv), n = texture(uNear, vUv);
   col = col * (1.0 - f.a) + f.rgb;

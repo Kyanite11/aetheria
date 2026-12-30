@@ -33,18 +33,18 @@ const palettes: Palette[] = [
 // ------------------------------------------------------------------ kinds
 const base: Species = {
   arc: 1.5, open: 1.52, shut: 2.2, curve: 1.12, lappets: 16, lappet: 0.10, canals: 16, pattern: 1, heart: 1,
-  arms: 4, armLen: 2.7, armWide: 0.23, ruffle: 0.42, tent: 40, tentLen: 4.6, tentWide: 0.013, lights: 48, body: 0.34, pace: 1, sym: 1,
+  arms: 4, armLen: 2.7, armWide: 0.23, ruffle: 0.42, tent: 40, tentLen: 4.6, tentWide: 0.013, lights: 48, body: 0.34, pace: 1, sym: 1, mane: 0,
 };
 const drifter = base;
 const moon: Species = { ...base, arc: 1.28, open: 1.12, shut: 1.95, curve: 1.3, lappets: 16, lappet: 0.05, canals: 16, pattern: 1, heart: 1.5, arms: 4, armLen: 1.25, armWide: 0.17, ruffle: 0.45, tent: 110, tentLen: 0.85, tentWide: 0.008, lights: 64, body: 0.26, pace: 1.15 };
-const nettle: Species = { ...base, arc: 1.55, open: 1.62, shut: 2.3, curve: 1.05, lappets: 32, lappet: 0.09, canals: 16, pattern: 2, heart: 0.25, arms: 4, armLen: 4.2, armWide: 0.34, ruffle: 0.7, tent: 24, tentLen: 6.2, tentWide: 0.018, lights: 48, body: 0.5, pace: 1.1 };
+const nettle: Species = { ...base, arc: 1.55, open: 1.62, shut: 2.3, curve: 1.05, lappets: 32, lappet: 0.09, canals: 16, pattern: 2, heart: 0.25, arms: 4, armLen: 4.2, armWide: 0.32, ruffle: 0.42, tent: 24, tentLen: 6.2, tentWide: 0.018, lights: 48, body: 0.5, pace: 1.1 };
 const crystal: Species = { ...base, arc: 1.34, open: 1.3, shut: 1.95, curve: 1.2, lappets: 32, lappet: 0.0, canals: 64, pattern: 0, heart: 0, arms: 0, tent: 72, tentLen: 3.2, tentWide: 0.007, lights: 96, body: 0.2 };
-const mane: Species = { ...base, arc: 1.4, open: 1.3, shut: 2.05, curve: 1.25, lappets: 8, lappet: 0.2, canals: 32, pattern: 1, heart: 0.4, arms: 8, armLen: 2.0, armWide: 0.36, ruffle: 0.85, tent: 260, tentLen: 5.6, tentWide: 0.008, lights: 48, body: 0.5, pace: 1.4 };
+const mane: Species = { ...base, arc: 1.4, open: 1.3, shut: 2.05, curve: 1.25, lappets: 8, lappet: 0.2, canals: 32, pattern: 1, heart: 0.3, arms: 4, armLen: 2.4, armWide: 0.34, ruffle: 0.45, tent: 224, tentLen: 6.4, tentWide: 0.006, lights: 48, body: 0.5, pace: 1.4, mane: 1 };
 const tiny: Species = { ...base, lappets: 8, canals: 8, tent: 16, tentLen: 3.4, tentWide: 0.02, arms: 4, armLen: 1.6, lights: 16, armWide: 0.2 };
 
 /** Where an animal lives: x and y across the frame (-1..1), depth into the scene, size, lean to the side and toward the viewer. */
 type Home = { x: number; y: number; z: number; r: number; lean: number; nod: number; p: number; vis: number };
-interface Form { kind: Species; max: number; pitch: number; look: number; shaft: number; place(i: number, n: number, t: number, h: Home): void }
+interface Form { kind: Species; max: number; pitch: number; look: number; shaft: number; sun?: V3; focus?: number; place(i: number, n: number, t: number, h: Home): void }
 
 const SCHOOL = [
   [-0.40, 0.26, 0.6, 1.12, 0.30, 0.20], [0.42, 0.46, -2.2, 0.98, -0.26, 0.10], [0.70, -0.16, -4.2, 0.84, 0.22, 0.24], [0.06, -0.10, -6.5, 0.86, 0.12, 0.1],
@@ -76,14 +76,14 @@ const FORMS: Form[] = [
   { kind: tiny, max: MAX, pitch: 0.05, look: 0.6, shaft: 1, place(i, n, t, h) {
     // a loose cloud that slowly turns; pitch runs from left to right
     const u = (i + 0.5) / n, a = i * 2.39996 + t * 0.03, rr = Math.sqrt(scatter(i, 1));
-    h.x = (u * 2 - 1) * 0.92; h.y = 0.10 + 0.62 * Math.sin(a) * rr * (1 - 0.45 * Math.abs(h.x)) + 0.10 * Math.sin(h.x * 2.4 + t * 0.05); h.z = -3.5 + 4.6 * Math.cos(a) * rr;
-    h.r = 0.20 + 0.20 * Math.pow(1 - u, 1.2) + 0.07 * hash(i, 5); h.lean = -0.25 * h.x + (hash(i, 6) - 0.5) * 0.7; h.nod = (hash(i, 7) - 0.4) * 0.6; h.p = u;
+    h.x = (u * 2 - 1) * 0.92; h.y = 0.16 + 0.80 * Math.sin(a) * rr * (1 - 0.35 * h.x * h.x) + 0.14 * Math.sin(h.x * 2.4 + t * 0.05); h.z = -5 + 7.5 * Math.cos(a) * rr;
+    h.r = 0.19 + 0.20 * Math.pow(1 - u, 1.2) + 0.10 * hash(i, 5); h.lean = -0.25 * h.x + (hash(i, 6) - 0.5) * 0.7; h.nod = (hash(i, 7) - 0.4) * 0.6; h.p = u;
   } },
-  { kind: { ...drifter, tent: 28, tentLen: 3.6 }, max: 36, pitch: -0.62, look: 1, shaft: 0.9, place(i, n, t, h) {
+  { kind: { ...drifter, tent: 28, tentLen: 3.6 }, max: 40, pitch: -1.12, look: 1.0, shaft: 0.18, focus: 1.9, sun: [0, 0.9, -0.436], place(i, n, t, h) {
     // a staircase to the light
     let u = i / n + t * 0.006; u -= Math.floor(u);
-    const a = u * Math.PI * 2 * 2.6 + 0.6, z = 2.5 - u * 30, w = 0.74 - 0.15 * u;
-    h.x = Math.cos(a) * w * 0.8; h.y = Math.sin(a) * w; h.z = z; h.r = 0.95; h.lean = -Math.cos(a) * 0.35; h.nod = 0.2 * Math.sin(a);
+    const a = u * Math.PI * 2 * 2.4 + 0.6, z = 3 - 34 * Math.pow(u, 1.25), w = 0.92 * 7 / (DIST - z);
+    h.x = Math.cos(a) * w * 0.78; h.y = Math.sin(a) * w; h.z = z; h.r = 0.60; h.lean = -Math.cos(a) * 0.35; h.nod = 0.3 * Math.sin(a);
     h.vis = Math.min(1, u / 0.08) * Math.min(1, (1 - u) / 0.12); h.p = i / Math.max(1, n - 1);
   } },
   { kind: crystal, max: 16, pitch: 0.24, look: 0.6, shaft: 0.8, place(i, n, _t, h) {
@@ -92,7 +92,7 @@ const FORMS: Form[] = [
     h.nod = 0.1; h.p = i / Math.max(1, n - 1);
   } },
   { kind: mane, max: 5, pitch: -0.05, look: 0.6, shaft: 0.8, place(i, n, _t, h) {
-    const S = [[-0.16, 0.46, 0.2, 1.75, 0.5], [0.68, 0.62, -7, 1.3, -0.35], [-0.80, 0.70, -11, 1.2, 0.3], [0.30, 0.0, -15, 1.1, 0.2], [-0.4, 0.05, -18, 1.1, -0.2]][i % 5];
+    const S = [[-0.20, 0.56, 0, 1.45, 0.45], [0.56, 0.60, -4.5, 1.2, -0.35], [-0.80, 0.70, -11, 1.2, 0.3], [0.30, 0.0, -15, 1.1, 0.2], [-0.4, 0.05, -18, 1.1, -0.2]][i % 5];
     h.x = S[0]; h.y = S[1]; h.z = S[2]; h.r = S[3]; h.lean = S[4]; h.nod = 0.15; h.p = i / Math.max(1, n - 1);
   } },
 ];
@@ -348,16 +348,17 @@ class Medusa implements ArtworkInstance {
     // back to front
     const depth = (j: Jelly) => dot(sub(j.pos, eye), fwd);
     this.order.sort((a, b) => depth(b) - depth(a));
-    const sun = norm([0.22, 1, -0.30]);
+    const sun = norm(F.sun ?? [0.22, 1, -0.30]);
     const p = this.pBody.use(), c = this.pal;
     p.tex('uData', this.tex).tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
     setM4(gl, p.loc('uVP'), vp);
     p.v3('uEye', eye).v3('uRight', right).v3('uUp', upv).f('uTime', this.t).f('uGlow', 0.35 + 1.0 * (P.glow ?? 0.65)).v3('uSun', sun)
       .f('uBell', K.lappets, K.lappet, K.sym, GUIDES).f('uArm', Math.max(1, K.arms), K.armWide, K.ruffle, K.armLen).f('uTent', K.tent, K.tentWide, K.tentLen * tl, K.lights)
       .v3('uBellA', c[2]).v3('uBellB', c[3]).v3('uHeart', c[4]).v3('uNote', c[5]).v3('uHaze', c[1])
-      .f('uSolid', K.body).f('uHeartAmt', K.heart).f('uPattern', K.pattern).f('uCanals', K.canals).f('uArms', K.arms);
+      .f('uMane', K.mane).f('uTentGain', Math.min(1, Math.sqrt(56 / K.tent))).f('uSolid', K.body).f('uHeartAmt', K.heart).f('uPattern', K.pattern).f('uCanals', K.canals).f('uArms', K.arms);
 
     // two layers: the far ones at half size, softened, and the near ones sharp; they cross over smoothly in between
+    const focus = F.focus ?? 1;
     const layer = (which: number, tgt: SmoothTarget) => {
       tgt.begin(0, 0, 0, 0);
       gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -370,7 +371,7 @@ class Medusa implements ArtworkInstance {
           if (z < 0.8 + j.r) continue;
           const big = j.r / (z * tan), l = this.ctx.preview ? (big > 0.12 ? 1 : 0) : big > 0.34 ? 2 : big > 0.055 ? 1 : 0;
           if (l !== lod) continue;
-          const crisp = 1 - smooth(DIST * 1.15, DIST * 1.75, z), w = which ? crisp : 1 - crisp;
+          const crisp = 1 - smooth(DIST * 1.15 * focus, DIST * 1.75 * focus, z), w = which ? crisp : 1 - crisp;
           if (w < 0.004) continue;
           const haze = 1 - Math.exp(-Math.max(0, z - DIST * 0.95) * 0.085), a = this.inst;
           let o = m * FLOATS;
@@ -439,7 +440,7 @@ export const medusa: ArtworkDef = {
     { name: 'Moon Jellies', params: { form: 2, count: 11 }, palette: 'moon' },
     { name: 'Sea Nettles', params: { form: 3, count: 7 }, palette: 'nettle' },
     { name: 'Smack', params: { form: 4, count: 56 }, palette: 'rose' },
-    { name: 'Spiral', params: { form: 5, count: 22 }, palette: 'abyss' },
+    { name: 'Spiral', params: { form: 5, count: 30 }, palette: 'abyss' },
     { name: 'Crystal', params: { form: 6, count: 7 }, palette: 'crystal' },
     { name: "Lion's Mane", params: { form: 7, count: 3 }, palette: 'crimson' },
   ],
