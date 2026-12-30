@@ -18,8 +18,9 @@ uniform float uTime;
 vec3 sky(vec3 d) {
   float h = max(d.y, 0.0);
   float side = 0.5 + 0.5 * dot(normalize(d.xz + 1e-5), normalize(vec2(-0.45, 1.0)));
-  vec3 c = mix(uNight, uHorizon, exp(-h * 6.5) * (0.25 + 0.75 * side * side));
-  return c + uHorizon * 0.5 * exp(-h * 26.0) * side * side;
+  float s2 = side * side * side;
+  vec3 c = mix(uNight, uHorizon, exp(-h * 5.5) * (0.12 + 0.6 * s2));
+  return c + uHorizon * 0.8 * exp(-h * 17.0) * s2;
 }
 `;
 const SKY_FRAG = PRELUDE + SKY + `
@@ -123,7 +124,7 @@ vec2 lift(vec2 p) {
   return vec2(y, fwd);
 }
 void main() {
-  float d = aQ.y, x = aQ.x * uSide.x * d;
+  float d = aQ.y, x = aQ.x * (uSide.x * d + 1.4);
   vec2 p = uEye.xz + vec2(x * uSide.y + d * uSide.z, -x * uSide.z + d * uSide.y);
   vec2 a = lift(p);
   float e = 0.03 + 0.004 * d;
@@ -136,37 +137,39 @@ void main() {
 const SEA_FRAG = FRAG_HEAD + SKY + WAVES + `
 #define NE ${NE}
 uniform vec4 uE[NE]; // swirls: place, age, strength
-uniform float uLace, uShine, uStir;
+uniform float uLace, uShine, uStir, uPix;
 centroid in vec2 vP;
 centroid in vec3 vN;
 centroid in vec3 vW;
-// a web of foam: distance to the borders of cells. Small = on a thread
+// foam as it really looks: round holes of all sizes with film between them. Higher = further from any hole
 float web(vec2 p) {
   vec2 id = floor(p), f = p - id;
   float a = 9.0, b = 9.0;
   for (int k = 0; k < 9 + uZero_; k++) {
     vec2 g = vec2(float(k % 3), float(k / 3)) - 1.0;
     vec2 o = g + 0.12 + 0.76 * hash22(id + g) - f;
-    float d = dot(o, o);
+    float d = length(o) * (0.8 + 0.5 * hash12(id + g + 5.1));
     if (d < a) { b = a; a = d; } else if (d < b) b = d;
   }
-  return sqrt(b) - sqrt(a);
+  return a - 0.5 * (b - a);
 }
 // points of light, at most a pixel or two wide
-float glitter(vec2 p, float n, float keep, float px) {
+float glitter(vec2 p, float n, float keep, vec2 pw) {
   vec2 q = p * n, id = floor(q), o = hash22(id);
-  float m = hash12(id + 7.7);
-  float s = max(px * n * 0.9, 0.05);
-  float r = length(q - id - 0.2 - 0.6 * o);
-  float tw = 0.45 + 0.55 * sin(uTime * (0.8 + 2.6 * o.y) + o.x * 50.0);
-  return step(m, keep) * exp(-r * r / (s * s)) * tw * smoothstep(0.55, 0.2, s);
+  float m = hash12(id + 7.7) / keep;
+  if (m > 1.0) return 0.0;
+  vec2 r = (q - id - 0.2 - 0.6 * o) / n / pw; // in pixels, so points stay round
+  float mag = m * m * m * m, s = (0.7 + 0.9 * mag) * uPix;
+  float tw = 0.4 + 0.6 * sin(uTime * (0.5 + 1.8 * o.y) + o.x * 50.0);
+  return exp(-dot(r, r) / (s * s)) * tw * (0.12 + 1.1 * mag) * smoothstep(0.3, 0.08, pw.x * n * uPix);
 }
 void main() {
   vec2 p = vP;
   vec3 V = vW - uEye;
   float dist = length(V);
   V /= dist;
-  float px = length(fwidth(p)) + 1e-5, pxx = max(fwidth(p.x), 1e-5);
+  vec2 pw = max(fwidth(p), vec2(1e-5));
+  float px = length(pw);
   float z = p.y - shore(p.x), u = pitchAt(p);
   float t = uTime;
 
@@ -194,8 +197,8 @@ void main() {
     float pour = smoothstep(0.0, 0.04, -d) * smoothstep(0.35 + 0.9 * L, 0.0, q) * smoothstep(0.25, 0.85, th) * (1.0 - ashore);
     float body = exp(-d * d / (d < 0.0 ? 0.09 : 0.5)) * (1.0 - ashore);
     float A = L * on * (0.35 + 0.65 * near);
-    light += A * (lip * (0.55 + 0.6 * br) + pour * 0.85 + body * 0.2);
-    core += A * lip * (0.35 + 0.65 * br);
+    light += A * (lip * (0.8 + 0.5 * br) + pour * 0.95 + body * 0.17);
+    core += A * lip * (0.25 + 0.6 * br) * (0.3 + L);
     // foam left behind the front. It ages where it lies
     float speed = 2.0;
     float back = max(d, 0.0);
@@ -228,24 +231,27 @@ void main() {
     if (g < 0.01) continue;
     float an = atan(o.y, o.x) + 2.6 * log(r / R + 0.12) - e.z * 1.3;
     float arm = 0.5 + 0.5 * sin(an * 2.0 + float(i));
-    light += e.w * g * (0.18 + 0.82 * arm * arm) * exp(-e.z * 0.75) * uStir * smoothstep(0.0, 0.12, e.z) * smoothstep(0.4, 1.4, z);
+    light += e.w * g * (0.4 + 0.6 * arm) * exp(-e.z * 0.9) * uStir * smoothstep(0.0, 0.12, e.z) * smoothstep(0.4, 1.4, z);
   }
 
   // lace: threads thin out and open as the foam ages
   vec2 fp = p + drift;
-  fp += 0.16 * vec2(vnoise(fp * 1.7), vnoise(fp * 1.7 + 9.0));
-  float w1 = web(fp * vec2(2.3, 2.9)), w2 = web(fp * vec2(6.1, 7.3) + 4.0);
-  float wd = mix(0.05, 0.34, fresh * fresh), aa = px * 2.6;
-  float lace = smoothstep(wd + aa, wd * 0.25, w1) * 0.75 + smoothstep(wd * 1.1 + aa * 2.6, 0.0, w2) * 0.5 * (0.4 + 0.6 * fresh);
-  lace = mix(lace, 0.32, smoothstep(0.12, 0.5, aa));
-  float patchy = 0.45 + 0.75 * vnoise(fp * 0.9 + 3.0);
+  fp += 0.55 * vec2(vnoise(fp * 0.8 + 21.0), vnoise(fp * 0.8 + 9.0)) + 0.16 * vec2(vnoise(fp * 2.9), vnoise(fp * 2.9 + 9.0));
+  float w1 = web(fp * vec2(2.5, 2.1)), w2 = web(fp * vec2(7.0, 5.6) + 4.0);
+  float aa = px * 2.4, open = 1.0 - fresh;
+  float n3 = vnoise(fp * 1.3 + 3.0);
+  float t1 = mix(0.0, 0.34, open) + 0.16 * (n3 - 0.5), t2 = mix(-0.05, 0.36, open) + 0.2 * (n3 - 0.5);
+  float l1 = smoothstep(t1 - aa, t1 + 0.2 + aa, w1), l2 = smoothstep(t2 - aa * 2.6, t2 + 0.26 + aa * 2.6, w2);
+  float lace = l1 * (0.35 + 0.65 * l2) + 0.35 * l2 * smoothstep(0.2, 0.7, n3);
+  lace = mix(lace, 0.3 + 0.3 * fresh, smoothstep(0.15, 0.6, aa));
+  float patchy = 0.3 + 1.0 * vnoise(fp * 0.7 + 3.0);
   float lf = foam * lace * patchy * uLace * 1.7;
   light += lf + foam * 0.13;
   core += lf * lf * 0.5;
 
   // points
-  float gl = glitter(p, 13.0, 0.5, px) + 0.8 * glitter(p + 3.3, 27.0, 0.45, px);
-  float pts = gl * dust * 1.5 + gl * foam * 0.8 + gl * 0.05 * smoothstep(-1.0, 0.5, z);
+  float gl = (glitter(p, 11.0, 0.6, pw) + glitter(p + 3.3, 23.0, 0.6, pw)) * smoothstep(0.2, 0.75, vnoise(p * 1.9 + 5.0));
+  float pts = gl * dust * 1.6 + gl * foam * 1.1 + gl * 0.06 * smoothstep(-1.0, 0.5, z);
 
   // surface
   float fade = 1.0 / (1.0 + dist * dist * 0.012);
@@ -282,8 +288,8 @@ void main() {
 
 const palettes: Palette[] = [
   // night, horizon, sparkle, bright sparkle, sand
-  { id: 'vaadhoo', name: 'Blue tide', colors: ['#03060f', '#1c3353', '#1f86ff', '#a8ecff', '#6d6a72'], dark: true },
-  { id: 'afterglow', name: 'Afterglow', colors: ['#060818', '#6a3b4a', '#2c9dff', '#c8f3ff', '#7a5f5a'], dark: true },
+  { id: 'vaadhoo', name: 'Blue tide', colors: ['#02040c', '#1b3a5c', '#1f86ff', '#a8ecff', '#6d6a72'], dark: true },
+  { id: 'afterglow', name: 'Afterglow', colors: ['#04050f', '#6e3a34', '#2c9dff', '#c8f3ff', '#7a5f5a'], dark: true },
   { id: 'jade', name: 'Jade', colors: ['#020a0b', '#12424a', '#12c9a0', '#c9ffe6', '#5f6a62'], dark: true },
   { id: 'violet', name: 'Violet', colors: ['#070412', '#3b2a63', '#7a5cff', '#e2d4ff', '#5e556b'], dark: true },
 ];
@@ -385,8 +391,8 @@ class SeaSparkle implements ArtworkInstance {
     this.step(f); this.upload(1.5);
     const c = this.pal.colors.map(lin);
     const zoom = 0.75 + 0.5 * (f.params.zoom ?? 0.5), fov = 0.82 / zoom;
-    const eyeH = 1.1 + 1.9 * (f.params.height ?? 0.3), eye: V3 = [0, eyeH, -4.4];
-    const yaw = 0.32 * Math.tanh(f.orbit.yaw * 0.8), pitch = -(0.16 + 0.05 * eyeH) + Math.max(-0.12, Math.min(0.2, -f.orbit.pitch * 0.3));
+    const eyeH = 0.95 + 2.3 * (f.params.height ?? 0.3), eye: V3 = [0, eyeH, -4.0];
+    const yaw = 0.32 * Math.tanh(f.orbit.yaw * 0.8), pitch = -(0.035 + 0.075 * eyeH) + Math.max(-0.12, Math.min(0.2, -f.orbit.pitch * 0.3));
     const cp = Math.cos(pitch), fw: V3 = [Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp];
     const view = lookAt(eye, [eye[0] + fw[0], eye[1] + fw[1], eye[2] + fw[2]]), P = perspective(fov, f.aspect, 0.1, 4000), VP = mul(P, view);
     const ty = Math.tan(fov / 2), tx = ty * f.aspect;
@@ -412,7 +418,7 @@ class SeaSparkle implements ArtworkInstance {
     gl.enable(gl.DEPTH_TEST);
     this.pSea.use().f('uTime', this.clock).v3('uNight', c[0]).v3('uHorizon', c[1]).v3('uGlow', c[2]).v3('uBright', c[3]).v3('uSand', c[4])
       .v3('uEye', eye).f('uBay', 0.1, 0.0, half, D0).f('uHigh', 0.4 + 1.2 * (f.params.swell ?? 0.5)).f('uSide', tx * 1.08, Math.cos(yaw), Math.sin(yaw), 0)
-      .f('uLace', 0.3 + 1.4 * (f.params.foam ?? 0.5)).f('uShine', 0.4 + 1.2 * (f.params.shine ?? 0.5)).f('uStir', 1).tex('uProf', this.profTex);
+      .f('uLace', 0.3 + 1.4 * (f.params.foam ?? 0.5)).f('uShine', 0.4 + 1.2 * (f.params.shine ?? 0.5)).f('uStir', 0.7).f('uPix', Math.max(1, S.h / 1000)).tex('uProf', this.profTex);
     setM4(gl, this.pSea.loc('uVP'), flip);
     gl.uniform4fv(this.pSea.loc('uW[0]'), this.uW); gl.uniform4fv(this.pSea.loc('uV[0]'), this.uV); gl.uniform4fv(this.pSea.loc('uE[0]'), this.uE);
     this.mesh.draw();
@@ -441,7 +447,7 @@ export const sparkle: ArtworkDef = {
     { id: 'height', label: 'Height', hint: 'Stand on the sand or look down from a dune', min: 0, max: 1, step: 0.01, default: 0.3, group: 'camera' },
     { id: 'zoom', label: 'Zoom', hint: 'Wide view or closer to the waves', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
   ],
-  finish: { grain: 0.04, bloom: 0.11, vignette: 0.2, lift: [0.002, 0.002, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
+  finish: { grain: 0.034, bloom: 0.11, vignette: 0.2, lift: [0.002, 0.002, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
   ambientFps: 30,
   create: (ctx) => new SeaSparkle(ctx),
   draggable: true,
