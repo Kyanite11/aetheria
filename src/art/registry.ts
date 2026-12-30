@@ -35,6 +35,7 @@ import { warp } from './warp';
 import { corona } from './corona';
 import { binary } from './binary';
 import { kaleido } from './kaleido';
+import { julia } from './julia';
 import { lightfall } from './lightfall';
 import { mandala } from './mandala';
 import { horizon } from './horizon';
@@ -47,7 +48,7 @@ import { watercolor } from './watercolor';
 // Gallery order: groups from the most loved and most alive down to the analyzers; favourites lead each group.
 export const ARTWORKS: ArtworkDef[] = [
   // Flow
-  fluid, lightfall, kaleido, mandala, cymatics, embers,
+  fluid, lightfall, kaleido, julia, mandala, cymatics, embers,
   // Line
   harmonics, loom, currents, wisp, strings, slipstream, wave, ridges, contours, mesh, scope,
   // Cosmos
