@@ -6,7 +6,7 @@
 // legible; its history streams away behind it, which is what makes it
 // hypnotic. Pieces subclass FlowArt and decide the warp and what to draw.
 
-import { PRELUDE, PingPong, Target, blit, type Program } from '../../gl/core';
+import { PRELUDE, PingPong, Target, blit, carry, type Program } from '../../gl/core';
 import type { ArtContext, ArtworkInstance, Frame, Palette } from '../types';
 import { RIBBON_FRAG_HEAD, RIBBON_VERT, Ribbon, blendAdd, blendAlpha, blendOff } from './gfx';
 import { lin } from '../types';
@@ -212,9 +212,11 @@ export abstract class FlowArt implements ArtworkInstance {
   }
   resize(w: number, h: number, pxPerCss: number) {
     if (w === this.w && h === this.h) return;
-    this.fb?.dispose();
+    const old = this.fb;
     this.fb = new PingPong(this.ctx.gl, w, h, this.ctx.caps.floatRT);
     this.fb.clear();
+    // the app may change resolution while it plays: the picture carries on
+    if (old) { if (Math.abs(old.w / old.h - w / h) < 0.02) carry(this.ctx.gl, old.read, this.fb.read); old.dispose(); }
     for (const t of this.pyr) t.dispose();
     this.pyr = [];
     let bw = w, bh = h;

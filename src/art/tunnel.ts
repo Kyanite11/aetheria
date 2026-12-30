@@ -26,6 +26,7 @@ class Tunnel extends FlowArt {
   private now = new Float32Array(RING + 1);
   private was = new Float32Array(RING + 1);
   private first = true;
+  private zoom = 1.5;
   private pts: number[] = [];
   private spin = 0;
   private driftT = 0;
@@ -39,9 +40,10 @@ class Tunnel extends FlowArt {
     this.driftT += f.dt * (0.28 + 0.25 * a.energySlow);
     const cx = this.aspect / 2 + (warpMode === 3 ? Math.sin(this.driftT) * 0.12 * this.aspect : 0);
     const cy = 0.5 + (warpMode === 3 ? Math.cos(this.driftT * 0.77) * 0.1 : 0);
+    this.zoom = 1.12 + (0.5 + 1.6 * a.energyFast * lively) * (0.4 + speed);
     return {
       // the music drives you down the tunnel; silence lets you drift
-      zoom: 1.12 + (0.5 + 1.6 * a.energyFast * lively) * (0.4 + speed),
+      zoom: this.zoom,
       rot: 0.05 + 0.3 * (a.centroid - 0.5) * lively + 1.6 * (f.params.twist ?? 0),
       dx: 0, dy: 0,
       flow: warpMode === 3 ? 0.055 : 0.015,
@@ -88,13 +90,14 @@ class Tunnel extends FlowArt {
     // how far the ring moved since the last frame: fill the gap, so its trail is a surface and not a stack of thin lines
     let move = 0;
     for (let i = 0; i <= M; i++) { const r = this.curve(this.sm, i / M) * depth; this.now[i] = r; move = Math.max(move, Math.abs(r - this.was[i])); }
-    const steps = this.first ? 1 : Math.min(4, Math.max(1, Math.ceil(move / (this.px * 1.6))));
+    const travel = Math.log(this.zoom) * Math.max(f.dt, 1e-4);
+    const steps = this.first ? 1 : Math.min(6, Math.max(1, Math.ceil((move + (R0 + depth * 0.5) * travel) / (this.px * 1.7))));
     this.first = false;
     // the same light per second on a 30, 60 or 144 Hz screen
     const per = Math.min(2, Math.max(0.35, f.realDt * 60)) * (warpMode === 1 ? 0.72 : 1);
     // two mirrored halves, each from the bass at the bottom to the highs at the top
     for (const side of [1, -1]) for (let st = 1; st <= steps; st++) {
-      const q = st / steps, pts = this.pts;
+      const q = st / steps, pts = this.pts, out = Math.exp(travel * (1 - q)); // where that ring has travelled to by now
       pts.length = 0;
       let len = 0, px0 = 0, py0 = 0;
       for (let i = 0; i <= M; i++) {
@@ -112,7 +115,7 @@ class Tunnel extends FlowArt {
           const u = Math.abs((((th - this.spin + 100 * Math.PI) % seg) / seg) * 2 - 1);
           shapeK = 0.68 + 0.56 * u;
         }
-        const r = R0 * shapeK + this.was[i] + (this.now[i] - this.was[i]) * q;
+        const r = (R0 * shapeK + this.was[i] + (this.now[i] - this.was[i]) * q) * out;
         const x = cx + Math.cos(th) * r, y = cy + Math.sin(th) * r;
         if (i) len += Math.hypot(x - px0, y - py0);
         px0 = x; py0 = y;
