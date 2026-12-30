@@ -54,7 +54,7 @@ class Weave {
       const ta = (ppa + 4 * pa + 6 * a + 4 * this.row[n] + this.row[n2]) / 16, tg = (ppg + 4 * pg + 6 * g + 4 * this.row[n + 1] + this.row[n2 + 1]) / 16;
       ppa = pa; ppg = pg; pa = a; pg = g;
       for (let s = 0; s < 2; s++) { const q = d / 2; this.vel[c] += (W * W * (ta - this.pos[c]) - 2 * Z * W * this.vel[c]) * q; this.pos[c] += this.vel[c] * q; }
-      this.glow[c] += (tg - this.glow[c]) * (1 - Math.exp(-d / (tg > this.glow[c] ? 0.05 : 0.25)));
+      this.glow[c] += (tg - this.glow[c]) * (1 - Math.exp(-d / (tg > this.glow[c] ? 0.09 : 0.3)));
     }
     this.lowV += (36 * (h.low - this.low) - 2 * 0.55 * 6 * this.lowV) * d; this.low += this.lowV * d;
     this.high += (h.high - this.high) * (1 - Math.exp(-d / 0.09));

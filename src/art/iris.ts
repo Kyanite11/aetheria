@@ -180,7 +180,7 @@ vec3 room(vec3 r) {
 vec3 wall(vec3 n, float h, float fresh) {
   float c = clamp(n.z, 0.02, 1.0);
   vec3 r = vec3(2.0 * n.z * n.xy, 2.0 * n.z * n.z - 1.0);
-  float fr = 0.30 + 0.70 * pow(1.0 - c, 2.2);
+  float fr = 0.52 + 0.48 * pow(1.0 - c, 2.2);
   return interference(h, c) * room(r) * fr * (1.0 + 1.5 * fresh);
 }
 `;
@@ -225,7 +225,7 @@ void main() {
   vec3 g = vec3(bent(n + vec3(e, 0.0, 0.0), a, b), bent(n + vec3(0.0, e, 0.0), a, b), bent(n + vec3(0.0, 0.0, e), a, b)) - d0;
   vec3 gb = vec3(bent(nb + vec3(e, 0.0, 0.0), a, b), bent(nb + vec3(0.0, e, 0.0), a, b), bent(nb + vec3(0.0, 0.0, e), a, b)) - k0;
   g /= e; gb /= e; g -= n * dot(g, n); gb -= nb * dot(gb, nb);
-  vec3 N = normalize(n - g - vec3(wv.yz, 0.0) * 0.55 * z), Nb = -normalize(nb - gb);
+  vec3 N = normalize(n - g - vec3(wv.yz, 0.0) * 0.38 * z), Nb = -normalize(nb - gb);
   N.z = max(N.z, 0.02); Nb.z = max(Nb.z, 0.02);
   float h = fm.r * (1.0 - 1.6 * wv.x), fresh = fm.g * vX.w;
   vec3 col = wall(N, h, fresh);
@@ -235,6 +235,7 @@ void main() {
   float edge = exp(-(1.0 - rr) / 0.018) * 0.5;
   col += interference(h * 0.9 + 0.1, 0.3) * (uKey + uFill) * 0.16 * edge;
   float body = 0.10 + 0.55 * pow(1.0 - z, 3.0);
+  col *= 1.5;
   fragColor = vec4(col * cover * vX.x, cover * body * vX.x);
 }`;
 
@@ -302,10 +303,9 @@ void main() {
       vec3 N = k == 0 ? normalize(n - vec3(wv.yz, 0.0) * 0.5 * z) : -n; N.z = max(N.z, 0.02);
       vec3 c = wall(N, fm.r * (1.0 - 1.4 * wv.x * sg), fm.g * (k == 0 ? 1.0 : 0.3)) * (k == 0 ? 1.0 : 0.42);
       // liquid collects along the seams
-      c += (uKey + uFill) * 0.10 * exp(-m * m / (0.0030 * 0.0030)) * (k == 0 ? 1.0 : 0.5);
+      c += (uKey + uFill) * 0.055 * exp(-m * m / (0.0018 * 0.0018)) * (k == 0 ? 1.0 : 0.5);
       col += c * v * cover; al = max(al, cover * v * (0.08 + 0.5 * pow(1.0 - z, 3.0)));
     }
-    col += interference(fm.r * 0.9 + 0.1, 0.3) * (uKey + uFill) * 0.10 * exp(-(1.0 - rr) / 0.02) * cover * clamp(min(1.0, 1.0), 0.0, 1.0) * 0.0;
   }
   // the flat walls two bubbles share
   for (int i = 0; i < uN + uZero_; i++) for (int j = i + 1; j < uN + uZero_; j++) {
@@ -322,11 +322,11 @@ void main() {
     if (v <= 0.0) continue;
     vec3 N = n.z < 0.0 ? -n : n; vec2 q = (P.xy - uS[i].xy) / uS[i].w; float id = float(i);
     float h = smoothTex(uFilm, tileUv(q * 0.9, id), uFilmPx).r;
-    vec3 cc = wall(N, h * 0.8 + 0.03, 0.0) * 1.1 * smoothstep(0.03, 0.15, abs(n.z));
-    cc += (uKey + uFill) * 0.08 * exp(-m * m / (0.0030 * 0.0030));
+    vec3 cc = wall(N, h * 0.8 + 0.03, 0.0) * 0.85 * smoothstep(0.03, 0.15, abs(n.z));
+    cc += (uKey + uFill) * 0.045 * exp(-m * m / (0.0018 * 0.0018));
     col += cc * v; al = max(al, 0.10 * v);
   }
-  fragColor = vec4(col, al);
+  fragColor = vec4(col * 1.4, al);
 }`;
 
 const BACK = PRELUDE + `
@@ -335,7 +335,7 @@ uniform float uAspect;
 void main() {
   vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
   vec2 a = q - vec2(-0.32 * uAspect, 0.30), b = q - vec2(0.34 * uAspect, -0.28);
-  fragColor = vec4(uBg * (0.8 + 0.4 * vUv.y) + uKey * 0.020 * exp(-dot(a, a) * 2.4) + uFill * 0.016 * exp(-dot(b, b) * 2.4), 1.0);
+  fragColor = vec4(uBg * (0.8 + 0.4 * vUv.y) + uKey * 0.006 * exp(-dot(a, a) * 2.4) + uFill * 0.010 * exp(-dot(b, b) * 2.4), 1.0);
 }`;
 
 // ---------------------------------------------------------------- colour of a thin film
@@ -359,8 +359,8 @@ function spectrumTable() {
     X *= white[0] / W[0]; Y *= white[1] / W[1]; Z *= white[2] / W[2];
     const c = [3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.2040 * Y + 1.0570 * Z];
     // colours outside the screen's range are eased toward grey instead of being cut
-    const lo = Math.min(c[0], c[1], c[2]), k = lo < 0.02 * Y ? Math.min(1, (Y - 0.02 * Y) / Math.max(1e-6, Y - lo)) : 1;
-    for (let j = 0; j < 3; j++) out[i * 3 + j] = Y + (c[j] - Y) * k;
+    const lo = Math.min(c[0], c[1], c[2]), k = lo < 0 ? 0.5 + 0.5 * Math.min(1, Y / Math.max(1e-6, Y - lo)) : 1;
+    for (let j = 0; j < 3; j++) out[i * 3 + j] = Math.max(0, Y + (c[j] - Y) * k);
   }
   return (bare = out);
 }
@@ -378,7 +378,12 @@ const DRUM: [number, number][] = [[0, 2.405], [1, 3.832], [2, 5.136], [0, 5.52],
 
 const palettes: Palette[] = [
   // background, three bands, window light, side light
-  { id: 'soap', name: 'Soap', colors: ['#08090e', '#e0a040', '#c8408c', '#35a88c', '#fff0dc', '#a8c4ff'], dark: true },
+  { id: 'soap', name: 'Soap', colors: ['#080a14', '#f0b040', '#d8409a', '#2fb89a', '#fff2e0', '#9fc0ff'], dark: true },
+  { id: 'dusk', name: 'Dusk', colors: ['#100a14', '#ffb060', '#e0507a', '#6a62e0', '#ffe2c8', '#c8a0ff'], dark: true },
+  { id: 'peacock', name: 'Peacock', colors: ['#04100f', '#d8c050', '#2060c8', '#20b090', '#eafff4', '#70c8ff'], dark: true },
+  { id: 'goldleaf', name: 'Gold leaf', colors: ['#0f0a08', '#ffc860', '#d06a48', '#a8a070', '#fff0d0', '#ffb488'], dark: true },
+  { id: 'opal', name: 'Opal', colors: ['#14141a', '#f8c8a0', '#d0a0e0', '#90d8d0', '#ffffff', '#d8dcff'], dark: true },
+  { id: 'petrol', name: 'Petrol', colors: ['#050508', '#c89030', '#8030a0', '#107a90', '#ffe8f0', '#80a0f0'], dark: true },
 ];
 
 interface Ripple { x: number; y: number; age: number; a: number; tile: number; w: number }
@@ -433,8 +438,8 @@ class SoapFilm implements ArtworkInstance {
       const c = [src[i * 3], src[i * 3 + 1], src[i * 3 + 2]], y = L(c), d = i / (LUT_N - 1) * PATH_MAX;
       const ph = ((2 * 1.33 * d / 0.55) % 1 + 1) % 1 * 3, k = Math.floor(ph), f = ph - k, s = f * f * (3 - 2 * f);
       // the thinnest film stays silver
-      const amt = 0.5 * Math.min(1, d / 0.16);
-      for (let j = 0; j < 3; j++) { const t = (band[k % 3][j] + (band[(k + 1) % 3][j] - band[k % 3][j]) * s) * y; o[i * 4 + j] = Math.min(1.6, c[j] + (Math.min(t, 1.4) - c[j]) * amt); }
+      const amt = 0.45 * Math.min(1, d / 0.16), up = Math.pow(Math.max(y, 1e-4), -0.28);
+      for (let j = 0; j < 3; j++) { const t = (band[k % 3][j] + (band[(k + 1) % 3][j] - band[k % 3][j]) * s) * y; const v = c[j] + (Math.min(t, 1.6) - c[j]) * amt; o[i * 4 + j] = Math.max(0, Math.min(1.7, (y + (v - y) * 1.2) * (d < 0.08 ? 1 : up))); }
       o[i * 4 + 3] = 1;
     }
     const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.lut); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, LUT_N, 1, 0, gl.RGBA, gl.FLOAT, o);
@@ -556,7 +561,7 @@ class SoapFilm implements ArtworkInstance {
   private place(f: Frame, L: Look, zoom: number, fit: number) {
     const t = this.t, B = this.bub, X = this.bubX;
     if (L.kind === 'bubble') {
-      B.set([0.02 * Math.sin(t * 0.23), 0.015 * Math.sin(t * 0.31), 0.36 * zoom * fit, 0]); X.set([1, 0, 0, 1]); return 1;
+      B.set([0.02 * Math.sin(t * 0.23), 0.015 * Math.sin(t * 0.31), 0.375 * zoom * fit, 0]); X.set([1, 0, 0, 1]); return 1;
     }
     // far ones first; low pitches are the large bubbles
     for (let i = 0; i < 12; i++) {
@@ -582,7 +587,7 @@ class SoapFilm implements ArtworkInstance {
     };
     C[3] = sit(0, 1, 2, 3, 1); C[4] = sit(0, 1, 2, 4, -1); C[5] = sit(0, 1, 3, 5, 1);
     this.yaw += dt * 0.07;
-    const ya = this.yaw + f.orbit.yaw, pi = 0.35 + 0.12 * Math.sin(this.t * 0.11) + f.orbit.pitch, cy = Math.cos(ya), sy = Math.sin(ya), cp = Math.cos(pi), sp = Math.sin(pi), k = 0.235 * zoom * fit;
+    const ya = this.yaw + f.orbit.yaw, pi = 0.35 + 0.12 * Math.sin(this.t * 0.11) + f.orbit.pitch, cy = Math.cos(ya), sy = Math.sin(ya), cp = Math.cos(pi), sp = Math.sin(pi), k = 0.27 * zoom * fit;
     let m: V = [0, 0, 0], w = 0; C.forEach((c, i) => { const q = R[i] ** 3; w += q; m = [m[0] + c[0] * q, m[1] + c[1] * q, m[2] + c[2] * q]; });
     C.forEach((c, i) => { const x = c[0] - m[0] / w, y = c[1] - m[1] / w, z = c[2] - m[2] / w, x1 = x * cy + z * sy, z1 = z * cy - x * sy; this.bub.set([x1 * k, (y * cp - z1 * sp) * k, (y * sp + z1 * cp) * k, r[i] * k], i * 4); });
   }
