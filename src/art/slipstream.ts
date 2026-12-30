@@ -27,12 +27,12 @@ vec2 bend(float z) {
 vec2 land(float pitch, float z, float blur) {
   // new land is born at uBirth and comes toward you with the flight
   float a = (uBirth - z) / ${REACH.toFixed(1)};
-  return 0.5 * (row(uLand, uLandHead, pitch, a - blur) + row(uLand, uLandHead, pitch, a + blur));
+  return 0.5 * row(uLand, uLandHead, pitch, a) + 0.25 * (row(uLand, uLandHead, pitch, a - blur) + row(uLand, uLandHead, pitch, a + blur));
 }
 float roll(float x, float z) { return sin(uPh2.x + z * 0.21 + x * 0.34) * sin(uPh2.y + z * 0.13 - x * 0.23); }
 void wire(vec2 uv, out vec3 pos, out vec4 inf) {
   float z = depthOf(clamp(uv.y, -0.01, 1.0)), s = uv.x * 2.0 - 1.0, x, y, m, pitch, k;
-  float blur = 0.012 + 0.0011 * z;
+  float blur = 0.042 + 0.0009 * z;
   float behind = exp(-max(z - uBirth, 0.0) / 11.0), settle = mix(0.42, 1.0, smoothstep(3.0, 24.0, z)) * behind;
   vec2 b = bend(z), l;
   if (uMode < 0.5 || uMode > 4.5) {

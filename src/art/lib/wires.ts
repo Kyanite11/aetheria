@@ -34,8 +34,11 @@ uniform float uFoc;
 `;
 const lineVert = (geo: string, ink: string, nrm: boolean) => `${BODY}${CAM}
 uniform float uN, uSegs, uAxis, uClosed, uHalo, uBias;
+uniform float uCross, uCrossAt;
 out vec4 vCol;
 out vec3 vEdge;
+out vec2 vBead;
+float bead = 0.0; // ink may set this: how much light gathers where the two families of lines cross
 ${geo}
 ${ink}
 vec2 at(float k) { float l = (float(gl_InstanceID) + 0.5 * (1.0 - uClosed)) / uN; return uAxis < 0.5 ? vec2(l, k) : vec2(k, l); }
@@ -59,6 +62,7 @@ void main() {
   hw = max(hw, 0.5);
   float pad = 1.0 + uHalo * (1.5 + 5.0 * hw);
   vCol = col * thin * step(0.02, c.w);
+  vBead = vec2(seg * uCross - uCrossAt, bead);
   vEdge = vec3(side * (hw + pad), hw, pad);
   c.xy += vec2(-d.y, d.x) * side * (hw + pad) * 2.0 / uRes * c.w;
   c.z -= uBias * c.w;
@@ -67,6 +71,7 @@ void main() {
 const LINE_FRAG = `${BODY}
 in vec4 vCol;
 in vec3 vEdge;
+in vec2 vBead;
 out vec4 fragColor;
 uniform float uHalo;
 void main() {
@@ -74,7 +79,12 @@ void main() {
   float core = clamp(0.5 - e, 0.0, 1.0);
   float k = clamp(1.0 - max(e, 0.0) / vEdge.z, 0.0, 1.0);
   float glow = uHalo * 0.24 * k * k * k;
-  fragColor = vec4(vCol.rgb * max(core, glow), vCol.a * core);
+  float l = max(core, glow);
+  // a round drop of light on each crossing, gone before the crossings crowd together
+  float per = max(fwidth(vBead.x), 1e-5), d = (abs(fract(vBead.x - 0.5) - 0.5)) / per;
+  float size = vEdge.y + 0.9;
+  l += vBead.y * exp(-(d * d + vEdge.x * vEdge.x) / (2.0 * size * size)) * smoothstep(5.0, 16.0, 1.0 / per) * k;
+  fragColor = vec4(vCol.rgb * l, vCol.a * core);
 }`;
 const skinVert = (geo: string) => `${BODY}${CAM}
 uniform float uN, uSegs, uAxis;
@@ -178,9 +188,9 @@ export class Wires {
     gl.disable(gl.POLYGON_OFFSET_FILL);
   }
   /** `n` lines at even steps of u running along v (axis 0), or of v running along u (axis 1). */
-  lines(set: Setter, n: number, segs: number, axis = 0, o: { closed?: boolean; halo?: number; depth?: boolean; bias?: number } = {}) {
+  lines(set: Setter, n: number, segs: number, axis = 0, o: { closed?: boolean; halo?: number; depth?: boolean; bias?: number; /** how many lines of the other family cross these, and whether that family is closed */ cross?: number; crossClosed?: boolean } = {}) {
     const gl = this.gl, p = this.pLine;
-    this.common(p); p.f('uN', n).f('uSegs', segs).f('uAxis', axis).f('uClosed', o.closed ? 1 : 0).f('uHalo', o.halo ?? 1).f('uBias', o.bias ?? 0.0004); set(p);
+    this.common(p); p.f('uN', n).f('uSegs', segs).f('uAxis', axis).f('uClosed', o.closed ? 1 : 0).f('uHalo', o.halo ?? 1).f('uBias', o.bias ?? 0.0004).f('uCross', o.cross ?? 0).f('uCrossAt', o.crossClosed ? 0 : 0.5); set(p);
     gl.depthMask(false);
     if (o.depth === false) gl.disable(gl.DEPTH_TEST);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (segs + 1) * 2, n);
