@@ -83,11 +83,11 @@ vec3 field(float r, float th) {
   float ph = th - uAng + uTwist * r;
   float pitch = 1.0 - tri(ph);
   float ago = max(r - 0.8, 0.0) / 0.9;
-  vec2 m = trail(pitch, ago);
+  vec2 m = trail(pitch, ago) * 0.4 + (trail(abs(pitch - 0.07), ago) + trail(1.0 - abs(1.0 - pitch - 0.07), ago)) * 0.3;
   float beat = (trail(0.03, ago).g + trail(0.09, ago).g + trail(0.15, ago).g) / 3.0;
   float rise = smoothstep(0.3, 2.0, r) / (1.0 + 0.09 * r);
   float slow = 0.5 + 0.5 * cos(2.0 * ph);
-  float w = m.r * 0.75 + m.g * 0.5 + beat * 0.45;
+  float w = m.r * 0.6 + m.g * 0.5 + beat * 0.5;
   return vec3(y + rise * uWaves * (0.42 * w + uBase * slow), w, slow);
 }
 void main() {
@@ -105,17 +105,20 @@ void main() {
 const FABRIC_F = PRELUDE.replace('in vec2 vUv;', 'in vec3 vP; in vec3 vK; in vec3 vH;') + CAM + HIDE + `
 uniform vec3 uCol[3];
 uniform vec3 uTint;
+uniform vec2 uPlate;
 uniform float uReach;
 float lines(float x, float fw) {
   // an anti-aliased line in every cell; where lines get closer than the pixels can show, it becomes an even tone
   float d = abs(fract(x) - 0.5);
-  float w = 0.75 * fw;
-  float l = 1.0 - smoothstep(w * 0.4, w * 1.5, d);
-  return mix(l, 0.3, smoothstep(0.14, 0.36, fw));
+  float w = 0.95 * fw;
+  float l = 1.0 - smoothstep(w * 0.25, w * 1.5, d);
+  return mix(l, 0.17, smoothstep(0.10, 0.34, fw));
 }
 void main() {
   float r = vK.y;
-  float fw = max(fwidth(vK.x), 1e-6);
+  float fw = max(length(vec2(dFdx(vK.x), dFdy(vK.x))), 1e-6);
+  vec3 nn = cross(dFdx(vP), dFdy(vP)); float nl = length(nn);
+  float face = nl > 1e-12 ? abs(dot(nn / nl, normalize(vP - uEye))) : 0.0;
   // twice as many lines each time the circle doubles, the new ones fading in between the old
   float lv = log2(max(r, 0.5) * 1.35), n = exp2(floor(lv)) * 72.0, f = fract(lv);
   float a = lines(vK.x * n + 0.5, fw * n);
@@ -125,143 +128,145 @@ void main() {
   for (int i = 0; i < 3 + uZero_; i++) {
     vec3 d = uStar[i].xyz - vP;
     float q = dot(d, d);
-    light += uCol[i] * step(0.001, uStar[i].w) * (0.35 + uStar[i].w) / (0.7 + q * 0.42);
+    light += uCol[i] * (0.4 + 0.6 * uCol[i]) * step(0.001, uStar[i].w) * (0.6 + 0.6 * uStar[i].w) / (0.7 + q * 0.42);
   }
   float crest = vH.x;
   float side = clamp(0.5 - vH.y * 1.1, 0.0, 1.0);
   float far = exp(-r * r / (uReach * uReach)) * smoothstep(${RMAX}.0, ${RMAX}.0 * 0.7, r);
-  vec3 c = (uTint * 0.12 + light * 0.34) * (0.14 + 0.3 * vK.z * side + 2.4 * crest * (0.3 + 0.7 * side));
+  vec3 c = (uTint * 0.10 + light * 0.46) * (0.14 + 0.3 * vK.z * side + 2.4 * crest * (0.3 + 0.7 * side));
   vec3 col = c * (line * 0.8 + 0.06);
-  far *= smoothstep(0.05, 0.9, r);
+  far *= smoothstep(0.05, 0.9, r) * smoothstep(0.02, 0.24, face);
+  // the disk of gas hides some of what lies below it
+  vec3 rd = vP - uEye; vec3 on = uEye + rd * (-uEye.y / min(rd.y, -0.01)) - uStar[1].xyz;
+  col *= 1.0 - uPlate.y * smoothstep(uPlate.x * 1.12, uPlate.x * 0.85, length(on.xz));
   fragColor = vec4(col * far * seen(vP), 1.0);
 }`;
 
 // ---------------------------------------------------------------- the suns
 
-const SUN_F = PRELUDE + CAM + TRAIL_GLSL + NOISE3 + `
+const SUN_F = PRELUDE + CAM + NOISE3 + `
 uniform vec3 uCol[3];
 uniform vec4 uBand[3];   // lowest pitch, highest pitch, corona size, whiteness
-uniform vec3 uBg, uTint;
-uniform float uMerge, uCorona, uBeam;
-uniform vec3 uBeamDir;
-uniform float uBreath[3];
-
+uniform float uMerge;
+uniform vec3 uBreath;
+// how far the surface of each star is
+vec3 away(vec3 p) {
+  return vec3(length(p - uStar[0].xyz) - uStar[0].w, length(p - uStar[1].xyz) - uStar[1].w,
+    length(p - uStar[2].xyz) - uStar[2].w + 1e4 * step(uStar[2].w, 0.001));
+}
 void main() {
   vec2 uv = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
   vec3 rd = normalize(uF * uFoc + uR * uv.x + uU * uv.y);
-  float near = 1e9;
-  for (int i = 0; i < 3 + uZero_; i++) {
-    vec3 c = uStar[i].xyz - uEye; float t = dot(c, rd);
-    near = min(near, length(c - rd * t) - uStar[i].w * 1.02 + (uStar[i].w < 0.001 ? 1e6 : 0.0));
+  // closest approach of the ray to each star: most of the sky stops here
+  vec3 tc = vec3(dot(uStar[0].xyz - uEye, rd), dot(uStar[1].xyz - uEye, rd), dot(uStar[2].xyz - uEye, rd));
+  vec3 miss = vec3(away(uEye + rd * tc.x).x, away(uEye + rd * tc.y).y, away(uEye + rd * tc.z).z);
+  if (min(miss.x, min(miss.y, miss.z)) > 0.02 + uMerge * 0.6) { fragColor = vec4(0.0); return; }
+  // walk to the surface: spheres that melt into each other when they come close
+  float t = max(length(uEye) - 4.5, 0.5), best = 1e6, bt = t;
+  for (int k = 0; k < 48 + uZero_; k++) {
+    vec3 a = away(uEye + rd * t);
+    float h = max(uMerge - abs(a.x - a.y), 0.0) / max(uMerge, 1e-4);
+    float d = min(min(a.x, a.y) - h * h * uMerge * 0.25, a.z);
+    float q = d / t;
+    if (q < best) { best = q; bt = t; }
+    if (d < 0.00015 || t > 24.0) break;
+    t += d;
   }
-  float cover = 0.0, hitT = 1e6;
-  vec3 col = vec3(0.0);
-  if (near < 0.02 + uMerge) {
-    // walk to the surface: spheres that melt into each other when they come close
-    float t = max(length(uEye) - 4.5, 0.5), best = 1e6, bt = t;
-    for (int k = 0; k < 48 + uZero_; k++) {
-      vec3 p = uEye + rd * t;
-      float d = 1e6;
-      for (int i = 0; i < 3 + uZero_; i++) {
-        if (uStar[i].w < 0.001) continue;
-        float q = length(p - uStar[i].xyz) - uStar[i].w;
-        float h = max(uMerge - abs(d - q), 0.0) / max(uMerge, 1e-4);
-        d = min(d, q) - h * h * uMerge * 0.25;
-      }
-      float s = d / t;
-      if (s < best) { best = s; bt = t; }
-      if (d < 0.00015 || t > 24.0) break;
-      t += d;
-    }
-    float px = uPx / uFoc;
-    cover = 1.0 - smoothstep(0.0, 1.3, best / px);
-    if (cover > 0.0) {
-      vec3 p = uEye + rd * bt;
-      hitT = bt;
-      vec3 n = vec3(0.0), base = vec3(0.0); float ws = 0.0, white = 0.0, R = 0.0, br = 0.0;
-      for (int i = 0; i < 3 + uZero_; i++) {
-        if (uStar[i].w < 0.001) continue;
-        vec3 v = p - uStar[i].xyz; float l = length(v);
-        float w = exp(-max(l - uStar[i].w, 0.0) * (uMerge > 0.01 ? 5.0 / uMerge : 60.0) - (l - uStar[i].w) * 4.0);
-        n += v / l * w; base += uCol[i] * w; white += uBand[i].w * w; R += uStar[i].w * w; br += uBreath[i] * w; ws += w;
-      }
-      n = normalize(n); base /= ws; white /= ws; R /= ws; br /= ws;
-      // the skin turns with the orbit: both stars always show each other the same face
-      float ca = cos(uAng), sa = sin(uAng);
-      vec3 q = vec3(p.x * ca + p.z * sa, p.y, -p.x * sa + p.z * ca) / R;
-      float t1 = uTime * 0.09;
-      float big = fbm3(q * 2.2 + vec3(0.0, t1 * 0.5, 0.0), 3);
-      vec3 wq = q * 4.5 + 2.2 * vec3(big, -big, big * 0.5);
-      float mid = fbm3(wq + vec3(t1, 0.0, -t1), 4);
-      // granules: small bright cells with darker lanes between them, stretched by the flow under them
-      float g1 = n3(q * 21.0 + mid * 5.0 + vec3(0.0, uTime * 0.12, 0.0)), g2 = n3(q * 43.0 - mid * 6.0 + vec3(uTime * 0.17, 0.0, 0.0));
-      float cell = 1.0 - abs(g1 * 2.0 - 1.0), fil = 1.0 - abs(mid * 4.0 - 2.0);
-      float mu = clamp(-dot(n, rd), 0.0, 1.0);
-      float heat = 0.40 + 0.75 * smoothstep(0.30, 0.66, mid) + 0.20 * (cell - 0.5) + 0.16 * (g2 - 0.5);
-      heat += smoothstep(0.55, 0.95, fil) * 0.16;
-      heat += smoothstep(0.50, 0.66, big) * (0.12 + 0.75 * br) * (0.4 + mid);
-      heat *= 0.30 + 0.70 * pow(mu + 1e-4, 0.6);
-      float rim = pow(1.0 - mu, 4.0);
-      heat += rim * 0.75;
-      heat = mix(heat, 1.75, white * 0.8);
-      vec3 deep = base * base * 0.30 + base * vec3(0.10, 0.015, 0.03);
-      vec3 hot = mix(base, vec3(1.0, 0.95, 0.86), 0.6);
-      vec3 s = mix(deep * 0.5, base * 0.8, smoothstep(0.08, 0.95, heat));
-      s = mix(s, hot * 1.25, smoothstep(0.85, 2.0, heat));
-      col = s * (0.55 + 0.5 * heat);
-    }
-  }
+  float cover = 1.0 - smoothstep(0.0, 1.3, best / (uPx / uFoc));
+  if (cover <= 0.0) { fragColor = vec4(0.0); return; }
+  vec3 p = uEye + rd * bt;
+  vec3 a = away(p), w = exp(-max(a, 0.0) * (uMerge > 0.01 ? 5.0 / uMerge : 60.0) - a * 4.0);
+  w /= w.x + w.y + w.z;
+  vec3 n = normalize((p - uStar[0].xyz) / max(a.x + uStar[0].w, 1e-3) * w.x + (p - uStar[1].xyz) / max(a.y + uStar[1].w, 1e-3) * w.y + (p - uStar[2].xyz) / max(a.z + uStar[2].w, 1e-3) * w.z);
+  vec3 base = uCol[0] * w.x + uCol[1] * w.y + uCol[2] * w.z;
+  float white = dot(w, vec3(uBand[0].w, uBand[1].w, uBand[2].w)), R = dot(w, vec3(uStar[0].w, uStar[1].w, uStar[2].w)), br = dot(w, uBreath);
+  // the skin turns with the orbit: both stars always show each other the same face
+  float ca = cos(uAng), sa = sin(uAng);
+  vec3 q = vec3(p.x * ca + p.z * sa, p.y, -p.x * sa + p.z * ca) / R;
+  float t1 = uTime * 0.09;
+  float big = fbm3(q * 2.2 + vec3(0.0, t1 * 0.5, 0.0), 3);
+  vec3 wq = q * 4.5 + 2.2 * vec3(big, -big, big * 0.5);
+  float mid = fbm3(wq + vec3(t1, 0.0, -t1), 4);
+  // granules: small bright cells with darker lanes between them, stretched by the flow under them
+  float g1 = n3(q * 21.0 + mid * 5.0 + vec3(0.0, uTime * 0.12, 0.0)), g2 = n3(q * 43.0 - mid * 6.0 + vec3(uTime * 0.17, 0.0, 0.0));
+  float cell = 1.0 - abs(g1 * 2.0 - 1.0), fil = 1.0 - abs(mid * 4.0 - 2.0);
+  float mu = clamp(-dot(n, rd), 0.0, 1.0);
+  float heat = 0.62 + 0.95 * (mid - 0.47) * 1.6 + 0.26 * (cell - 0.5) + 0.22 * (g2 - 0.5);
+  heat += smoothstep(0.80, 1.0, fil) * 0.10 - 0.22 * smoothstep(0.52, 0.40, big) * smoothstep(0.75, 0.2, mid);
+  heat += smoothstep(0.46, 0.72, big) * (0.15 + 0.85 * br) * (0.3 + mid + 0.3 * cell);
+  heat *= 0.30 + 0.70 * pow(mu + 1e-4, 0.6);
+  float rim = pow(1.0 - mu, 4.0);
+  heat += rim * 0.75;
+  heat = mix(heat, 1.75, white * 0.8);
+  vec3 deep = base * (base * 0.5 + 0.12) * mix(vec3(1.0, 0.5, 0.42), vec3(0.6, 0.55, 1.0), smoothstep(-0.1, 0.2, base.b - base.r));
+  vec3 hot = mix(base, vec3(1.0, 0.95, 0.86), 0.6);
+  vec3 s = mix(deep * 0.55, base * 0.85, smoothstep(0.0, 1.05, heat));
+  s = mix(s, hot * 1.25, smoothstep(0.85, 2.0, heat));
+  fragColor = vec4(s * (0.55 + 0.5 * heat) * cover, cover);
+}`;
 
-  // the coronas: streamers around each rim, as long as the pitches that live there are loud
-  vec3 glow = vec3(0.0);
-  for (int i = 0; i < 3 + uZero_; i++) {
-    float R = uStar[i].w;
-    if (R < 0.001) continue;
-    vec3 c = uStar[i].xyz - uEye;
-    float t = dot(c, rd);
-    vec3 v = rd * t - c;
-    float b = length(v), size = uBand[i].z;
-    float x = (b - R) / size;
-    if (x > 6.0) continue;
-    vec2 dir = vec2(dot(v, uR), dot(v, uU)) / max(b, 1e-4);
-    float a = atan(dir.x, -dir.y);                     // 0 at the foot, ±pi at the crown
-    float pitch = mix(uBand[i].x, uBand[i].y, abs(a) / 3.14159265);
-    float xo = max(x, 0.0);
-    vec2 m = trail(pitch, xo * 0.22);
-    // threads that get finer and part from each other as they climb
-    float fine = n3(vec3(dir * 21.0, xo * 0.5 - uTime * 0.20 + float(i) * 9.0));
-    float soft = n3(vec3(dir * 5.5, xo * 0.30 - uTime * 0.09 + float(i) * 5.0));
-    float loud = m.r + 0.45 * m.g;
-    float L = uCorona * (0.10 + 0.62 * loud * (0.5 + 0.9 * soft)) + 0.02;
-    float part = mix(0.75, smoothstep(0.25, 0.8, fine), clamp(xo * 1.6, 0.0, 1.0)) * (0.45 + 0.9 * soft);
-    float ray = exp(-xo / L) * (0.16 + 0.75 * loud) * part;
-    float halo = 0.38 * exp(-xo * 11.0) + 0.07 * exp(-xo * 2.2);
-    float front = step(t, hitT + 0.001);
-    float inside = smoothstep(-0.05, 0.02, b - R);
-    vec3 cc = mix(uCol[i], vec3(1.0, 0.96, 0.9), 0.45 * exp(-xo * 6.0) + 0.2 * uBand[i].w);
-    glow += cc * (ray + halo) * smoothstep(6.0, 2.0, x) * mix(1.0, front * inside, cover);
-  }
+// Around each rim: streamers as long as the pitches that live there are loud, and tongues of plasma. One draw per star.
+const CORONA_F = PRELUDE + CAM + TRAIL_GLSL + NOISE3 + HIDE + `
+uniform vec3 uOne;
+uniform vec4 uOwn, uPitch;
+uniform float uCorona, uSeed;
+void main() {
+  vec2 uv = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
+  vec3 rd = normalize(uF * uFoc + uR * uv.x + uU * uv.y);
+  float R = uOwn.w;
+  vec3 c = uOwn.xyz - uEye;
+  float t = dot(c, rd);
+  vec3 v = rd * t - c;
+  float b = length(v), x = (b - R) / uPitch.z;
+  if (x > 6.0 || b < R * 0.93) { fragColor = vec4(0.0); return; }
+  vec2 dir = vec2(dot(v, uR), dot(v, uU)) / max(b, 1e-4);
+  float a = atan(dir.x, -dir.y);                     // 0 at the foot, pi at the crown, the same on both sides
+  float pitch = mix(uPitch.x, uPitch.y, abs(a) / 3.14159265);
+  float xo = max(x, 0.0);
+  vec2 m = trail(pitch, xo * 0.06);
+  float bend = 0.16 * xo * (n3(vec3(dir * 3.0, uTime * 0.07 + uSeed * 3.0)) - 0.5);
+  vec2 dr = vec2(dir.x - dir.y * bend, dir.y + dir.x * bend); dr /= length(dr);
+  float fine = n3(vec3(dr * 26.0, xo * 0.6 - uTime * 0.20 + uSeed * 9.0));
+  float hair = n3(vec3(dr * 61.0, xo * 0.8 - uTime * 0.31 + uSeed * 4.0));
+  float soft = n3(vec3(dr * 7.0, xo * 0.30 - uTime * 0.09 + uSeed * 5.0));
+  float loud = m.r + 0.4 * m.g;
+  float L = uCorona * (0.09 + 0.80 * loud * (0.35 + 1.1 * soft)) + 0.02;
+  // every streamer narrows to a point where its light runs out
+  float q1 = min(xo / (3.4 * L), 1.0), out1 = clamp(xo * 2.0, 0.0, 1.0);
+  float grain = fine * 0.62 + hair * 0.38;
+  float part = mix(0.8, 1.5 * smoothstep(0.18 + 0.6 * q1, 0.62 + 0.45 * q1, grain), out1) * (0.35 + 1.0 * soft);
+  float ray = exp(-xo / L * 0.85) * (1.0 - q1) * (1.0 - q1) * (0.18 + 0.85 * loud) * part;
+  // prominences: tongues of plasma that stand on the rim and lean with the field
+  float tong = n3(vec3(dr * 7.0 + bend * 3.0, xo * 3.0 - uTime * 0.05 + uSeed * 7.0)), lick = n3(vec3(dr * 19.0, xo * 7.0 - uTime * 0.12));
+  ray += smoothstep(0.50, 0.85, tong * 0.72 + lick * 0.36) * exp(-xo * xo * 26.0 / (0.12 + loud)) * (0.25 + 1.3 * loud);
+  float halo = 0.38 * exp(-xo * 11.0) + 0.07 * exp(-xo * 2.2);
+  vec3 cc = mix(uOne, vec3(1.0, 0.96, 0.9), 0.45 * exp(-xo * 6.0) + 0.2 * uPitch.w);
+  float inside = smoothstep(-1.0, 1.0, (b - R) * uFoc / t / uPx);
+  fragColor = vec4(cc * (ray + halo) * smoothstep(6.0, 2.0, x) * inside * seen(uEye + rd * (t - R * 1.02 - 0.03)), 0.0);
+}`;
 
-  // a pulsar's two soft beams, with the notes running out along them
-  if (uBeam > 0.001) {
-    vec3 o = uStar[1].xyz - uEye;
-    float c1 = dot(uBeamDir, rd), den = max(1.0 - c1 * c1, 0.02);
-    float od = dot(o, rd), oa = dot(o, uBeamDir);
-    float s = (c1 * od - oa) / den, tt = od + s * c1;   // along the beam, along the ray
-    float l = abs(s);
-    vec3 g = o + uBeamDir * s - rd * tt;
-    float wd = 0.03 + 0.085 * l, d = length(g) / wd;
-    float side = s > 0.0 ? 0.0 : 1.0;
-    vec2 m = trail(0.1 + 0.4 * side + 0.35 * smoothstep(-1.2, 1.2, dot(g, cross(uBeamDir, rd)) / wd), l * 0.3);
-    vec2 k = trail(0.06 + side * 0.6, l * 0.3);
-    float I = exp(-d * d * 1.4) * exp(-l * 0.34) / (0.35 + l * 0.55) * smoothstep(0.0, 0.25, l);
-    I *= 0.2 + 1.0 * m.r + 0.9 * m.g + 0.5 * k.g;
-    float front = smoothstep(-0.05, 0.05, hitT - tt);
-    glow += mix(uCol[1], vec3(1.0), 0.35) * I * uBeam * mix(1.0, front, cover);
-  }
-
-  // premultiplied: the bodies cover what is behind them, the light adds up
-  fragColor = vec4(col * cover + glow, cover);
+// A pulsar's two soft beams, with the notes running out along them.
+const BEAM_F = PRELUDE + CAM + TRAIL_GLSL + HIDE + `
+uniform vec3 uCol[3];
+uniform vec3 uBeamDir;
+void main() {
+  vec2 uv = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
+  vec3 rd = normalize(uF * uFoc + uR * uv.x + uU * uv.y);
+  vec3 o = uStar[1].xyz - uEye;
+  float c1 = dot(uBeamDir, rd), den = max(1.0 - c1 * c1, 0.02);
+  float od = dot(o, rd), oa = dot(o, uBeamDir);
+  float s = (c1 * od - oa) / den, tt = od + s * c1;   // along the beam, along the ray
+  float l = abs(s);
+  vec3 g = o + uBeamDir * s - rd * tt;
+  float wd = 0.03 + 0.085 * l, d = length(g) / wd;
+  if (d > 2.6 || tt < 0.2) { fragColor = vec4(0.0); return; }
+  float side = s > 0.0 ? 0.0 : 0.5;
+  // across the beam lie the pitches of its half, along it their last seconds
+  float across = smoothstep(-1.3, 1.3, dot(g, normalize(cross(uBeamDir, rd))) / wd);
+  vec2 m = trail(0.04 + side + 0.42 * across, l * 0.3), k = trail(0.06 + side, l * 0.3);
+  float I = exp(-d * d * 1.4) * smoothstep(2.6, 1.6, d) * exp(-l * 0.34) / (0.45 + l * 0.55) * smoothstep(0.0, 0.25, l);
+  I *= 0.22 + 0.9 * m.r + 0.8 * m.g + 0.4 * k.g;
+  fragColor = vec4(mix(uCol[1], vec3(1.0), 0.3) * I * seen(uEye + rd * tt), 0.0);
 }`;
 
 // ---------------------------------------------------------------- deep space behind it
@@ -274,7 +279,7 @@ void main() {
   vec3 rd = normalize(uF * uFoc + uR * uv.x + uU * uv.y);
   float a = fbm3(rd * 2.2 + 3.0, 4), b = fbm3(rd * 5.0 + a * 2.0, 3);
   float band = exp(-pow(abs(rd.y * 1.5 + rd.x * 0.5 + 0.1), 2.0) * 3.0);
-  vec3 c = uBg + mix(uTint, uCol[0], smoothstep(0.35, 0.65, b)) * 0.05 * band * smoothstep(0.36, 0.72, a) * (0.4 + b);
+  vec3 c = uBg + mix(uTint, uCol[0], smoothstep(0.35, 0.65, b)) * 0.018 * band * smoothstep(0.36, 0.72, a) * (0.4 + b);
   fragColor = vec4(c, 1.0);
 }`;
 const DUST_V = VHEAD + `
@@ -349,9 +354,9 @@ vec3 path(float s, float id) {
   float al = uTurns * 6.2831853 * (x * x * 1.9 / (x + 0.13)) * mix(0.75, 1.3, j) * 0.62;
   vec3 d = uStar[0].xyz - uStar[1].xyz; float base = atan(d.z, d.x);
   float spread = smoothstep(0.0, 0.22, x) * (1.0 - smoothstep(0.2, 0.5, x));
-  rho += (g * 0.05 + 0.05 * g * sin(x * 9.0 + id)) + spread * g * 0.34;
+  rho += g * 0.05 + spread * g * 0.34;
   float th = base + al + (j - 0.5) * 0.09 * fall * (1.0 - x);
-  float y = g2 * (0.06 + 0.22 * spread) + (j - 0.5) * 0.12 * fall + 0.02 * sin(th * 2.0 + id);
+  float y = g2 * (0.06 + 0.22 * spread) + (j - 0.5) * 0.12 * fall + 0.012 * sin(th + id) * smoothstep(0.2, 0.5, x);
   return uStar[1].xyz + vec3(cos(th) * rho, y, sin(th) * rho);
 }
 vec4 shade(float s, float id, vec3 p) {
@@ -367,43 +372,6 @@ vec4 shade(float s, float id, vec3 p) {
   a *= mix(0.45, 1.0, smoothstep(0.0, 0.12, s) * smoothstep(0.42, 0.22, s)) * mix(1.0, 0.62, smoothstep(0.3, 0.6, s));
   return vec4(c * I, a * uGas.w * uSmear * (0.45 + 0.9 * h1(id + 12.0)));
 }`, GSEG);
-
-const LSEG = 56;
-/** Coronal loops: bundles of arches standing on a star. Each bundle is a pitch; it stands up when that pitch sounds. */
-const LOOPS = threadV(`
-uniform vec4 uBand[3];
-uniform float uLoop;
-float wide(float s, float id) { return 1.0; }
-vec2 who(float id) { float b = floor(id / 9.0); return vec2(b, id - b * 9.0); }
-vec3 path(float s, float id) {
-  vec2 w = who(id); float b = w.x, k = w.y / 8.0 - 0.5;
-  int st = int(mod(b, 2.0) + 0.5);
-  float R = uStar[st].w;
-  float g = h1(b * 3.1 + 1.0), g2 = h1(b * 5.7 + 2.0), g3 = h1(b * 2.3 + 6.0);
-  float pitch = mix(uBand[st].x, uBand[st].y, floor(b * 0.5) / max(floor(uCount / 18.0) - 1.0, 1.0));
-  vec2 m = trail(pitch, 0.02);
-  float lift = R * (0.05 + 0.30 * m.r + 0.12 * m.g) * (0.7 + 0.6 * g) * uLoop;
-  float lon = g * 6.2831853 + floor(b * 0.5) * 2.4 + uAng, lat = (g2 - 0.5) * 1.7;
-  vec3 up = vec3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon));
-  vec3 e1 = normalize(cross(up, vec3(0.2, 1.0, 0.1)));
-  vec3 e2 = cross(up, e1);
-  float r = g3 * 6.2831853; vec3 along = e1 * cos(r) + e2 * sin(r), over = -e1 * sin(r) + e2 * cos(r);
-  float a = s * 3.14159265, foot = 0.10 + 0.07 * g2;
-  float fan = sin(a);
-  vec3 dir = normalize(up + along * -cos(a) * foot * (1.0 + 0.5 * k) + over * k * (0.03 + 0.07 * fan) + over * 0.08 * sin(a * 2.0 + uTime * 0.2 + b));
-  return uStar[st].xyz + dir * (R * 0.992 + lift * fan * (1.0 + 0.7 * k));
-}
-vec4 shade(float s, float id, vec3 p) {
-  vec2 w = who(id); int st = int(mod(w.x, 2.0) + 0.5);
-  float pitch = mix(uBand[st].x, uBand[st].y, floor(w.x * 0.5) / max(floor(uCount / 18.0) - 1.0, 1.0));
-  vec2 m = trail(pitch, s * 0.35);
-  float I = 0.06 + 0.8 * m.r * m.r + 0.8 * m.g;
-  // on the face of the star they are only a shimmer, past the rim they are drawn against the dark
-  vec3 v = p - uStar[st].xyz, rd = normalize(p - uEye);
-  float off = length(v - rd * dot(v, rd)) / max(uStar[st].w, 1e-3);
-  vec3 c = mix(uCol[st], vec3(1.0, 0.96, 0.9), 0.45);
-  return vec4(c * I * mix(0.12, 1.0, smoothstep(0.93, 1.01, off)), step(0.2, uStar[st].w) * 0.8);
-}`, LSEG);
 
 const FSEG = 90;
 /** A pulsar's magnetic field: nested dipole lines turning with it. The outer shells are low, the inner ones high. */
@@ -437,23 +405,23 @@ const palettes: Palette[] = [
   { id: 'jade', name: 'Jade', colors: ['#030909', '#ffc27a', '#58e6bd', '#2c6f74'], dark: true },
   { id: 'violet', name: 'Ultraviolet', colors: ['#07050f', '#ff8a5a', '#b48cff', '#51499c'], dark: true },
   { id: 'ember', name: 'Ember', colors: ['#0a0605', '#ff5a2c', '#ffc36a', '#8a4030'], dark: true },
-  { id: 'silver', name: 'Silver', colors: ['#060708', '#f2dfc4', '#b4c8e4', '#59636f'], dark: true },
+  { id: 'silver', name: 'Silver', colors: ['#060709', '#ffd9a0', '#a9c6ff', '#4f74c4'], dark: true },
 ];
 
-interface Scene { a: number; r: [number, number, number]; white: [number, number, number]; size: [number, number, number]; merge: number; twist: number; gas: number; disk: [number, number]; turns: number; beam: number; depth: number; tilt: number; dist: number; waves: number; reach: number; spin: number; loops: number }
+interface Scene { a: number; r: [number, number, number]; white: [number, number, number]; size: [number, number, number]; merge: number; twist: number; gas: number; disk: [number, number]; turns: number; beam: number; depth: number; tilt: number; dist: number; waves: number; reach: number; spin: number }
 const SCENES: Scene[] = [
   // two suns with a thread of gas between them
-  { a: 2.9, r: [0.68, 0.5, 0], white: [0, 0.06, 0], size: [0.62, 0.55, 1], merge: 0, twist: 0.72, gas: 0.75, disk: [0.98, 0.6], turns: 2.6, beam: 0, depth: 0.95, tilt: 0.36, dist: 9.2, waves: 1, reach: 7.5, spin: 1, loops: 1 },
+  { a: 2.9, r: [0.68, 0.5, 0], white: [0, 0.06, 0], size: [0.62, 0.55, 1], merge: 0, twist: 0.72, gas: 0.75, disk: [0.98, 0.6], turns: 2.6, beam: 0, depth: 0.95, tilt: 0.36, dist: 9.2, waves: 1, reach: 7.5, spin: 1 },
   // a red giant feeding a white dwarf
-  { a: 3.1, r: [1.12, 0.1, 0], white: [0, 0.95, 0], size: [0.8, 0.34, 1], merge: 0, twist: 0.72, gas: 1, disk: [1.3, 0.17], turns: 4.6, beam: 0, depth: 1.15, tilt: 0.42, dist: 9.4, waves: 0.8, reach: 7.5, spin: 0.8, loops: 1 },
+  { a: 3.1, r: [1.12, 0.1, 0], white: [0, 0.95, 0], size: [0.8, 0.34, 1], merge: 0, twist: 0.72, gas: 1, disk: [1.3, 0.17], turns: 4.6, beam: 0, depth: 1.15, tilt: 0.42, dist: 9.4, waves: 0.8, reach: 7.5, spin: 0.8 },
   // a pulsar and its companion
-  { a: 3.0, r: [0.62, 0.11, 0], white: [0, 1, 0], size: [0.6, 0.3, 1], merge: 0, twist: 0.75, gas: 0, disk: [1, 0.3], turns: 3, beam: 1, depth: 1.05, tilt: 0.34, dist: 9.0, waves: 0.9, reach: 7.5, spin: 0.8, loops: 1 },
+  { a: 3.0, r: [0.62, 0.11, 0], white: [0, 1, 0], size: [0.6, 0.3, 1], merge: 0, twist: 0.75, gas: 0, disk: [1, 0.3], turns: 3, beam: 1, depth: 1.05, tilt: 0.34, dist: 9.0, waves: 0.9, reach: 7.5, spin: 0.8 },
   // so close that they share one atmosphere
-  { a: 1.42, r: [0.86, 0.68, 0], white: [0, 0.04, 0], size: [0.85, 0.75, 1], merge: 0.62, twist: 0.95, gas: 0, disk: [1, 0.3], turns: 3, beam: 0, depth: 1.2, tilt: 0.36, dist: 8.4, waves: 1.05, reach: 7, spin: 1.35, loops: 1.15 },
+  { a: 1.42, r: [0.86, 0.68, 0], white: [0, 0.04, 0], size: [0.85, 0.75, 1], merge: 0.62, twist: 0.95, gas: 0, disk: [1, 0.3], turns: 3, beam: 0, depth: 1.2, tilt: 0.36, dist: 8.4, waves: 1.05, reach: 7, spin: 1.35 },
   // a close pair and a third star further out
-  { a: 1.75, r: [0.5, 0.4, 0.3], white: [0, 0.05, 0.2], size: [0.5, 0.45, 0.42], merge: 0, twist: 0.8, gas: 0, disk: [0.6, 0.3], turns: 2, beam: 0, depth: 0.95, tilt: 0.5, dist: 9.8, waves: 0.95, reach: 8, spin: 1.25, loops: 1 },
+  { a: 1.75, r: [0.5, 0.4, 0.3], white: [0, 0.05, 0.2], size: [0.5, 0.45, 0.42], merge: 0, twist: 0.8, gas: 0, disk: [0.6, 0.3], turns: 2, beam: 0, depth: 0.95, tilt: 0.5, dist: 9.8, waves: 0.95, reach: 8, spin: 1.25 },
   // two small heavy stars falling toward each other, seen from higher up: the waves are the picture
-  { a: 1.35, r: [0.2, 0.16, 0], white: [0.55, 0.75, 0], size: [0.42, 0.36, 1], merge: 0, twist: 1.5, gas: 0, disk: [1, 0.3], turns: 3, beam: 0, depth: 0.45, tilt: 0.72, dist: 10.5, waves: 1.6, reach: 9.5, spin: 1.9, loops: 0 },
+  { a: 1.35, r: [0.2, 0.16, 0], white: [0.55, 0.75, 0], size: [0.42, 0.36, 1], merge: 0, twist: 1.5, gas: 0, disk: [1, 0.3], turns: 3, beam: 0, depth: 0.45, tilt: 0.72, dist: 10.5, waves: 1.6, reach: 9.5, spin: 1.9 },
 ];
 
 type V3 = [number, number, number];
@@ -461,8 +429,8 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 const norm = (a: V3): V3 => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
 class Binary implements ArtworkInstance {
-  private pSky: Program; private pDust: Program; private pFabric: Program; private pSun: Program;
-  private pGas: Program; private pLoops: Program; private pDipole: Program;
+  private pSky: Program; private pDust: Program; private pFabric: Program; private pSun: Program; private pCorona: Program; private pBeam: Program;
+  private pGas: Program; private pDipole: Program;
   private hear = new Hear(0.34, 0.6);
   private trail: Trail; private waveTrail: Trail;
   /** The same music with rounded edges, for shapes that must stay smooth: waves in space, streamers. */
@@ -480,8 +448,9 @@ class Binary implements ArtworkInstance {
     this.pDust = ctx.program('binary.dust', DUST_F, DUST_V);
     this.pFabric = ctx.program('binary.fabric', FABRIC_F, FABRIC_V);
     this.pSun = ctx.program('binary.sun', SUN_F);
+    this.pCorona = ctx.program('binary.corona', CORONA_F);
+    this.pBeam = ctx.program('binary.beam', BEAM_F);
     this.pGas = ctx.program('binary.gas', THREAD_F, GAS);
-    this.pLoops = ctx.program('binary.loops', THREAD_F, LOOPS);
     this.pDipole = ctx.program('binary.dipole', THREAD_F, DIPOLE);
     this.trail = new Trail(ctx.gl, 256);
     this.waveTrail = new Trail(ctx.gl, 1024);
@@ -501,9 +470,9 @@ class Binary implements ArtworkInstance {
       let s = 0, t = 0, w = 0;
       for (let j = -4; j <= 4; j++) { const i = Math.max(0, Math.min(n - 1, k + j)), g = Math.exp(-j * j / 5); s += h.spec[i] * g; t += h.hit[i] * g; w += g; }
       // twice through a follower: it starts and ends without a corner
-      a[k] = env(a[k], s / w, dt, 0.05, 0.16); b[k] = env(b[k], a[k], dt, 0.06, 0.16);
-      a[k + n] = env(a[k + n], t / w, dt, 0.05, 0.16); b[k + n] = env(b[k + n], a[k + n], dt, 0.06, 0.16);
-      this.soft.spec[k] = Math.min(1, b[k] * 1.35); this.soft.hit[k] = Math.min(1, b[k + n] * 1.35);
+      a[k] = env(a[k], s / w, dt, 0.09, 0.2); b[k] = env(b[k], a[k], dt, 0.09, 0.2);
+      a[k + n] = env(a[k + n], t / w, dt, 0.08, 0.2); b[k + n] = env(b[k + n], a[k + n], dt, 0.09, 0.2);
+      this.soft.spec[k] = Math.min(1, b[k] * 1.5); this.soft.hit[k] = Math.min(1, b[k + n] * 1.7);
     }
   }
   render(f: Frame, out: Target) {
@@ -558,19 +527,26 @@ class Binary implements ArtworkInstance {
     gl.bindVertexArray(this.vao);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     this.bind(this.pDust, f, out.h);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1400);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 2600);
     const waves = P.waves ?? 0.5;
     this.bind(this.pFabric, f, out.h, this.waveTrail).f('uTwist', S.twist).f('uWaves', S.waves * (0.25 + 1.5 * waves)).f('uBase', 0.16).f('uReach', S.reach).f('uDepth', S.depth).v3('uTint', c[3]);
+    this.pFabric.f('uPlate', S.disk[0], 0.8 * Math.min(1, S.gas * (P.gas ?? 0.6) * 2));
+    gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (NA + 1) * 2, NR);
+    gl.cullFace(gl.BACK); gl.disable(gl.CULL_FACE);
 
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this.bind(this.pSun, f, out.h, this.waveTrail).v3('uBg', c[0]).v3('uTint', c[3]).f('uMerge', S.merge).f('uCorona', 0.25 + 1.5 * (P.corona ?? 0.5)).f('uBeam', S.beam).v3('uBeamDir', this.beamDir).fv('uBreath', this.breath);
+    this.bind(this.pSun, f, out.h).f('uMerge', S.merge).v3('uBreath', this.breath);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.blendFunc(gl.ONE, gl.ONE);
-    if (S.loops) {
-      this.bind(this.pLoops, f, out.h).f('uWide', 0).f('uCount', 216).f('uLoop', S.loops * (0.5 + (P.corona ?? 0.5)));
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (LSEG + 1) * 2, 216);
+    const co = this.bind(this.pCorona, f, out.h, this.waveTrail).f('uCorona', 0.25 + 1.5 * (P.corona ?? 0.5));
+    for (let i = 0; i < 3; i++) {
+      if (!S.r[i]) continue;
+      const b = this.bands, k = this.cols;
+      co.f('uOwn', s[i * 4], s[i * 4 + 1], s[i * 4 + 2], s[i * 4 + 3]).f('uOne', k[i * 3], k[i * 3 + 1], k[i * 3 + 2])
+        .f('uPitch', b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]).f('uSeed', i);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     const gas = S.gas * (P.gas ?? 0.6);
     if (gas > 0.01) {
@@ -582,6 +558,8 @@ class Binary implements ArtworkInstance {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (GSEG + 1) * 2, fineN);
     }
     if (S.beam) {
+      this.bind(this.pBeam, f, out.h, this.waveTrail).v3('uBeamDir', this.beamDir);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
       this.bind(this.pDipole, f, out.h).f('uWide', 0).f('uCount', 60).v3('uBeamDir', this.beamDir);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (FSEG + 1) * 2, 60);
     }
