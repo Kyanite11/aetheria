@@ -175,7 +175,7 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
 2. Optional later: one more painterly piece, only if it can be really good.
 
 ## Latest session
-- **2026-12-30 · Claude Code (Opus 5.6):** Round 16. The logo is a jellyfish whose threads sway with the music. The demo music is Bach plus 14 of Stefan's own songs (made with Suno) in a list that scrolls. Tooltips no longer pop up after the pointer has left. The clips on stefantilke.com were recorded again. Later that day: no more shadow or glow behind the interface text, and the song list has a slim scroll bar and a count. Next: Stefan has ideas for more artworks.
+- **2026-12-30 · Claude Code (Opus 5.6):** Round 16. The logo is a jellyfish whose threads sway with the music. The demo music is Bach plus 14 of Stefan's own songs (made with Suno) in a list that scrolls. Tooltips no longer pop up after the pointer has left. The clips on stefantilke.com were recorded again. Later that day: no more shadow or glow behind the interface text, and the song list has a slim scroll bar and a count. Gallery previews dissolve straight into each other (`queued` and `from` in `src/core/stage.ts`), so the kept artwork no longer flashes up in between. Next: Stefan has ideas for more artworks.
 
 <!-- Next agent: replace the line above with your own entry (date · tool/model · what you did · what's next), and push the previous one into the history below. -->
 

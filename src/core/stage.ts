@@ -53,6 +53,8 @@ export class Stage {
   private cur: Slot | null = null;
   private next: Slot | null = null;     // incoming (commit crossfade)
   private hover: Slot | null = null;    // gallery hover preview
+  private queued: Slot | null = null;   // the next preview, getting ready while the last one stays up
+  private from: Slot | null = null;     // the picture being left, when that is a preview and not `cur`
   private mixT = 0;                     // crossfade position toward `next` or `hover`
   /** A held copy of the picture, dissolving into the live one after an in-place structural change. */
   private held: Target | null = null;
@@ -125,7 +127,7 @@ export class Stage {
   private recover() {
     if (this.cur || this.next) this.recoverIds = { cur: this.cur?.def, next: this.next?.def };
     const ids = this.recoverIds;
-    this.cur = this.next = this.hover = null;
+    this.cur = this.next = this.hover = this.queued = this.from = null;
     const fresh = this.makeCanvas();
     this.canvas.replaceWith(fresh);
     this.canvas = fresh;
@@ -186,24 +188,39 @@ export class Stage {
 
   /** Switch artwork with a crossfade (or a cut). */
   setArtwork(def: ArtworkDef, cut = false) {
+    if (!cut && this.next?.def.id === def.id) return; // already on its way in
     // every artwork starts from its own composed view
     if (this.cur?.def.id !== def.id) { this.orbit = { yaw: 0, pitch: 0 }; this.orbitVel = { yaw: 0, pitch: 0 }; }
     if (this.hover && this.hover.def.id === def.id) {
       // committing a hover preview: it is already running
+      this.dropQueued();
       this.disposeSlot(this.next);
       this.next = this.hover;
       this.hover = null;
+      this.hoverRelease = false;
+    } else if (!cut && this.cur?.def.id === def.id && !this.next) {
+      // back to the artwork that is already kept: let a preview dissolve away
+      this.preview(null);
+      return;
     } else {
-      this.disposeSlot(this.hover);
+      const ready = this.queued?.def.id === def.id ? this.queued : null;
+      if (!ready) this.disposeSlot(this.queued);
+      this.queued = null;
+      // whatever is on screen stays there until the new artwork can dissolve in over it
+      const shown = this.next ?? this.hover;
+      if (shown?.ready && this.mixT >= 0.5) { this.disposeSlot(this.from); this.from = shown; } else this.disposeSlot(shown);
+      if (this.next) this.disposeSlot(this.hover);
       this.hover = null;
-      if (this.cur?.def.id === def.id && !this.next) return;
-      this.disposeSlot(this.next);
-      this.next = this.createSlot(def);
+      this.hoverRelease = false;
+      this.mixT = 0;
+      this.next = ready ?? this.createSlot(def);
     }
     if (cut || !this.cur) {
       this.disposeSlot(this.cur);
       this.cur = this.next;
       this.next = null;
+      this.disposeSlot(this.from);
+      this.from = null;
       this.mixT = 0;
     }
   }
@@ -217,16 +234,22 @@ export class Stage {
 
   /** Gallery hover: preview another artwork on the main canvas; null restores. */
   preview(def: ArtworkDef | null) {
-    if (!def || def.id === this.cur?.def.id) {
+    if (!def || def.id === (this.next ?? this.cur)?.def.id) {
+      this.dropQueued();
       if (this.hover) this.hoverRelease = true;
       return;
     }
     this.hoverRelease = false;
+    if (this.queued?.def.id === def.id) return;
+    this.dropQueued();
     if (this.hover?.def.id === def.id) return;
+    // one preview dissolves straight into the next: the kept artwork never shows in between
+    if (!this.next && this.hover?.ready && this.mixT > 0) { this.queued = this.createSlot(def); return; }
     this.disposeSlot(this.hover);
     this.hover = this.createSlot(def);
     if (!this.next) this.mixT = 0;
   }
+  private dropQueued() { this.disposeSlot(this.queued); this.queued = null; }
   private hoverRelease = false;
 
   /**
@@ -304,7 +327,7 @@ export class Stage {
       this.canvas.height = h;
     }
     this.finisher.resize(w, h);
-    for (const sl of [this.cur, this.next, this.hover]) if (sl) this.sizeSlot(sl, w, h);
+    for (const sl of [this.cur, this.next, this.hover, this.queued, this.from]) if (sl) this.sizeSlot(sl, w, h);
   }
 
   private sizeSlot(s: Slot, w: number, h: number) {
@@ -341,7 +364,7 @@ export class Stage {
 
   /** The dragged camera plus, where the piece has one, its slow drift: two incommensurate sways, so it never repeats visibly. */
   private orbitFor(s: Slot, drift: number | undefined) {
-    const base = s === this.hover ? { yaw: 0, pitch: 0 } : this.orbit;
+    const base = s === this.hover || s === this.from ? { yaw: 0, pitch: 0 } : this.orbit;
     if (!drift) return base;
     const t = s.time * (this.reducedMotion ? 0.5 : 1);
     return {
@@ -395,7 +418,7 @@ export class Stage {
     // compile progress (never blocks)
     for (const p of this.allProgs) p.poll(this.caps);
     const finOk = this.allProgs.every((p) => p.ok);
-    this.pollSlot(this.cur); this.pollSlot(this.next); this.pollSlot(this.hover);
+    this.pollSlot(this.cur); this.pollSlot(this.next); this.pollSlot(this.hover); this.pollSlot(this.queued);
 
     // audio runs every frame, even when we skip drawing
     this.audio.update(realDt);
@@ -415,10 +438,15 @@ export class Stage {
     const cur = this.cur;
     const probe = import.meta.env.DEV ? this.gpuBegin() : null;
     // crossfade bookkeeping
+    if (!this.next && this.hover && this.mixT >= 1) {
+      this.disposeSlot(this.from);
+      this.from = null;
+      if (this.queued?.ready) { this.from = this.hover; this.hover = this.queued; this.queued = null; this.mixT = 0; }
+    }
     const incoming = this.next ?? this.hover;
     if (this.next && this.next.ready) {
       this.mixT = Math.min(1, this.mixT + frameDt / (this.reducedMotion ? 1.0 : 0.7));
-    } else if (this.hover && this.hover.ready && !this.hoverRelease) {
+    } else if (this.hover && this.hover.ready && (!this.hoverRelease || this.from)) {
       this.mixT = Math.min(1, this.mixT + frameDt / 0.45);
     } else if (this.hover && this.hoverRelease) {
       this.mixT = Math.max(0, this.mixT - frameDt / 0.35);
@@ -426,29 +454,32 @@ export class Stage {
     }
 
     let curFrame: Frame | null = null;
-    const draw = (s: Slot) => {
+    const draw = (s: Slot, render = true) => {
       const st = this.settingsFor(s.def.id);
       const sp = st.shared.speed * (this.reducedMotion ? 0.5 : 1);
       const dt = frameDt * sp;
       s.time += dt;
       const fr = this.frameFor(s, dt, frameDt);
       if (s === cur) curFrame = fr;
-      s.inst.render(fr, s.out!);
+      if (render) s.inst.render(fr, s.out!);
     };
-    draw(cur);
+    // under a dissolve between two previews the kept artwork can't be seen, so it isn't drawn
+    const base = this.from ?? cur;
+    draw(cur, base === cur);
+    if (base !== cur) draw(base);
     const inc = incoming && incoming.ready ? incoming : null;
     if (inc && this.mixT > 0) draw(inc);
 
     this.fadeIn = Math.max(0, this.fadeIn - frameDt / 1.2);
     const fadeBlack = this.fadeIn * this.fadeIn;
-    const lookCur = withLook(cur.def.finish, this.settingsFor(cur.def.id).look);
+    const lookCur = withLook(base.def.finish, this.settingsFor(base.def.id).look);
     const lookInc = inc ? withLook(inc.def.finish, this.settingsFor(inc.def.id).look) : null;
-    const holding = !(inc && this.mixT > 0) && this.held && this.heldMix > 0 && this.held.w === cur.out!.w && this.held.h === cur.out!.h;
+    const holding = base === cur && !(inc && this.mixT > 0) && this.held && this.heldMix > 0 && this.held.w === cur.out!.w && this.held.h === cur.out!.h;
     if (holding) {
       // dissolve from the held picture into the live one
       this.finisher.run(cur.out!, this.held, smooth(this.heldMix), lookCur, lookCur, this.clock, Math.max(1, this.pxPerCss * 0.85), fadeBlack);
       this.heldMix = Math.max(0, this.heldMix - frameDt / (this.reducedMotion ? 1.2 : 2.4));
-    } else this.finisher.run(cur.out!, inc && this.mixT > 0 ? inc.out! : null, smooth(this.mixT), lookCur, lookInc, this.clock, Math.max(1, this.pxPerCss * 0.85), fadeBlack);
+    } else this.finisher.run(base.out!, inc && this.mixT > 0 ? inc.out! : null, smooth(this.mixT), lookCur, lookInc, this.clock, Math.max(1, this.pxPerCss * 0.85), fadeBlack);
     if (inc && this.mixT > 0) this.heldMix = 0;
 
     if (probe) this.gpuEnd(probe);
@@ -457,6 +488,8 @@ export class Stage {
       this.disposeSlot(this.cur);
       this.cur = this.next;
       this.next = null;
+      this.disposeSlot(this.from);
+      this.from = null;
       this.mixT = 0;
     }
     if (!this.readyFired) {

@@ -7,6 +7,7 @@
 - Text: the welcome card mentions the demo songs, and About tells where the name comes from.
 - **No text shadows:** the shadow (dark mode) and glow (light mode) behind all interface text are gone (`--legibility-shadow`). Stefan found them unnecessary and odd.
 - **The song list shows that it scrolls:** a slim bar that's always there (Macs hide theirs), and "15 songs" next to the heading.
+- **Previews dissolve into each other:** going from one gallery tile to the next used to drop the first preview before the second was ready, so the kept artwork flashed up. Now the old preview stays (`from`) until the new one (`queued`) is compiled, and a dissolve that has started always finishes first. Clicking, leaving and changing your mind mid-dissolve were tested frame by frame: the largest change in one frame is 7%.
 
 ## Round 16b (2026-12-16): blank gallery thumbnails after fullscreen
 
