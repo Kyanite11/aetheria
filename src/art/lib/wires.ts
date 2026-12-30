@@ -32,7 +32,7 @@ uniform vec3 uEye, uRight, uUp, uFwd;
 uniform vec2 uRes;
 uniform float uFoc;
 `;
-const lineVert = (geo: string, ink: string) => `${BODY}${CAM}
+const lineVert = (geo: string, ink: string, nrm: boolean) => `${BODY}${CAM}
 uniform float uN, uSegs, uAxis, uClosed, uHalo, uBias;
 out vec4 vCol;
 out vec3 vEdge;
@@ -42,7 +42,7 @@ vec2 at(float k) { float l = (float(gl_InstanceID) + 0.5 * (1.0 - uClosed)) / uN
 void main() {
   float seg = float(gl_VertexID >> 1) / uSegs, side = float(gl_VertexID & 1) * 2.0 - 1.0, h = 1.0 / uSegs;
   vec3 pp[4]; vec4 ii[4];
-  for (int i = 0; i < 4 + uZero_; i++) {
+  for (int i = 0; i < ${nrm ? 4 : 3} + uZero_; i++) {
     float o = i == 1 ? -h : i == 2 ? h : 0.0;
     vec2 q = at(seg + o);
     if (i == 3) q += uAxis < 0.5 ? vec2(0.004, 0.0) : vec2(0.0, 0.004);
@@ -51,7 +51,7 @@ void main() {
   vec4 c = uVP * vec4(pp[0], 1.0), a = uVP * vec4(pp[1], 1.0), b = uVP * vec4(pp[2], 1.0);
   vec2 d = (b.xy * a.w - a.xy * b.w) * uRes * (a.w * b.w < 0.0 ? -1.0 : 1.0);
   d = dot(d, d) > 1e-16 ? normalize(d) : vec2(1.0, 0.0);
-  vec3 nr = cross(pp[2] - pp[1], pp[3] - pp[0]);
+  vec3 nr = ${nrm ? 'cross(pp[2] - pp[1], pp[3] - pp[0])' : 'vec3(0.0)'};
   nr = dot(nr, nr) > 1e-14 ? normalize(nr) : vec3(0.0, 1.0, 0.0);
   float w = 1.0;
   vec4 col = ink(at(seg), pp[0], ii[0], nr, c.w, w);
@@ -86,12 +86,12 @@ void main() {
   // strips run across u (axis 0) or along v (axis 1), the last one first, so the far ones lie underneath
   float s = (uN - float(gl_InstanceID) - float(gl_VertexID & 1)) / uN, k = float(gl_VertexID >> 1) / uSegs;
   vec2 q = uAxis < 0.5 ? vec2(k, s) : vec2(s, k), h = uAxis < 0.5 ? vec2(1.0 / uSegs, 1.0 / uN) : vec2(1.0 / uN, 1.0 / uSegs);
-  vec3 pp[5]; vec4 ii[5];
-  for (int i = 0; i < 5 + uZero_; i++) {
-    vec2 o = i == 1 ? vec2(h.x, 0.0) : i == 2 ? vec2(0.0, h.y) : i == 3 ? vec2(-h.x, 0.0) : i == 4 ? vec2(0.0, -h.y) : vec2(0.0);
+  vec3 pp[3]; vec4 ii[3];
+  for (int i = 0; i < 3 + uZero_; i++) {
+    vec2 o = i == 1 ? vec2(h.x, 0.0) : i == 2 ? vec2(0.0, h.y) : vec2(0.0);
     wire(q + o, pp[i], ii[i]);
   }
-  vec3 n = cross(pp[1] - pp[3], pp[2] - pp[4]);
+  vec3 n = cross(pp[1] - pp[0], pp[2] - pp[0]);
   vNrm = dot(n, n) > 1e-14 ? normalize(n) : vec3(0.0, 1.0, 0.0);
   vQ = q; vPos = pp[0]; vInf = ii[0];
   gl_Position = uVP * vec4(pp[0], 1.0);
@@ -105,6 +105,7 @@ ${skin}
 void main() {
   vec3 v = normalize(uEye - vPos), n = normalize(vNrm);
   vec4 c = skin(vQ, vPos, vInf, n, v);
+  if (c.a < 0.01) discard; // faded parts must not hide anything
   fragColor = vec4(c.rgb * c.a, c.a);
 }`;
 const skyFrag = (sky: string) => `${PRELUDE}${CAM}
@@ -129,9 +130,9 @@ export class Wires {
   private vp: M4 = new Float32Array(16);
   private cam!: Camera; private basis: V3[] = [[1, 0, 0], [0, 1, 0], [0, 0, -1]];
   private gl: GL;
-  constructor(private ctx: ArtContext, name: string, src: { geometry: string; ink: string; skin: string; sky: string }) {
+  constructor(private ctx: ArtContext, name: string, src: { geometry: string; ink: string; skin: string; sky: string; /** give ink the surface normal (costs a fourth look at the surface) */ normals?: boolean }) {
     this.gl = ctx.gl;
-    this.pLine = ctx.program(name + '.line', LINE_FRAG, lineVert(src.geometry, src.ink));
+    this.pLine = ctx.program(name + '.line', LINE_FRAG, lineVert(src.geometry, src.ink, !!src.normals));
     this.pSkin = ctx.program(name + '.skin', skinFrag(src.skin), skinVert(src.geometry));
     this.pSky = ctx.program(name + '.sky', skyFrag(src.sky));
     this.pCopy = ctx.program(name + '.copy', COPY);
@@ -201,6 +202,7 @@ export class Wires {
 export class Relief extends Hear {
   spec2 = new Float32Array(SPEC_N);
   hit2 = new Float32Array(SPEC_N);
+  private lead = new Float32Array(SPEC_N);
   constructor(public width = 2.2, public rise = 0.06, public fall = 0.5) { super(0.3, 0.4); }
   shape(dt: number) {
     const n = SPEC_N, s = this.spec, R = Math.ceil(this.width * 2.4);
@@ -210,7 +212,9 @@ export class Relief extends Hear {
         const i = Math.min(n - 1, Math.max(0, k + j)), g = Math.exp(-0.5 * (j / this.width) ** 2);
         sum += s[i] * g; w += g; top = Math.max(top, s[i] * g);
       }
-      this.spec2[k] = env(this.spec2[k], Math.min(1.1, 0.62 * top + 0.75 * sum / w), dt, this.rise, this.fall);
+      // two steps, so a peak starts and ends its rise softly
+      this.lead[k] = env(this.lead[k], Math.min(1.1, 0.62 * top + 0.75 * sum / w), dt, this.rise, this.fall);
+      this.spec2[k] = env(this.spec2[k], this.lead[k], dt, this.rise, this.rise * 2);
       this.hit2[k] = this.hit[k];
     }
   }

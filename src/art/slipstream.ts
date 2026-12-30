@@ -10,7 +10,7 @@ import { env } from '../audio/features';
 import { Relief, ROW_GLSL, Trail, Wires, type Camera } from './lib/wires';
 import type { V3 } from './lib/solid';
 
-const MODES = ['Vector Chase', 'Canyon', 'Light Ribbons', 'Tube', 'Two Skies', 'Night Pass'];
+const MODES = ['Vector Chase', 'Canyon', 'Light Ribbons', 'Tube', 'Two Skies', 'Dawn Pass'];
 /** Trail rows are laid down per distance flown: 60 rows = this many units. */
 const REACH = 8;
 
@@ -37,11 +37,11 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
   vec2 b = bend(z), l;
   if (uMode < 0.5 || uMode > 4.5) {
     // open land with a clear way through the middle
-    x = s * 34.0; k = abs(x);
+    x = s * (19.0 + 15.0 * s * s); k = abs(x);
     pitch = 0.5 + sign(x) * max(k - uClear, 0.0) / 44.0;
     l = land(pitch, z, blur); m = l.x;
     float way = smoothstep(uClear * 0.7, uClear * 0.7 + 6.5, k), edge = 1.0 - smoothstep(24.0, 34.0, k);
-    y = (m * 7.4 * uRelief * settle * (0.05 + 0.95 * way) * edge + (0.42 + 0.35 * uRelief) * (0.5 + 0.5 * roll(x, z)) * way);
+    y = (m * 9.0 * uRelief * settle * (0.05 + 0.95 * way) * edge + (0.42 + 0.35 * uRelief) * (0.5 + 0.5 * roll(x, z)) * way);
     if (uMode > 4.5) y += (1.4 * way + 3.4 * smoothstep(5.0, 26.0, k)) * (0.75 + 0.25 * roll(x * 0.7 + 3.0, z * 0.8)) * behind * uRelief;
     inf = vec4(m * way, pitch, l.y, s);
     if (k < uClear) inf.y = 0.05;
@@ -59,7 +59,7 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
     // ribbons of light weaving through empty space
     float n = 9.0, f = clamp(uv.x, 0.0, 0.9999) * n, i = floor(f), w = fract(f) - 0.5, h = fract(i * 0.618 + 0.13);
     pitch = clamp((i + 0.5 + w * 0.6) / n, 0.0, 1.0);
-    l = land(pitch, z, blur); m = l.x;
+    l = 0.5 * (land(pitch, z, 0.03 + blur) + land(pitch, z, 0.09 + blur)); m = l.x;
     float ang = i / n * 6.2832 + 0.6 * sin(uPh2.x * 1.0 + z * 0.05 + h * 6.28), rad = (3.6 + 3.2 * h + 1.1 * sin(uPh2.y + z * 0.09 + h * 9.0)) ;
     float tw = ang + 1.5708 + 1.1 * sin(uPh2.x + z * 0.11 + h * 12.0);
     float amp = 2.6 * m * uRelief * settle;
@@ -71,7 +71,7 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
     float an = s * 3.14159265; k = abs(s);
     pitch = 0.03 + 0.94 * k;
     l = land(pitch, z, blur); m = l.x;
-    float R = 4.1 + 0.35 * sin(an * 3.0 + uPh2.x + z * 0.1) - 2.5 * m * uRelief * settle * (0.75 + 0.25 * cos(an * 2.0));
+    float R = 4.1 + 0.3 * sin(an * 3.0 + uPh2.x + z * 0.1) - 2.7 * m * uRelief * mix(0.75, 1.0, settle) * (0.75 + 0.25 * cos(an * 2.0));
     x = sin(an) * R * 1.12; y = 1.35 - cos(an) * R;
     inf = vec4(m, pitch, l.y, s);
   } else {
@@ -83,7 +83,7 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
     float way = smoothstep(0.8, 6.0, abs(x)), edge = 1.0 - smoothstep(0.7, 1.0, abs(q));
     y = m * 4.6 * uRelief * settle * (0.12 + 0.88 * way) * edge + 0.7 * roll(x + up * 9.0, z) * way;
     y = up > 0.5 ? 6.4 - y : y - 1.2;
-    inf = vec4(m, pitch, l.y, q);
+    inf = vec4(m, pitch, l.y, abs(q));
   }
   pos = vec3(x * uWide + b.x, y + b.y, -z);
 }
@@ -92,12 +92,12 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
 const INK = `
 uniform vec3 uLow, uHigh, uGlow;
 uniform float uLight, uBeams, uSpeedT, uCalm;
-vec3 tone(float pitch) { vec3 c = mix(uLow, uHigh, smoothstep(0.08, 0.92, pitch)); return c; }
+vec3 tone(float p) { vec3 m = uGlow * 1.3; return p < 0.5 ? mix(uLow, m, smoothstep(0.12, 0.62, p)) : mix(m, uHigh, smoothstep(0.38, 0.88, p)); }
 vec4 ink(vec2 uv, vec3 pos, vec4 inf, vec3 nrm, float dist, out float width) {
   float z = -pos.z, lane = floor(uv.x * uLanes), h1 = hash12(vec2(lane, 3.7)), h2 = hash12(vec2(lane, 9.1));
   // lights racing ahead: a struck note leaves from under you and flies to the skyline along its line
   float v = 24.0 + 16.0 * h1;
-  float on = step(0.42, h2);
+  float on = step(0.62, h2);
   float beam = row(uBeam, uBeamHead, clamp(inf.y + (h1 - 0.5) * 0.02, 0.0, 1.0), z / v).y;
   beam = beam * beam * (3.0 - 2.0 * beam) * on;
   // quiet traffic that is always there, so the speed can be felt
@@ -105,11 +105,11 @@ vec4 ink(vec2 uv, vec3 pos, vec4 inf, vec3 nrm, float dist, out float width) {
   float far = smoothstep(uFar * 0.42, uFar * 0.95, z), near = smoothstep(0.7, 3.4, z);
   float traffic = c * c * c * c * c * smoothstep(1.0, 0.985, c) * step(0.72, h1);
   float crest = inf.x * inf.x;
-  float lit = 0.075 + 0.05 * uLight + 1.05 * crest + 0.55 * inf.z * inf.x + 0.3 * traffic;
+  float lit = 0.13 + 0.06 * uLight + 1.5 * crest + 0.6 * inf.z * inf.x + 0.35 * traffic;
   if (uMode > 1.5 && uMode < 2.5) { lit = 0.1 + 0.9 * inf.x + 0.4 * traffic; float e = abs(inf.w) * 2.0; lit *= 0.55 + 0.9 * e * e; }
   vec3 col = tone(inf.y) * lit * (0.55 + 0.75 * uLight);
   col = mix(col, uGlow * lit * 0.9, far * 0.6);
-  vec3 hot = mix(tone(inf.y), vec3(1.0, 0.97, 0.92), 0.45);
+  vec3 hot = mix(tone(inf.y), vec3(1.0, 0.95, 0.88), 0.22);
   col += hot * beam * uBeams * 2.3;
   float a = near * (1.0 - far);
   if (uMode < 0.5 || uMode > 3.5) a *= 1.0 - smoothstep(0.72, 1.0, abs(inf.w));
@@ -127,22 +127,23 @@ vec3 sky(vec3 d, vec2 p) {
   float el = asin(clamp(d.y, -1.0, 1.0)), az = atan(d.x, -d.z);
   // the glow sits behind the skyline, stronger where the music is
   float x = tan(clamp(az, -1.2, 1.2)) * uBirth / uWide, k = abs(x);
-  float pitch = 0.5 + sign(x) * max(k - uClear, 0.0) / 44.0;
+  float pitch = 0.5 + x / 44.0;
   float e = max(el, 0.0) + max(-el, 0.0) * 1.6;
   float live = 0.0;
-  for (int i = 0; i < 5 + uZero_; i++) live += row(uBeam, uBeamHead, pitch, 0.05 + float(i) * 0.12).x * 0.2;
+  for (int i = 0; i < 7 + uZero_; i++) live += row(uBeam, uBeamHead, pitch + (float(i) - 3.0) * 0.035, 0.05 + abs(float(i) - 3.0) * 0.12).x * 0.143;
   float mid = exp(-az * az * 2.4);
   vec3 tint = mix(uLow, uHigh, smoothstep(-0.55, 0.55, az));
   vec3 c = uBg * (1.0 - 0.35 * smoothstep(0.0, 0.9, e));
   c += uGlow * (0.30 + 0.12 * uDawn) * exp(-e * mix(8.5, 3.6, uDawn)) * (0.35 + 0.65 * mid);
+  if (uMode > 1.5 && uMode < 3.5) { float r = length(vec2(az, el)); c = uBg + uGlow * 0.75 * exp(-r * 5.0) + uGlow * 0.07 * exp(-r * 1.2); }
   c += tint * 0.10 * (0.6 + 0.4 * uDawn) * exp(-e * 2.6);
-  if (uMode < 0.5 || uMode > 4.5) c += mix(tint, uGlow, 0.4) * 0.42 * live * live * exp(-e * 6.0);
+  if (uMode < 0.5 || uMode > 4.5) c += mix(tint, uGlow, 0.4) * 0.5 * live * live * exp(-e * 7.5);
   // stars, each a soft round point, thinning out toward the glow
   vec2 g = vec2(az, el) * 46.0, id = floor(g);
   vec2 h = hash22(id + 7.0), q = fract(g) - 0.2 - 0.6 * h;
   float big = hash12(id + 31.0), tw = 0.7 + 0.3 * sin(uTime * (0.3 + big) + big * 40.0);
   float px = 46.0 / (uRes.y * uFoc), r = 0.018 + 0.03 * big * big;
-  float st = step(0.70, h.x * 0.6 + big * 0.55) * smoothstep(r + px * 1.4, r * 0.3, length(q)) * tw;
+  float st = step(0.80, h.x * 0.6 + big * 0.55) * smoothstep(r + px * 1.4, r * 0.3, length(q)) * tw;
   c += mix(vec3(1.0, 0.95, 0.9), tint, 0.35) * st * (0.12 + 0.6 * big * big * big) * smoothstep(0.10, 0.45, uMode > 1.5 && uMode < 2.5 ? abs(el) + 0.15 : el) * (1.0 - 0.75 * uDawn);
   return c;
 }
@@ -150,15 +151,22 @@ vec3 sky(vec3 d, vec2 p) {
 
 const SKIN = `
 uniform vec3 uBg, uLow, uHigh, uGlow;
-uniform float uMode, uFar, uBody, uDawn;
+uniform float uMode, uFar, uBody, uDawn, uLanes;
 vec4 skin(vec2 uv, vec3 pos, vec4 inf, vec3 n, vec3 v) {
   float z = -pos.z, face = abs(dot(n, v));
   float far = smoothstep(uFar * 0.35, uFar * 0.97, z);
-  vec3 tint = mix(uLow, uHigh, smoothstep(0.08, 0.92, inf.y));
-  // dark ground that takes a little of the glow where it turns away from you
-  float rim = pow(max(1.0 - face, 1e-3), 3.0);
-  vec3 c = uBg * 0.55 + tint * (0.012 + 0.10 * inf.x * inf.x) + mix(tint, uGlow, 0.5) * rim * (0.05 + 0.10 * uDawn);
-  c = mix(c, uGlow * 0.30 + uBg * 0.6, smoothstep(6.0, uFar * 0.8, z) * (0.5 + 0.4 * uDawn));
+  vec3 tint = inf.y < 0.5 ? mix(uLow, uGlow * 1.3, smoothstep(0.12, 0.62, inf.y)) : mix(uGlow * 1.3, uHigh, smoothstep(0.38, 0.88, inf.y));
+  if (uMode > 1.5 && uMode < 2.5) {
+    // ribbons are thin, lit silk: brighter where they turn edge-on and where the note passes
+    if (fract(uv.x * 9.0) > 1.0 - 9.2 / uLanes) discard;
+    float turn = 1.0 - face;
+    return vec4(tint * (0.5 + 1.6 * inf.x + 1.4 * turn * turn * turn), (0.10 + 0.25 * inf.x * inf.x) * smoothstep(1.0, 5.0, z) * (1.0 - far));
+  }
+  // dark polished ground: it mirrors the glow of the skyline where it lies flat to your view
+  vec3 r = reflect(-v, n);
+  float rim = pow(max(1.0 - face, 1e-3), 4.0), gloss = exp(-abs(r.y) * 5.0) * (0.06 + 0.94 * rim);
+  vec3 c = uBg * 0.36 + tint * 0.06 * inf.x * inf.x + mix(tint, uGlow, 0.65) * gloss * (0.16 + 0.12 * uDawn);
+  c = mix(c, uGlow * 0.30 + uBg * 0.6, smoothstep(12.0, uFar * 0.85, z) * (0.55 + 0.35 * uDawn));
   float a = (1.0 - far) * uBody * smoothstep(0.6, 1.4, z);
   if (uMode < 0.5 || uMode > 3.5) a *= 1.0 - smoothstep(0.72, 1.0, abs(inf.w));
   return vec4(c, a);
@@ -223,7 +231,7 @@ class Slipstream implements ArtworkInstance {
       foc: (0.62 + 0.62 * (P.zoom ?? 0.45)) * (f.orbit.zoom ?? 1), near: 0.3, far: 140,
       shift: [0, inside ? 0 : 0.03],
     };
-    const lanes = this.ctx.preview ? 72 : [90, 120, 160, 180][Math.max(0, Math.min(3, this.ctx.tier))], segs = this.ctx.preview ? 110 : this.ctx.tier < 1 ? 150 : 230;
+    const lanes = this.ctx.preview ? 84 : [110, 150, 210, 240][Math.max(0, Math.min(3, this.ctx.tier))], segs = this.ctx.preview ? 110 : this.ctx.tier < 1 ? 150 : 230;
     const count = mode === 2 ? Math.round(lanes * 0.8 / 9) * 9 : lanes;
     const set = (p: Program) => p
       .tex('uLand', this.land.tex).tex('uBeam', this.beam.tex).f('uLandHead', ...this.land.head).f('uBeamHead', ...this.beam.head)
@@ -231,11 +239,11 @@ class Slipstream implements ArtworkInstance {
       .f('uClear', mode === 5 ? 2.6 : 1.5)
       .f('uPh', ph(0.047), ph(0.083), ph(0.061, 1), 0).f('uPh2', ph(0.21), ph(0.13), 0, 0)
       .f('uTime', f.time).f('uSpeedT', this.traffic).f('uLight', P.glow ?? 0.5).f('uBeams', P.beams ?? 0.7).f('uCalm', rest)
-      .f('uDawn', mode === 5 ? 1 : 0).f('uBody', mode === 2 ? 0.35 : 1)
+      .f('uDawn', mode === 5 ? 1 : 0).f('uBody', 1)
       .v3('uBg', c[0]).v3('uLow', c[1]).v3('uHigh', c[2]).v3('uGlow', c[3]) as unknown as void;
     this.w.begin(cam, set);
     // the skin shares its columns with the lines, so no line ever sinks into it
-    if (mode !== 2) this.w.skin(set, segs, count, 0);
+    this.w.skin(set, segs, count, 0, mode !== 2);
     this.w.lines(set, count, segs, 0, { halo: 1 });
     this.w.end(out);
   }
@@ -271,6 +279,6 @@ export const slipstream: ArtworkDef = {
     { name: 'Light Ribbons', params: { mode: 2, speed: 0.55, beams: 0.8 }, palette: 'orchid' },
     { name: 'Tube', params: { mode: 3, speed: 0.55, curves: 0.7 }, palette: 'jade' },
     { name: 'Two Skies', params: { mode: 4, height: 0.6 }, palette: 'paper' },
-    { name: 'Night Pass', params: { mode: 5, height: 0.6, speed: 0.35, altitude: 0.5 }, palette: 'dawn' },
+    { name: 'Dawn Pass', params: { mode: 5, height: 0.6, speed: 0.35, altitude: 0.5 }, palette: 'dawn' },
   ],
 };
