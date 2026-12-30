@@ -15,11 +15,11 @@ const MAX = 3600;
 const palettes: Palette[] = [
   // background, root, tip, light inside, light inside (treble), rim light
   { id: 'amethyst', name: 'Amethyst', colors: ['#130f1a', '#bfb0dc', '#5f2bb8', '#ffb070', '#ffc9b8', '#8fa8ff'], dark: true },
-  { id: 'citrine', name: 'Smoky citrine', colors: ['#17110c', '#d8c4a4', '#c8791e', '#ffb648', '#ffe2a0', '#9fb4c8'], dark: true },
+  { id: 'citrine', name: 'Smoky citrine', colors: ['#17110c', '#d8c4a4', '#b8691c', '#ff9c42', '#ffd08a', '#9fb4c8'], dark: true },
   { id: 'aura', name: 'Aqua aura', colors: ['#0c1419', '#c4dbe2', '#3aa0c8', '#ffc890', '#9ff0ff', '#c79cff'], dark: true },
   { id: 'rose', name: 'Rose quartz', colors: ['#1b1115', '#ecd2d0', '#e08a9a', '#ffb888', '#ffd0dc', '#a8b4e8'], dark: true },
-  { id: 'tourmaline', name: 'Tourmaline', colors: ['#0e1512', '#5aa884', '#d8588c', '#ffc27a', '#ff9ab8', '#8fe0c8'], dark: true },
-  { id: 'clear', name: 'Clear quartz', colors: ['#18130f', '#d9d2c8', '#d8dce0', '#ffb060', '#ffe0b0', '#a8c4e0'], dark: true },
+  { id: 'tourmaline', name: 'Tourmaline', colors: ['#0e1512', '#3fa06e', '#d8508a', '#ffc27a', '#ff9ab8', '#8fe0c8'], dark: true },
+  { id: 'clear', name: 'Clear quartz', colors: ['#1a130d', '#dcd2c4', '#dfe0dc', '#ffa650', '#ffe0b0', '#a8c4e0'], dark: true },
 ];
 
 const BACK = PRELUDE + `
@@ -41,9 +41,9 @@ precision highp float;
 layout(location=0) in vec3 aP;
 layout(location=1) in vec3 aN;
 layout(location=2) in vec2 aQ;   // pitch, place in the agate (0 inside .. 1 rind, -1 plain rock)
-uniform mat4 uVP; uniform mat3 uRot; uniform vec3 uEye;
+uniform mat4 uVP; uniform mat3 uRot; uniform vec3 uEye; uniform float uShift;
 out vec3 vN, vL, vV; out vec2 vQ;
-void main() { vL = aP; vec3 w = uRot * aP; vN = uRot * aN; vV = uEye - w; vQ = aQ; gl_Position = uVP * vec4(w, 1.0); }`;
+void main() { vL = aP; vec3 w = uRot * (aP + vec3(0.0, 0.0, uShift)); vN = uRot * aN; vV = uEye - w; vQ = aQ; gl_Position = uVP * vec4(w, 1.0); }`;
 const ROCK_FRAG = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -61,7 +61,7 @@ void main() {
   vec3 q = vL * 9.0;
   float gr = ns(q.xy + q.z) * 0.6 + ns(q.yz * 2.3 + q.x) * 0.4;
   float s = textureLod(uBand, vec2((vQ.x * 63.0 + 0.5) / 64.0, 0.5), 0.0).g;
-  vec3 col = mix(uRootCol, uTipCol, 0.65) * 0.07 * side * (0.3 + 1.4 * gr) + mix(uTipCol, glow, 0.5) * s * s * uInner * 0.5;
+  vec3 col = mix(uRootCol, uTipCol, 0.65) * 0.07 * side * (0.3 + 1.4 * gr) + mix(uTipCol, glow, 0.5) * s * s * uInner * 0.5 * step(-1.5, vQ.y);
   if (vQ.y > -0.5) {
     // agate: bands laid down one after another, following every bump of the hollow
     float th = atan(vL.y, vL.x), u = vQ.y;
@@ -82,8 +82,9 @@ void main() {
     vec2 tr = trail(vQ.x, 0.35 + v * 1.7);
     col += (stone * 0.6 + 0.4 * glow) * glow * (pow(tr.g + 1e-4, 1.3) * 1.1 + tr.r * tr.r * 0.10) * uInner * (0.35 + 0.9 * clear) * (0.5 + hair) * (1.0 - 0.75 * u);
     // the rind
-    float rind = smoothstep(0.90 - w, 0.93 + w, u + bump * 0.5);
-    col = mix(col, uRootCol * 0.10 * side * (0.4 + gr), rind);
+    float edge = u + bump * 0.6 + (gr - 0.5) * 0.02;
+    col = mix(col, mix(uTipCol, uRootCol, 0.35) * (0.05 + 0.12 * side) * (0.35 + 1.3 * gr), smoothstep(0.915 - w, 0.93 + w, edge));
+    col *= 1.0 - 0.5 * smoothstep(0.02, 0.0, abs(edge - 0.918));
     col *= 0.35 + 0.65 * smoothstep(0.0, 0.12, u);
   }
   col = mix(uHaze, col, exp(-uHazeK * max(0.0, length(vV) - 0.8)));
@@ -160,9 +161,9 @@ function planet(b: Bed) {
 
 /** A cut geode, looked into: the scale runs around the hollow, bass at the bottom, treble at the top. */
 const rim = (a: number) => 1 + 0.06 * Math.sin(2 * a + 1) + 0.045 * Math.sin(3 * a + 2.4) + 0.025 * Math.sin(5 * a + 0.6);
-const rind = (a: number) => rim(a) + 0.62 + 0.07 * Math.sin(2 * a + 4) + 0.03 * Math.sin(7 * a) + 0.015 * Math.sin(13 * a + 1);
-/** 0 at the bottom, 1 at the top, the same on both sides. */
-const around = (a: number) => { let d = Math.abs(((a + Math.PI / 2) % TAU + TAU) % TAU); if (d > Math.PI) d = TAU - d; return d / Math.PI; };
+const rind = (a: number) => rim(a) + 0.5 + 0.07 * Math.sin(2 * a + 4) + 0.03 * Math.sin(7 * a) + 0.015 * Math.sin(13 * a + 1);
+/** Pitch around a ring: low at the bottom, high at the top, the same on both sides. */
+const around = (a: number) => { let d = Math.abs(((a + Math.PI / 2) % TAU + TAU) % TAU); if (d > Math.PI) d = TAU - d; return 0.02 + 0.96 * d / Math.PI; };
 const BOWL = 1.35;
 function geode(b: Bed) {
   const rng = b.rng;
@@ -172,12 +173,12 @@ function geode(b: Bed) {
   };
   // light starts deep in the hollow, runs out along the wall and on through the agate
   const add = (a: number, t: number, size: number, thick: number, k: Partial<Grow>) => {
-    const [p, n] = at(a, t), x = around(a), f = size * lerp(1.12, 0.62, x);
+    const [w, n] = at(a, t), p: V3 = [w[0] * 1.045, w[1] * 1.045, w[2] * 1.02], x = around(a), f = size * lerp(1.12, 0.62, x);
     // the points lean out towards us a little
     const ax = b.tilt([n[0], n[1], n[2] + 0.12 + 0.25 * Math.sin(t)], 0.13);
     b.add(p, ax, { R: thick * f, len: 0.42 * f, pitch: x, up: n, delay: 0.32 * (1 - t / 1.57) + rng.next() * 0.05, ...k });
   };
-  for (let i = 0; i < 118; i++) add((i + rng.range(-0.3, 0.3)) / 118 * TAU, 0.05 + 0.1 * rng.next(), rng.range(0.75, 1.3) * (i % 4 === 0 ? 1.25 : 0.85), 0.088, { rank: (i % 4) * 0.14, reach: 1.15 });
+  for (let i = 0; i < 118; i++) add((i + rng.range(-0.3, 0.3)) / 118 * TAU, 0.09 + 0.12 * rng.next(), rng.range(0.75, 1.3) * (i % 4 === 0 ? 1.25 : 0.85), 0.088, { rank: (i % 4) * 0.14, reach: 1.15 });
   const N = 520;
   for (let i = 0; i < N; i++) { const t = Math.asin((i + 0.5) / N); add(i * G * 1.0, t * 0.97 + 0.02, rng.range(0.4, 1.05), 0.085, { rank: rng.next() * 0.8, lead: 0.85, reach: 0.8, pale: 0.2 }); }
   const D = 1700;
@@ -185,7 +186,7 @@ function geode(b: Bed) {
   b.sheet(96, 24, (u, v) => { const [p, n] = at(u * TAU, v * 1.5707); return [p, n, around(u * TAU), -1]; });
   b.sheet(256, 12, (u, v) => { const a = u * TAU, r = lerp(rim(a) * 0.99, rind(a), v); return [[Math.cos(a) * r, Math.sin(a) * r, 0.0], [0, 0, 1], around(a), v]; });
   // the rough outside of the stone, seen when it turns
-  b.sheet(128, 12, (u, v) => { const a = u * TAU, t = v * 1.5707, r = rind(a) * Math.cos(t), l = 1 + 0.02 * Math.sin(a * 9 + t * 7); return [[Math.cos(a) * r * l, Math.sin(a) * r * l, -Math.sin(t) * 1.9 * l], unit([Math.cos(a) * Math.cos(t), Math.sin(a) * Math.cos(t), -Math.sin(t)]), around(a), -1]; });
+  b.sheet(128, 12, (u, v) => { const a = u * TAU, t = v * 1.5707, r = rind(a) * Math.cos(t), l = 0.995 - 0.03 * Math.sin(t) * (1 + Math.sin(a * 9 + t * 7)); return [[Math.cos(a) * r * l, Math.sin(a) * r * l, -Math.sin(t) * 1.9 * l], unit([Math.cos(a) * Math.cos(t), Math.sin(a) * Math.cos(t), -Math.sin(t)]), around(a), -2]; });
 }
 
 /** A crystal cave without an end; light runs away from us, along the walls. */
@@ -196,13 +197,14 @@ function cave(b: Bed) {
     const r = wall(a, z), n: V3 = [-Math.cos(a), -Math.sin(a), 0], x = around(a), f = size * lerp(1.1, 0.65, x);
     b.add([-n[0] * r, -n[1] * r, z], b.tilt([n[0], n[1], 0.25], 0.17), { R: thick * f, len: 0.5 * f, pitch: x, up: n, delay: rng.next() * 0.05, ...k });
   };
+  b.sheet(72, 90, (u, v) => { const a = u * TAU, z = -v * RUN, r = wall(a, z) * 1.01; return [[Math.cos(a) * r, Math.sin(a) * r, z], [-Math.cos(a), -Math.sin(a), 0], around(a), -1]; });
   for (let i = 0; i < 620; i++) add(i * G, -RUN * ((i * 0.7549) % 1), rng.range(0.55, 1.1) * (rng.chance(0.12) ? 1.5 : 1), 0.09, { rank: rng.next() * 0.85, reach: 0.9 });
   for (let i = 0; i < 2700; i++) add(i * G + 0.5, -RUN * ((i * 0.7549 + 0.31) % 1), rng.range(0.16, 0.42), 0.13, { rank: rng.next() * 0.6, lead: 0.5, reach: 0.4, pale: 0.4 });
 }
 
 /** One tall point on a bed of small ones. The whole scale is stacked inside it, bass at the root, treble at the tip. */
 function point(b: Bed) {
-  const rng = b.rng, c: V3 = [0, -1.12, 0], r: V3 = [0.82, 0.3, 0.72], pitchOf = (d: V3) => clamp((Math.atan2(d[2], d[0]) / TAU + 1) % 1);
+  const rng = b.rng, c: V3 = [0, -1.12, 0], r: V3 = [0.9, 0.17, 0.8], pitchOf = (d: V3) => clamp((Math.atan2(d[2], d[0]) / TAU + 1) % 1);
   b.add([0, -1.05, 0], [0.03, 1, 0.02], { R: 0.35, len: 2.2, pitch: 0.3, shape: 2, up: [0, 1, 0], reach: 0, pale: -1, roll: 0.35, seed: 0.37 });
   const put = (d: V3, k: Partial<Grow> & { len: number; R: number }, sp: number) => {
     const p: V3 = [c[0] + d[0] * r[0], c[1] + d[1] * r[1], c[2] + d[2] * r[2]], n = unit([d[0] / r[0], d[1] / r[1], d[2] / r[2]]);
@@ -215,7 +217,7 @@ function point(b: Bed) {
   }
   const D = 620;
   for (let i = 0; i < D; i++) {
-    const y = 0.98 - 1.75 * (i + 0.5) / D, q = Math.sqrt(1 - y * y), a = i * G + 0.7, f = rng.range(0.6, 1.4);
+    const y = 0.98 - 1.3 * (i + 0.5) / D, q = Math.sqrt(1 - y * y), a = i * G + 0.7, f = rng.range(0.6, 1.4);
     put([Math.cos(a) * q, y, Math.sin(a) * q], { R: 0.04 * f, len: 0.13 * f, rank: rng.next() * 0.55, delay: rng.next() * 0.1, lead: 0.6, reach: 0.6, pale: 0.5 }, 0.1);
   }
   b.ball(c, [r[0] * 0.98, r[1] * 0.98, r[2] * 0.98], pitchOf);
@@ -230,7 +232,7 @@ function crown(b: Bed) {
     b.add([c * r, -0.01, s * r], b.tilt([c * 0.1, 1, s * 0.1], 0.03), { R: thick * lerp(1, 0.62, x), len: f, pitch: x, up, ...k });
   };
   const N = 72;
-  for (let i = 0; i < N; i++) add(i / N * TAU, 1, 0.78 * rng.range(0.88, 1.1), 0.05, { rank: (i % 2) * 0.3, reach: 1.5 });
+  for (let i = 0; i < N; i++) add(i / N * TAU, 1, 0.62 * rng.range(0.88, 1.1), 0.046, { rank: (i % 2) * 0.3, reach: 1.5 });
   for (let i = 0; i < 96; i++) add((i + 0.5) / 96 * TAU, 1.2 + rng.gauss() * 0.012, 0.34 * rng.range(0.7, 1.2), 0.036, { rank: 0.1 + (i % 3) * 0.2, delay: 0.16, lead: 0.9, reach: 1.2 });
   for (let i = 0; i < 128; i++) add((i + 0.5) / 128 * TAU, 1.36 + rng.gauss() * 0.02, 0.15 * rng.range(0.6, 1.3), 0.027, { rank: 0.2 + rng.next() * 0.5, delay: 0.32, lead: 0.8, reach: 1 });
   for (let i = 0; i < 110; i++) add((i + 0.5) / 110 * TAU, 0.86 + rng.gauss() * 0.015, 0.2 * rng.range(0.5, 1.3), 0.03, { rank: 0.2 + rng.next() * 0.5, delay: 0.1, lead: 0.8, reach: 1 });
@@ -242,9 +244,9 @@ function flake(b: Bed) {
   const rng = b.rng, R = 1.45;
   // one arm, grown once and repeated six times, as in the real thing
   const twigs: { q: number; len: number; dir: number; side: number; R: number; z: number }[] = [];
-  for (let i = 0; i < 17; i++) {
-    const q = 0.2 + 0.78 * (i / 16), env = Math.sin(Math.PI * Math.pow(q, 0.8)) * (0.72 + 0.28 * Math.cos(i * 2.1));
-    for (const side of [-1, 1]) twigs.push({ q: q * R * 0.9, len: 0.1 + 0.46 * env, dir: Math.PI / 3, side, R: 0.024 + 0.026 * env, z: 0 });
+  for (let i = 0; i < 13; i++) {
+    const q = 0.2 + 0.78 * (i / 12), env = Math.sin(Math.PI * Math.pow(q, 0.8)) * (0.72 + 0.28 * Math.cos(i * 2.1));
+    for (const side of [-1, 1]) twigs.push({ q: q * R * 0.9, len: Math.min(0.1 + 0.46 * env, 0.62 * q * R * 0.9), dir: Math.PI / 3, side, R: 0.024 + 0.026 * env, z: 0 });
   }
   for (let arm = 0; arm < 6; arm++) {
     const a = arm / 6 * TAU + Math.PI / 6, c = Math.cos(a), s = Math.sin(a);
@@ -348,7 +350,7 @@ class Crystals implements ArtworkInstance {
     const c = this.pal.colors.map(lin), mixc = (k: (i: number) => number) => [0, 1, 2].map(k) as V3;
     const sky = mixc((i) => c[0][i] * 1.6 + 0.035 * c[5][i] + 0.02 * c[2][i]);
     const warm = mixc((i) => lerp([1, 0.965, 0.92][i], c[4][i], 0.12));
-    const haze = mixc((i) => sky[i] * 1.25 + 0.02 * c[2][i]);
+    const haze = mixc((i) => c[0][i] * 1.5 + 0.045 * c[2][i] + 0.012 * c[5][i]);
     const key = JSON.stringify([c[0], c[2], c[4], c[5]]);
     if (this.baked !== key) {
       if (!this.baked) { this.pN.use(); blit(gl, this.noise); }
@@ -360,17 +362,17 @@ class Crystals implements ArtworkInstance {
     const oy = f.orbit.yaw, op = f.orbit.pitch, zoom = lerp(0.72, 1.5, P.zoom ?? 0.5) * (f.orbit.zoom ?? 1), tilt = P.tilt ?? 0.4, wide = f.aspect;
     let fov = 0.92, eye: V3 = [0, 0, 1], at: V3 = [0, 0, 0], ya = 0, ti = 0, ro = 0;
     const back = (half: number, halfW: number, z: number) => Math.max(half, halfW / wide) / (Math.tan(fov / 2) * z);
-    if (form === PLANET) { eye = [0, 0.1, back(1.72, 1.62, zoom) + 0.35]; at = [0, 0.1, 0]; ya = this.yaw + oy; ti = lerp(-0.2, 1.1, tilt) + op; }
+    if (form === PLANET) { eye = [0, 0.12, back(1.95, 1.75, zoom) + 0.35]; at = [0, 0.12, 0]; ya = this.yaw + oy; ti = lerp(-0.2, 1.1, tilt) + op; }
     else if (form === GEODE) {
-      fov = 0.8; eye = [0, 0, back(1.42, 1.35, zoom) + 0.1];
+      fov = 0.8; eye = [0, 0, back(1.66, 1.6, zoom) + 0.1];
       const bend = (x: number, m: number) => m * Math.tanh(x / m);
       ya = bend(oy + 0.13 * Math.sin(this.t * 0.11), 1.1); ti = bend(op + (tilt - 0.4) * 0.8 + 0.07 * Math.sin(this.t * 0.083 + 1), 0.9); ro = 0.05 * Math.sin(this.t * 0.05);
     } else if (form === CAVE) {
       fov = 1.05 / Math.min(1.25, Math.max(0.8, zoom)); const y = 0.7 * Math.sin(oy) + 0.12 * Math.sin(this.t * 0.13), p = 0.6 * op + (tilt - 0.4) * 0.5 + 0.06 * Math.sin(this.t * 0.17 + 2);
       eye = [0.1 * Math.sin(this.t * 0.09), 0.08 * Math.sin(this.t * 0.12), -0.05]; at = [eye[0] + Math.sin(y), eye[1] + p, eye[2] - Math.cos(y)];
-    } else if (form === POINT) { fov = 0.62; at = [0, -0.18, 0]; eye = [0, -0.18, back(1.42, 1.0, zoom)]; ya = this.yaw * 0.8 + oy; ti = lerp(-0.05, 0.75, tilt) + clamp(op, -0.5, 0.9); }
-    else if (form === CROWN) { fov = 0.62; at = [0, 0.16, 0]; eye = orbitEye(at, back(0.95, 1.6, zoom), 0, clamp(lerp(0.16, 1.05, tilt) + op, 0.1, 1.45)); ya = oy + 0.5 * Math.sin(this.t * 0.04); }
-    else { fov = 0.62; eye = [0, 0, back(1.72, 1.62, zoom)]; ya = 0.55 * Math.sin(this.t * 0.13) + oy; ti = (tilt - 0.4) * 1.6 + 0.3 * Math.sin(this.t * 0.1 + 1) + op; ro = this.yaw * 0.7; }
+    } else if (form === POINT) { fov = 0.62; at = [0, -0.06, 0]; eye = [0, -0.06, back(1.72, 1.3, zoom)]; ya = this.yaw * 0.8 + oy; ti = lerp(-0.05, 0.75, tilt) + clamp(op, -0.5, 0.9); }
+    else if (form === CROWN) { fov = 0.62; at = [0, 0.3, 0]; eye = orbitEye(at, back(1.3, 1.95, zoom), 0, clamp(lerp(0.16, 1.05, tilt) + op, 0.1, 1.45)); ya = oy + 0.5 * Math.sin(this.t * 0.04); }
+    else { fov = 0.62; eye = [0, 0, back(1.95, 1.85, zoom)]; ya = 0.55 * Math.sin(this.t * 0.13) + oy; ti = (tilt - 0.4) * 1.6 + 0.3 * Math.sin(this.t * 0.1 + 1) + op; ro = this.yaw * 0.7; }
     const near = form === CAVE ? 0.02 : 0.1, vp = mul(perspective(fov, wide, near, 40), lookAt(eye, at));
     // turn: roll in the picture plane, then yaw, then tilt
     const cy = Math.cos(ya), sy = Math.sin(ya), cx = Math.cos(ti), sx = Math.sin(ti), cz = Math.cos(ro), sz = Math.sin(ro);
@@ -396,7 +398,7 @@ class Crystals implements ArtworkInstance {
       const p = this.pR.use().tex('uBand', this.band).tex('uNoise', this.noise.tex).tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head)
         .v3('uEye', eye).v3('uRootCol', c[1]).v3('uTipCol', c[2]).v3('uGlowA', c[3]).v3('uGlowB', c[4]).v3('uBg', c[0]).v3('uHaze', haze).v3('uKeyCol', warm).f('uInner', inner).f('uHazeK', hazeK);
       setM4(gl, p.loc('uVP'), vp); gl.uniformMatrix3fv(p.loc('uRot'), false, rot);
-      this.rock.draw();
+      for (const s of form === CAVE ? [this.fly - RUN, this.fly] : [0]) { gl.uniform1f(p.loc('uShift'), s); this.rock.draw(); }
     }
     gl.enable(gl.CULL_FACE);
     const crystals = (flip: number) => {

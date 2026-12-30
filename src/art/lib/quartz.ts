@@ -230,6 +230,12 @@ vec2 noise22(vec2 p) { return textureLod(uNoise, p / 32.0, 0.0).rg; }
 float noise2(vec2 p) { return noise22(p).r; }
 vec3 world(vec3 o) { return vT * o.x + vB * o.y + vA * o.z; }
 // the light inside at height h (0 root .. 1 tip): what this pitch played, climbing
+vec2 climb(float h) {
+  float ago = vM.x + (h * 0.9 + 0.02) * uClimb * mix(1.35, 0.75, vS.z);
+  float r = uTrailHead.x - 1.5 - ago * 60.0;
+  vec2 v = textureLod(uTrail, vec2((vS.z * 63.0 + 0.5) / 64.0, (r + 0.5) / uTrailHead.y), 0.0).rg;
+  return vec2(v.r, pow(v.g + 1e-4, 1.4)) * vUp.w;
+}
 vec2 inside(vec3 q, float h) {
   if (vM.z < 0.0) {
     float f = -1e3;
@@ -239,7 +245,7 @@ vec2 inside(vec3 q, float h) {
     float x = 1.0 + f / (vM.y - 0.6), lay = fract(x * 22.0);
     vec3 v = textureLod(uBand, vec2((clamp(x, 0.0, 1.0) * 63.0 + 0.5) / 64.0, 0.5), 0.0).gba;
     float line = smoothstep(0.0, 0.18, lay) * smoothstep(1.0, 0.35, lay);
-    return vec2(v.y * v.y * 0.9, v.z * 0.8 + 0.5 * v.y * v.y) * (0.25 + 1.1 * line) * smoothstep(-0.02, 0.05, x);
+    return vec2(0.0, v.z * 1.1 + 1.0 * v.y * v.y + 0.03) * (0.12 + 1.5 * line * line) * smoothstep(-0.02, 0.05, x);
   }
   float ago = vM.x + (h * 0.9 + 0.02) * uClimb * mix(1.35, 0.75, vS.z);
   float r = uTrailHead.x - 1.5 - ago * 60.0;
@@ -324,9 +330,11 @@ void main() {
     float cloud = noise2(vec2(qa.x + qb.z * 0.7, qa.y - qa.z * 0.55) * 2.3 + seed * 30.0);
     float milk = 1.0 - exp(-t * milkK * (0.04 + 1.5 * cloud * exp(-hm * 4.5)));
     // the climbing light, brightest along the axis
-    vec2 ga = inside(qa, ha), gb = inside(qb, hb);
-    float ra = exp(-dot(qa.xy, qa.xy) * 4.0), rb = exp(-dot(qb.xy, qb.xy) * 4.0);
-    float gl = 0.5 * t * (ra * (1.7 * ga.g + 0.16 * ga.r * ga.r) * (1.0 - 0.5 * ha) + rb * (1.7 * gb.g + 0.16 * gb.r * gb.r) * (1.0 - 0.5 * hb));
+    float gl = 0.0, core = vM.z < 0.0 ? 1.2 : 4.0;
+    for (int k = 0; k < 2 + uZero_; k++) {
+      vec3 q = k == 0 ? qa : qb; float h = k == 0 ? ha : hb; vec2 g = inside(q, h);
+      gl += 0.5 * t * exp(-dot(q.xy, q.xy) * core) * (1.7 * g.g + 0.16 * g.r * g.r) * (1.0 - 0.5 * h);
+    }
     gl += 0.5 * t * band.g * exp(-hm * 4.0) * 0.5;
     vec3 body = mix(uRootCol, uTipCol, hm);
     vec3 em = lit(gl * uInner * 1.6);
@@ -339,7 +347,7 @@ void main() {
     col += T * (em + fog * milk);
     T *= A * (1.0 - milk);
     p += d * t;
-    if (tb < t1) { col += T * ground(spill * 1.6 + 0.6 * uInner * inside(vec3(0.0, 0.0, -L), 0.0).g); T = vec3(0.0); break; }
+    if (tb < t1) { col += T * ground(spill * 1.6 + 0.6 * uInner * climb(0.0).g); T = vec3(0.0); break; }
     // leaving: soften the inner edges over a pixel or two, so they never step
     float w = max(0.06, px * 5.0) / max(0.15, dot(n1, d));
     vec3 nq = normalize(mix(n1, n2, 0.5 * (1.0 - smoothstep(0.0, w, t2 - t1))));
@@ -367,7 +375,7 @@ void main() {
   col += T * (0.35 * mix(uRootCol, uTipCol, hs) * gSide * (amb + 0.2 * uKeyCol) + ground(spill) * 0.4);
   // bright, slightly rounded edges
   float edge = bev * min(1.0, 0.05 / bw);
-  col += edge * (0.012 * uKeyCol + 0.32 * refl) * smoothstep(0.0, 0.4, hs) + edge * glowC * inside(p, hs).g * uInner * 0.5;
+  col += edge * (0.012 * uKeyCol + 0.32 * refl) * smoothstep(0.0, 0.4, hs) + edge * glowC * climb(hs).g * uInner * 0.5;
   // dark where they grow out of the ground
   float root = smoothstep(0.0, 0.32, hs * lenW * uCrowd * 1.5);
   col *= 0.25 + 0.75 * root;
