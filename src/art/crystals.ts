@@ -120,6 +120,8 @@ class Crystals implements ArtworkInstance {
   private rt: SmoothTarget | null = null;
   private hear = new Hear(0.4, 0.6);
   private trail: Trail;
+  private soft1 = { spec: new Float32Array(BANDS), hit: new Float32Array(BANDS) };
+  private soft = { spec: new Float32Array(BANDS), hit: new Float32Array(BANDS) } as Pick<Hear, 'spec' | 'hit'>;
   private band: WebGLTexture; private bd = new Float32Array(BANDS * 4);
   private g = new Float32Array(BANDS); private gv = new Float32Array(BANDS); private sp = new Float32Array(BANDS);
   private yaw = 0; private pal = palettes[0]; private w = 1; private h = 1;
@@ -156,7 +158,14 @@ class Crystals implements ArtworkInstance {
   setPalette(p: Palette) { this.pal = p; }
   private listen(f: Frame) {
     const H = this.hear, dt = Math.min(0.05, f.realDt);
-    H.update(f); this.trail.push(H, f.realDt);
+    H.update(f);
+    // the front of the climbing light is soft: a fast but rounded attack
+    const q = 1 - Math.exp(-dt / 0.05);
+    for (let k = 0; k < BANDS; k++) {
+      this.soft1.hit[k] += (H.hit[k] - this.soft1.hit[k]) * q; this.soft1.spec[k] += (H.spec[k] - this.soft1.spec[k]) * q;
+      this.soft.hit[k] += (this.soft1.hit[k] - this.soft.hit[k]) * q; this.soft.spec[k] += (this.soft1.spec[k] - this.soft.spec[k]) * q;
+    }
+    this.trail.push(this.soft as Hear, f.realDt);
     for (let k = 0; k < BANDS; k++) {
       // each pitch grows on a spring: quick up, a small overshoot, a slow settle
       const want = Math.min(1, 0.75 * H.spec[k] + 0.45 * H.hit[k]), up = want > this.g[k], w = up ? 15 : 5.5, z = up ? 0.7 : 0.95;

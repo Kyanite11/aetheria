@@ -246,11 +246,14 @@ void main() {
   }
   e = max(e, 0.0);
   float bw = max(0.035, px * 1.1);
-  float bev = 1.0 - smoothstep(0.0, bw, e);
+  // (only between two facets we can see: at the outline a rounded edge would be thinner than a pixel)
+  float bev = (1.0 - smoothstep(0.0, bw, e)) * smoothstep(0.02, 0.3, dot(nn, -rd));
   vec3 n = F0.xyz;
   // fine growth lines across the prism faces
   if (fi < 6) n.z += 0.05 * (noise2(vec2(p.z * 9.0 + seed * 50.0, vFace)) - 0.5) * smoothstep(0.12, 0.02, px);
-  n = normalize(n);
+  // no real facet is perfectly flat: a slow waviness lets the reflections slide across it
+  vec2 wv = vec2(noise2(vec2(p.x + p.y, p.z) * 1.7 + seed * 70.0 + vFace * 3.0), noise2(vec2(p.x - p.y, p.z) * 1.7 - seed * 50.0 + vFace * 5.0)) - 0.5;
+  n = normalize(n + 0.13 * (cross(n, vec3(0.31, 0.2, 0.93)) * wv.x + vec3(0.0, 0.0, 1.0) * wv.y));
   vec3 nb = normalize(n + nn * bev);
   float cosi = max(dot(-rd, nb), 0.02);
   float F = 0.045 + 0.955 * pow(1.0 - cosi, 5.0);
@@ -309,7 +312,7 @@ void main() {
     p += d * t;
     if (tb < t1) { col += T * ground(spill * 1.6 + 0.6 * uInner * inside(0.0).g); T = vec3(0.0); break; }
     // leaving: soften the inner edges over a pixel or two, so they never step
-    float w = max(0.03, px * 2.0) / max(0.15, dot(n1, d));
+    float w = max(0.06, px * 5.0) / max(0.15, dot(n1, d));
     vec3 nq = normalize(mix(n1, n2, 0.5 * (1.0 - smoothstep(0.0, w, t2 - t1))));
     float ci = max(dot(nq, d), 0.0), s2 = 2.386 * (1.0 - ci * ci);
     float Fi = 1.0, ct = sqrt(max(0.0, 1.0 - s2));
