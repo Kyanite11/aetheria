@@ -195,10 +195,11 @@ void main() {
     vec3 V = uEye - p;
     float dist = length(V);
     vec3 S = cross(T, V / dist);
-    S /= max(length(S), 0.05);
+    float side = length(S);
+    S /= max(side, 0.05);
     float hw = R * uTent.y * (0.28 + 0.72 * pow(1.0 - u, 0.8)) * (0.7 + 0.6 * j);
     float mn = uPx * dist * iMisc.w, h2 = max(hw, mn);
-    cover = min(1.0, hw / h2) * smoothstep(0.0, 0.015, u) * (1.0 - smoothstep(0.55, 1.0, u)) * (0.55 + 0.45 * j);
+    cover = min(1.0, hw / h2) * smoothstep(0.0, 0.015, u) * (1.0 - smoothstep(0.55, 1.0, u)) * (0.55 + 0.45 * j) * smoothstep(0.04, 0.35, side);   // one that points at you is only a dot
     p += S * v * h2 * 1.8;
     n = V / dist;
     float ago = (0.42 + w * 1.7) * run;
