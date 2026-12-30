@@ -141,10 +141,10 @@ void main() {
     pitch = 0.5 + 0.5 * X / (uSpan * 0.95);
     vec4 m = mus(pitch, v * uLag * 0.62);
     float hang = 0.25 + 0.75 * v, sway = 0.10 * sin(0.9 * X + 0.4 * T - v * 2.0) + 0.05 * sin(2.1 * X - 0.5 * T - v * 3.0);
-    float g = 4.6 * X + 0.9 * sin(0.9 * X + 0.13 * T) + 0.5 * sin(v * 2.0 - 0.4 * T + X);
-    float g2 = 11.0 * X + 1.4 * sin(1.3 * X - 0.11 * T) + 0.7 * sin(v * 3.0 + 0.3 * T);
+    float g = 8.2 * X + 1.4 * sin(0.9 * X + 0.13 * T) + 0.5 * sin(v * 2.0 - 0.4 * T + X);
+    float g2 = 17.0 * X + 1.4 * sin(1.3 * X - 0.11 * T) + 0.7 * sin(v * 3.0 + 0.3 * T);
     float fold = mix(m.r, m.b, v * 0.8) * uAmp;
-    p = vec3(X + (0.17 * cos(g) + 0.045 * cos(g2)) * uBillow * hang + sway * v * uBillow, 1.55 - 2.55 * v, (0.24 * sin(g) + 0.07 * sin(g2)) * uBillow * hang);
+    p = vec3(X + (0.21 * cos(g) + 0.05 * cos(g2)) * uBillow * hang + sway * v * uBillow, 1.55 - 2.55 * v, (0.34 * sin(g) + 0.08 * sin(g2)) * uBillow * hang);
     p.z += fold * 0.8 * hang; p.x += sin(g * 0.5 + v * 2.0) * fold * 0.16; p.y += fold * 0.34 * v * v + 0.10 * sin(X * 1.1 + 0.2 * T) * v;
     p.x += m.a * 0.10 * sin(1.2 * X - v * 2.5 + 0.7 * T) * v; p.z += m.a * 0.3 * sin(0.8 * X - v * 2.0 + 0.5 * T) * v;
     glow = m.g * (1.0 - 0.55 * v);
@@ -222,7 +222,7 @@ precision highp float;
 in vec3 vP; in vec3 vN; in vec3 vT; in vec2 vC; in vec3 vInfo;
 out vec4 fragColor;
 uniform vec3 uEye, uLow, uMid, uHigh, uLit;
-uniform float uSheer, uThreads, uSheen, uCount, uGain, uAlong, uEndFade, uShimmer, uT, uHaze;
+uniform float uRim, uCover, uBody, uSheer, uThreads, uSheen, uCount, uGain, uAlong, uEndFade, uShimmer, uT, uHaze;
 void main() {
   vec3 V = uEye - vP; float dist = length(V); V /= max(dist, 1e-4);
   vec3 N = vN / max(length(vN), 1e-6), T = vT / max(length(vT), 1e-6);
@@ -240,20 +240,30 @@ void main() {
   float pitch = vInfo.x, glow = vInfo.y;
   vec3 c = pitch < 0.5 ? mix(uLow, uMid, smoothstep(0.0, 1.0, pitch * 2.0)) : mix(uMid, uHigh, smoothstep(0.0, 1.0, pitch * 2.0 - 1.0));
   // threads, fading to their average before they get finer than the pixels
-  float s = (uAlong > 0.5 ? vC.x : vC.y) * uCount, w = fwidth(s);
+  float s = (uAlong > 0.5 ? vC.x : vC.y) * uCount, w = fwidth(s), id = floor(s + 0.5);
+  float rnd = fract(sin(id * 12.9898 + vInfo.z * 7.1) * 43758.5453), fine = 1.0 - smoothstep(0.2, 0.48, w);
   float line = 0.5 + 0.5 * cos(s * 6.2831853);
-  line = mix(0.375, line * line, 1.0 - smoothstep(0.22, 0.5, w)) / 0.375;
+  line = mix(1.0, line * line * 2.667 * (0.55 + 0.9 * rnd), fine);
   float weave = mix(1.0, line, uThreads);
-  // fine shimmer that runs along the threads with the highs
-  float sh = uShimmer * smoothstep(0.35, 1.0, pitch) * (0.5 + 0.5 * sin(vC.x * 210.0 + sin(vC.y * 40.0) * 2.0 - uT * 5.0)) * (1.0 - smoothstep(0.1, 0.35, fwidth(vC.x) * 33.0));
-  vec3 col = c * (0.055 * dens + 0.20 * d1 + 0.10 * d2) + mix(c, uLit, 0.55) * uSheen * (0.85 * s1 + 0.5 * s2) + mix(c, uLit, 0.35) * sh * 0.35 * dens * 0.3;
-  col += mix(c, uLit, 0.5) * glow * (0.10 * dens + 0.5 * d1);
-  float edge = min(vC.y, 1.0 - vC.y);
-  float hem = smoothstep(0.0, 0.05, edge);
+  // glints that run along single threads with the high notes
+  float run = uAlong > 0.5 ? vC.y * 1.3 : vC.x * 2.6;
+  float sh = uShimmer * smoothstep(0.3, 0.9, pitch) * pow(0.5 + 0.5 * sin(run * 6.2831853 + rnd * 40.0 - uT * (1.6 + rnd)), 14.0) * mix(0.12, line, fine);
+  // colour stays in the shadows and the light only touches the folds
+  vec3 lit = c * 1.25 + uLit * 0.10, hot = mix(c * 1.6, uLit, 0.35);
+  vec3 col = c * (0.062 * dens + uBody * (0.30 * d1 * d1 + 0.06 * d2)) * (0.75 + 0.25 * pitch)
+           + lit * uSheen * uBody * (1.0 * s1 + 0.55 * s2)
+           + hot * sh * 0.22 * min(dens, 4.0)
+           + hot * glow * (0.085 * dens + uBody * 0.55 * d1 * d1);
+  // a soft hem, with a finer brighter line where the cloth is stitched
+  float edge = uRim > 0.5 ? min((1.0 - vC.y) * 0.8, min(vC.x, 1.0 - vC.x)) : min(vC.y, 1.0 - vC.y);
+  float hem = smoothstep(0.0, uRim > 0.5 ? 0.035 : 0.05, edge);
+  float e3 = (edge - 0.045) / 0.022; col += lit * exp(-e3 * e3) * (0.10 + 0.25 * uRim + 0.5 * glow);
+  if (uAlong > 0.5 && uRim < 0.5) hem *= mix(0.16, 1.0, smoothstep(0.0, 0.85, vC.y)); // light gathers toward the floor
+  if (uRim > 0.5) hem *= mix(0.25, 1.0, smoothstep(0.05, 0.6, vC.y));
   float ends = mix(1.0, smoothstep(0.0, 0.10, min(vC.x, 1.0 - vC.x)), uEndFade);
   float far = exp(-max(dist - uHaze, 0.0) * 0.35);
   float a = hem * ends * far;
-  float cover = mix(0.5, 0.07, uSheer) * min(dens * 0.45, 1.6);
+  float cover = mix(0.55, 0.07, uSheer) * uCover * min(dens * 0.45, 1.6);
   fragColor = vec4(col * weave * a * uGain, clamp(cover * weave * a, 0.0, 0.92));
 }`;
 
@@ -291,7 +301,8 @@ void main() {
   vec3 c = pitch < 0.5 ? mix(uLow, uMid, smoothstep(0.0, 1.0, pitch * 2.0)) : mix(uMid, uHigh, smoothstep(0.0, 1.0, pitch * 2.0 - 1.0));
   float a = clamp(vPxHalf + 0.5 - abs(vSide), 0.0, 1.0) * vInfo.z;
   float round_ = 0.55 + 0.45 * (1.0 - vSide * vSide / (vPxHalf * vPxHalf + 1.0));
-  vec3 col = c * (0.30 + 0.25 * uSheen) * round_ + mix(c, uLit, 0.6) * glow * (0.6 + 1.6 * uSheen);
+  vec3 col = c * (0.26 + 0.25 * uSheen) * round_ + mix(c * 1.6, uLit, 0.3) * glow * (0.5 + 1.2 * uSheen);
+  a *= mix(0.45, 1.0, smoothstep(0.05, 0.5, vAlong)); // the cord is many strands deep
   a *= smoothstep(0.0, 0.06, min(vAlong, 1.0 - vAlong) + 0.02);
   fragColor = vec4(col * a * uGain, a * 0.55);
 }`;
@@ -310,25 +321,30 @@ void main() {
   fragColor = vec4(c * (1.0 - k.a) + k.rgb, 1.0);
 }`;
 
-interface FormSpec { nu: number; nv: number; sheets: number; wrap?: boolean; along?: boolean; endFade?: boolean; dist: number; fov: number; pitch: number; yaw?: number; at?: V3; gain: number; threads: number; fit?: number; strands?: boolean }
+interface FormSpec { nu: number; nv: number; sheets: number; wrap?: boolean; along?: boolean; endFade?: boolean; dist: number; fov: number; pitch: number; yaw?: number; at?: V3; gain: number; body: number; threads: number; fit?: number; strands?: boolean; rim?: boolean; cover?: number }
 const FORMS: FormSpec[] = [
-  { nu: 420, nv: 220, sheets: 2, dist: 4.2, fov: 0.62, pitch: 0.42, gain: 1, threads: 190 },
-  { nu: 460, nv: 64, sheets: 5, dist: 4.4, fov: 0.62, pitch: 0.22, gain: 1.05, threads: 44 },
-  { nu: 520, nv: 160, sheets: 1, dist: 4.4, fov: 0.62, pitch: 0.0, gain: 1, threads: 330, along: true },
-  { nu: 640, nv: 64, sheets: 1, wrap: true, dist: 5.4, fov: 0.62, pitch: 0.15, gain: 1.05, threads: 46, fit: 1.15 },
-  { nu: 56, nv: 44, sheets: 34, dist: 4.6, fov: 0.62, pitch: 1.0, gain: 1, threads: 26, along: true, fit: 1.1 },
-  { nu: 420, nv: 110, sheets: 1, dist: 4.2, fov: 0.62, pitch: 0.12, gain: 1, threads: 0, strands: true },
+  { nu: 420, nv: 220, sheets: 2, dist: 4.2, fov: 0.62, pitch: 0.42, gain: 1.05, body: 1, threads: 130 },
+  { nu: 460, nv: 64, sheets: 5, dist: 4.4, fov: 0.62, pitch: 0.22, gain: 1, body: 0.75, threads: 34 },
+  { nu: 640, nv: 150, sheets: 1, dist: 4.4, fov: 0.62, pitch: 0.0, gain: 1.25, body: 0.6, threads: 300, along: true },
+  { nu: 640, nv: 64, sheets: 1, wrap: true, dist: 5.4, fov: 0.62, pitch: 0.15, gain: 1.05, body: 0.9, threads: 38, fit: 1.15 },
+  { nu: 56, nv: 44, sheets: 34, dist: 4.6, fov: 0.62, pitch: 1.0, gain: 0.8, body: 0.75, threads: 70, along: true, fit: 1.1, rim: true, cover: 2 },
+  { nu: 420, nv: 110, sheets: 1, dist: 4.2, fov: 0.62, pitch: 0.12, gain: 0.75, body: 1, threads: 0, strands: true },
 ];
 
 const palettes: Palette[] = [
   // background, low, middle, high, lit folds
-  { id: 'dusk', name: 'Dusk', colors: ['#0c0912', '#5a2fa8', '#d0567c', '#f2a65e', '#ffe9cf'], dark: true },
+  { id: 'dusk', name: 'Dusk', colors: ['#0c0912', '#5230b0', '#d2486f', '#f5a04e', '#ffe9cf'], dark: true },
+  { id: 'pearl', name: 'Pearl', colors: ['#0b0b0e', '#5f789e', '#b9a3a8', '#f0d2a4', '#fff6e6'], dark: true },
+  { id: 'lagoon', name: 'Lagoon', colors: ['#050b10', '#1c5c94', '#23a394', '#cfe08a', '#f4ffe4'], dark: true },
+  { id: 'crimson', name: 'Crimson', colors: ['#0e0607', '#7a1430', '#d63a2c', '#f5a65a', '#ffe6c4'], dark: true },
+  { id: 'orchid', name: 'Orchid', colors: ['#0a0713', '#3446c0', '#9a4fdc', '#f290c8', '#ffeaf6'], dark: true },
+  { id: 'gold', name: 'Gold thread', colors: ['#0a0806', '#8a4c1c', '#cf9030', '#f4db94', '#fff7dc'], dark: true },
 ];
 
 class Silk implements ArtworkInstance {
   private gl: GL;
   private pPos: Program; private pCloth: Program; private pStrand: Program; private pBack: Program;
-  private hear = new Hear(0.32, 0.5);
+  private hear = new Hear(0.42, 0.6);
   private weave: Weave;
   private pos: Target | null = null; private smooth: SmoothTarget | null = null;
   private vao: WebGLVertexArrayObject; private ibo: WebGLBuffer; private count = 0;
@@ -379,7 +395,7 @@ class Silk implements ArtworkInstance {
     const span = Math.tan(F.fov / 2) * F.dist * f.aspect;
     this.pPos.use().tex('uMus', this.weave.tex).f('uHead', this.weave.head).f('uT', this.t)
       .f('uAmp', (P.lift ?? 0.6) * 1.6 * (0.6 + 0.6 * f.shared.lively)).f('uBillow', 0.4 + 1.2 * (P.billow ?? 0.5)).f('uSpan', span)
-      .f('uLag', 5.2 - 3.6 * (P.travel ?? 0.5)).f('uWidth', 1).i('uForm', this.form).f('uGrid', nu, nv, sheets);
+      .f('uLag', 3.4 - 2.8 * (P.travel ?? 0.5)).f('uWidth', 1).i('uForm', this.form).f('uGrid', nu, nv, sheets);
     blit(gl, this.pos);
 
     const yaw = (F.yaw ?? 0) + 0.7 * Math.sin(f.orbit.yaw), pitch = Math.max(-1.3, Math.min(1.45, F.pitch + ((P.tilt ?? 0.5) - 0.5) * 1.1 + f.orbit.pitch));
@@ -396,7 +412,7 @@ class Silk implements ArtworkInstance {
       const p = this.pCloth.use().tex('uPos', this.pos!.tex).i('uWrap', F.wrap ? 1 : 0)
         .f('uEye', eye[0], eye[1], eye[2]).v3('uLow', c[1]).v3('uMid', c[2]).v3('uHigh', c[3]).v3('uLit', c[4])
         .f('uSheer', P.sheer ?? 0.6).f('uThreads', P.threads ?? 0.4).f('uSheen', P.sheen ?? 0.5).f('uCount', F.threads).f('uGain', F.gain)
-        .f('uAlong', F.along ? 1 : 0).f('uEndFade', F.endFade ? 1 : 0).f('uShimmer', this.weave.high).f('uT', this.t).f('uHaze', dist + 0.6);
+        .f('uAlong', F.along ? 1 : 0).f('uEndFade', F.endFade ? 1 : 0).f('uShimmer', this.weave.high).f('uT', this.t).f('uHaze', dist + 0.6).f('uBody', F.body).f('uRim', F.rim ? 1 : 0).f('uCover', F.cover ?? 1);
       gl.uniformMatrix4fv(p.loc('uVP'), false, vp); gl.uniform3i(p.loc('uSize'), nu, nv, sheets);
       gl.bindVertexArray(this.vao); gl.drawElementsInstanced(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0, sheets); gl.bindVertexArray(null);
     }
