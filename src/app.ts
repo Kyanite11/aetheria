@@ -971,13 +971,13 @@ export class App {
     const el = h('section', { class: 'sheet glass pop', role: 'dialog', 'aria-label': 'Choose music', hidden: true });
     const close = h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', 'data-tip': 'Close', 'data-key': 'Esc', onclick: () => this.closeSurface('input') });
     close.append(svg(icons.close));
-    const head = (t: string) => h('div', { class: 'section-label inputs-head' }, t);
+    const head = (t: string, ...more: HTMLElement[]) => h('div', { class: 'section-label inputs-head' }, t, ...more);
     this.inputList = h('ul', { class: 'inputs', 'aria-label': 'Your music' });
     this.demoList = h('ul', { class: 'inputs demos', 'aria-label': 'Demo music' });
     el.append(
       h('div', { class: 'sheet-head' }, h('h2', { class: 'title' }, 'Listen to'), close),
       head('Your music'), this.inputList,
-      head('Demo music'), this.demoList,
+      head('Demo music', h('span', { class: 'count' }, `${DEMOS.length} songs`)), this.demoList,
       h('p', { class: 'sheet-note' }, 'Only the sound is used. Nothing is recorded or sent anywhere. ',
         h('a', { class: 'text-link', tabindex: 0, role: 'button', onclick: () => this.toggle('screens') }, 'Put it on a big screen')),
     );

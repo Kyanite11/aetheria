@@ -7,6 +7,8 @@ top of each section. See also RETHINK.md (rules and diagnosis) and NIGHT-LOG.md
 ## Round 16 (2026-12-30): done
 - [x] A logo that moves with the music: a jellyfish.
 - [x] Demo music: Bach first, then 14 of Stefan's own songs, about five in view and the rest a scroll away.
+- [x] No shadow or glow behind the text in the panels.
+- [x] The list of demo songs shows that it scrolls.
 - [ ] More artworks: Stefan has ideas and will send them.
 
 ## Round 15, shipping (2026-12-02): done
