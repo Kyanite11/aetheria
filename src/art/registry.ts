@@ -10,6 +10,7 @@ import { ferrofluid } from './ferrofluid';
 import { slipstream } from './slipstream';
 import { bounce } from './bounce';
 import { fluid } from './fluid';
+import { medusa } from './medusa';
 import { mesh } from './meshgrid';
 import { hallway } from './hallway';
 import { spectrum } from './spectrum';
@@ -48,6 +49,8 @@ import { watercolor } from './watercolor';
 export const ARTWORKS: ArtworkDef[] = [
   // Flow
   fluid, lightfall, kaleido, mandala, cymatics, embers,
+  // Living Light
+  medusa,
   // Line
   harmonics, loom, currents, wisp, strings, slipstream, wave, ridges, contours, mesh, scope,
   // Cosmos
@@ -68,5 +71,5 @@ for (const a of ARTWORKS) {
   if (a.drift === undefined || a.controls.some((c) => c.label === 'Drift' || c.id === 'camDrift')) continue;
   a.controls.push({ id: 'camDrift', label: 'Drift', hint: 'The camera drifts slowly around the scene. Drag to look around yourself', min: 0, max: 1, step: 0.01, default: a.drift, group: 'camera' });
 }
-export const COLLECTIONS = ['Flow', 'Line', 'Cosmos', 'Form', 'Painterly', 'Poster', 'Landscape', 'Meters'] as const;
+export const COLLECTIONS = ['Flow', 'Living Light', 'Line', 'Cosmos', 'Form', 'Painterly', 'Poster', 'Landscape', 'Meters'] as const;
 export const byId = (id: string) => ARTWORKS.find((a) => a.id === id);
