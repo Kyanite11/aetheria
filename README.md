@@ -20,7 +20,7 @@ Chrome or Edge on desktop can listen directly to a browser tab (Spotify, YouTube
 Built-in demo tracks:
 
 - Bach, *Goldberg Variations*, Variation 1, played by Kimiko Ishizaka (CC0)
-- Fourteen songs by Stefan Tilke, made with [Suno](https://suno.com): Porch Light, Let the Quiet Have Its Say, One Honest Hour, Slow Glow, Night Taxi, Glass Elevator, Zero Hour Apartment, The Wrong Year, No Saints Left, The House Always Wins, Good for Business, Sweet Poison, Cut the Power, Delete Me Twice
+- Fourteen songs by Kyanite11 (Stefan Tilke), made with [Suno](https://suno.com): Porch Light, Let the Quiet Have Its Say, One Honest Hour, Slow Glow, Night Taxi, Glass Elevator, Zero Hour Apartment, The Wrong Year, No Saints Left, The House Always Wins, Good for Business, Sweet Poison, Cut the Power, Delete Me Twice
 
 ## As a wallpaper
 
@@ -42,6 +42,6 @@ npm run build    # static bundle in dist/
 
 ## License
 
-The code is under the MIT License, see [LICENSE](LICENSE). The songs by Stefan Tilke in `public/audio` are not: they are here for the demo, so please don’t reuse them elsewhere.
+The code is under the MIT License, see [LICENSE](LICENSE). The songs by Kyanite11 in `public/audio` are not: they are here for the demo, so please don’t reuse them elsewhere.
 
 Designed and directed by [Stefan Tilke](https://stefantilke.com), built with Claude Code and Gemini.

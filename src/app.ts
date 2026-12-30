@@ -229,7 +229,7 @@ export class App {
     p.hidden = !mediaKind;
     const labels: Record<string, string> = { tab: 'Browser tab', system: 'Computer audio', mic: 'Microphone', wallpaper: 'Computer audio' };
     let line = this.stage.ambient ? 'Ambient' : a.kind ? (labels[a.kind] ?? a.trackTitle) : 'Nothing playing';
-    if (a.kind === 'demo') line = `${a.demo.title} · ${a.demo.artist}`;
+    if (a.kind === 'demo') line = `${a.demo.artist} · ${a.demo.title}`;
     if (a.kind === 'file') line = a.trackTitle;
     if (a.state === 'starting') line = 'Connecting…';
     this.els.src.textContent = line;
@@ -1082,7 +1082,7 @@ export class App {
         <p>The name comes from the aether. People used to think it filled all of space and carried light around. It turned out there’s no such thing, but it’s a good name for something that turns music into light.</p>
         <p>Everything you see is drawn by the sound: the spectrum becomes a skyline or a planet’s rings, the wave becomes a line of light, and every beat is a drop on a pond.</p>
         <p>Made by Stefan Tilke. It runs entirely in your browser. No account, no tracking, nothing uploaded.</p>
-        <p><strong>Demo music.</strong> Bach’s <em>Goldberg Variations</em>, Variation 1, is played by Kimiko Ishizaka and is in the public domain (CC0). The other ${DEMOS.length - 1} songs are by Stefan Tilke, made with Suno.</p>
+        <p><strong>Demo music.</strong> Bach’s <em>Goldberg Variations</em>, Variation 1, is played by Kimiko Ishizaka and is in the public domain (CC0). The other ${DEMOS.length - 1} songs are by Kyanite11, which is Stefan, made with Suno.</p>
         <p><strong>Type.</strong> Spectral by Production Type and Hanken Grotesk by Alfredo Marco Pradil, both under the SIL Open Font License.</p>` }),
       h('p', { class: 'sheet-note' }, h('a', { class: 'text-link', tabindex: 0, role: 'button', onclick: () => this.toggle('help') }, 'How to use Aetheria')));
     return el;

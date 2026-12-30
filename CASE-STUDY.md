@@ -121,7 +121,7 @@ Show it moving, with sound. Stills undersell it.
 - **Influences, not copies:** MilkDrop and VIZZ.fm for breadth; Impressionism, sumi-e and mid-century posters for mood.
 - **Demo music credits:**
   - Bach, *Goldberg Variations*, Variation 1: Kimiko Ishizaka (CC0)
-  - The other 14 songs: Stefan Tilke, made with Suno
+  - The other 14 songs: Kyanite11 (Stefan Tilke), made with Suno
 
 ## 10. Where to look in the repo
 

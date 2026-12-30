@@ -17,11 +17,11 @@ export interface InputSupport {
 }
 
 export interface DemoTrack { url: string; title: string; artist: string; /** Who plays it, when that isn't the artist. */ performer?: string; length: string }
-const own = (file: string, title: string, length: string): DemoTrack => ({ url: `audio/${file}.mp3`, title, artist: 'Stefan Tilke', length });
+const own = (file: string, title: string, length: string): DemoTrack => ({ url: `audio/${file}.mp3`, title, artist: 'Kyanite11', length });
 export const DEMOS: DemoTrack[] = [
   // The Open Goldberg Variations, released into the public domain (CC0)
   { url: 'audio/goldberg-var1.mp3', title: 'Goldberg Variations, Variation 1', artist: 'J. S. Bach', performer: 'Kimiko Ishizaka', length: '1:56' },
-  // Stefan's own songs, made with Suno. Quiet and electronic first, louder toward the end
+  // Kyanite11 is Stefan. Songs made with Suno. Quiet and electronic first, louder toward the end
   own('porch-light', 'Porch Light', '3:58'),
   own('let-the-quiet-have-its-say', 'Let the Quiet Have Its Say', '4:17'),
   own('one-honest-hour', 'One Honest Hour', '4:10'),
@@ -153,7 +153,7 @@ export class AudioEngine {
     this.demoIndex = index;
     const d = this.demo;
     this.extractor.opts.kind = 'line';
-    this.trackTitle = `${d.title} · ${d.artist}`;
+    this.trackTitle = `${d.artist} · ${d.title}`;
     if (!this.media.src.endsWith(d.url.split('/').pop()!)) {
       this.revokeUrl();
       this.extractor.reset();

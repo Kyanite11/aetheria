@@ -1,7 +1,7 @@
 $1
 ## Round 16 · Logo and Stefan's own songs (2026-12-30)
 - **Logo:** a jellyfish drawn in `src/ui/icons.ts` (`logoGlyph`). In the bar, `App.onFrame` pushes its four threads on every onset (each a little later than the one before) and floats it up when the music gets louder. In the veil and the welcome card, CSS sways it.
-- **Demo music:** Bach stays first and default. The other demos are now 14 songs by Stefan, made with Suno, in their order. Data in `DEMOS` (`src/audio/engine.ts`): title, artist, length.
+- **Demo music:** Bach stays first and default. The other demos are now 14 songs by Kyanite11 (Stefan), made with Suno, in their order. Data in `DEMOS` (`src/audio/engine.ts`): title, artist, length.
 - **Listen panel:** "Your music" and "Demo music" are two lists. The demo list shows about five songs and scrolls, and it opens at the song that's playing.
 - Text: the welcome card mentions the demo songs, and About tells where the name comes from.
 
