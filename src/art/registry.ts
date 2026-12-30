@@ -43,6 +43,7 @@ import { nocturne } from './nocturne';
 import { sumi } from './sumi';
 import { watercolor } from './watercolor';
 import { comb } from './comb';
+import { sparkle } from './sparkle';
 
 // Retired (code kept): bloom and wash (round 14: they never read well), calligraphy, codex, murmuration (round 3), harmonograph (round 5), corridor (round 10 → Tunnel), terrain (round 11 → Ridges Terrain Mesh), feathers (round 12: thin, and the music barely showed).
 // Gallery order: groups from the most loved and most alive down to the analyzers; favourites lead each group.
@@ -50,7 +51,7 @@ export const ARTWORKS: ArtworkDef[] = [
   // Flow
   fluid, lightfall, kaleido, mandala, cymatics, embers,
   // Living Light
-  comb,
+  comb, sparkle,
   // Line
   harmonics, loom, currents, wisp, strings, slipstream, wave, ridges, contours, mesh, scope,
   // Cosmos
