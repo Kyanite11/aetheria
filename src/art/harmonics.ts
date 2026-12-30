@@ -16,7 +16,7 @@
 import { type Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
-import { Silk, setM3, smooth, turn } from './lib/silk';
+import { Framer, Silk, setM3, smooth, turn } from './lib/silk';
 import { env } from '../audio/features';
 
 const T = 6; // circles per figure
@@ -70,7 +70,7 @@ void main() {
   col = mix(col, uLight, clamp(m.y * 0.6, 0.0, 0.5));
   // where a strand turns straight toward the eye it thins out, so the edges of the cloth stay soft
   light *= mix(0.35, 1.0, smoothstep(0.0, 0.25, length(dq)));
-  silk(q, dq, uHw * mix(0.65, 1.25, near) * (1.0 + 0.9 * m.y), blur, light, col);
+  silk(q, dq, uHw * mix(0.65, 1.25, near) * (1.0 + 0.9 * m.y), blur, 0.0, light, col);
 }`;
 
 const palettes: Palette[] = [
@@ -112,7 +112,7 @@ class Harmonics implements ArtworkInstance {
   private spin = 0;
   private over = [0, 0, 0];
   private form = -1;
-  private box = [0, 0, 0];
+  private framer = new Framer(DIST);
   constructor(private ctx: ArtContext) {
     this.silk = new Silk(ctx, 'harmonics', LINES);
     this.trail = new Trail(ctx.gl, 512);
@@ -207,8 +207,8 @@ class Harmonics implements ArtworkInstance {
 
   /** Where the figure sits on screen, so it can fill the frame without ever leaving it. */
   private fit(view: Float32Array, wide: number, fan: number, aspect: number, dt: number) {
-    const { ta, tp, td, box } = this;
-    let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+    const { ta, tp, td, framer } = this;
+    framer.start();
     for (let j = 0; j < 5; j++) {
       const s = j / 4, c = (s - 0.5) * 2;
       for (let n = 0; n < 72; n++) {
@@ -220,14 +220,11 @@ class Harmonics implements ArtworkInstance {
           y += w * ta[i + 1] * Math.sin(th + tp[i + 1] + td[i + 1] * c * fan);
           z += w * ta[i + 2] * Math.sin(th + tp[i + 2] + td[i + 2] * c * fan);
         }
-        x *= wide;
-        const k = 1 / (DIST - (view[2] * x + view[5] * y + view[8] * z)), u = (view[0] * x + view[3] * y + view[6] * z) * k, v = (view[1] * x + view[4] * y + view[7] * z) * k;
-        x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v);
+        framer.add(view, x * wide, y, z);
       }
     }
-    const want = [(x0 + x1) / 2, (y0 + y1) / 2, Math.min(0.88 * aspect / (x1 - x0), 0.86 / (y1 - y0))], e = box[2] ? 1 - Math.exp(-dt * 1.4) : 1;
-    for (let i = 0; i < 3; i++) box[i] += (want[i] - box[i]) * e;
-    return box;
+    framer.settle(0.88 * aspect, 0.86, dt);
+    return framer;
   }
 
   render(f: Frame, out: Target) {
@@ -236,7 +233,7 @@ class Harmonics implements ArtworkInstance {
     this.trail.push(hear, f.dt);
     this.listen(f);
     const form = Math.round(P.form ?? 0);
-    if (form !== this.form) { this.form = form; this.box[2] = 0; this.from = this.to; this.mix = 1; }
+    if (form !== this.form) { this.form = form; this.framer.scale = 0; this.from = this.to; this.mix = 1; }
     const live = hear.energy;
     this.phase += f.dt * (0.35 + 1.1 * live) * (1 - 0.5 * rest) * f.motion;
     this.spin += f.dt * (0.05 + 0.07 * live) * f.motion;
@@ -258,7 +255,7 @@ class Harmonics implements ArtworkInstance {
     if (roll && !free) for (let r = 0; r < 3; r++) { const a = view[r], b = view[3 + r]; view[r] = a * cr + b * sr; view[3 + r] = -a * sr + b * cr; }
     const c = this.pal, wide = form === 0 || form === 4 ? Math.min(1.3, Math.max(0.9, f.aspect * 0.82)) : 1;
 
-    const fan = 0.15 + 1.5 * (P.fan ?? 0.5), box = this.fit(view, wide, fan, f.aspect, f.realDt), scale = box[2] * zoom;
+    const fan = 0.15 + 1.5 * (P.fan ?? 0.5), box = this.fit(view, wide, fan, f.aspect, f.realDt), scale = box.scale * zoom;
 
     silk.begin();
     const p = silk.use(0, segs);
@@ -266,7 +263,7 @@ class Harmonics implements ArtworkInstance {
     setM3(gl, p.loc('uView'), view);
     p.f('uOpen', smooth(Math.sin(Math.PI * e) * 3)).f('uLines', lines).f('uFan', fan)
       .f('uSwell', 0.07).f('uHw', silk.weight * (0.35 + 0.75 * (P.weight ?? 0.35))).f('uFocus', (P.focus ?? 0.35) * silk.weight)
-      .f('uRun', 2.3).f('uDist', DIST).f('uScale', scale).f('uCenter', box[0] * scale, box[1] * scale)
+      .f('uRun', 2.3).f('uDist', DIST).f('uScale', scale).f('uCenter', box.x * scale, box.y * scale)
       .f('uBase', (0.075 + 0.05 * rest) * Math.pow(150 / lines, 0.6)).f('uStretch', wide, 1)
       .v3('uLow', c[1]).v3('uMid', c[2]).v3('uHigh', c[3]).v3('uLight', c[4])
       .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);

@@ -17,7 +17,7 @@ precision highp int;
 precision highp sampler2D;
 uniform highp int uZero_;
 uniform float uAspect, uPx, uSegs;
-out vec4 vLine;   // across (px), radius of the profile (px), light at its middle, how hollow
+out vec4 vLine;   // across (px), radius of the profile (px), light at its middle, swing (px)
 out vec3 vCol;
 const float PI = 3.14159265;
 float lineU() { return float(gl_VertexID >> 1) / uSegs; }
@@ -26,13 +26,14 @@ float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; retur
 // three-stop color ramp
 vec3 ramp(vec3 a, vec3 b, vec3 c, float x) { return x < 0.5 ? mix(a, b, smoothstep(0.0, 1.0, x * 2.0)) : mix(b, c, smoothstep(0.0, 1.0, x * 2.0 - 1.0)); }
 // p: place in the frame (height 1, middle 0,0). tan: its direction on screen. hw: half width in px. blur: px out of focus.
-void silk(vec2 p, vec2 tang, float hw, float blur, float light, vec3 col) {
+// swing: a vibrating string, seen as the long exposure it is: how far it swings to each side, in px.
+void silk(vec2 p, vec2 tang, float hw, float blur, float swing, float light, vec3 col) {
   float R = max(hw * 1.6, 1.35) + blur;
   float l = length(tang);
   vec2 t = l > 1e-7 ? tang / l : vec2(1.0, 0.0);
-  float w = R + 0.5;
+  float w = R + 0.5 + swing;
   vec2 q = p + vec2(-t.y, t.x) * lineSide() * w * uPx;
-  vLine = vec4(lineSide() * w, R, light * 1.875 * hw / R, 0.0);
+  vLine = vec4(lineSide() * w, R, light * 1.875 * hw / R, swing);
   vCol = col;
   gl_Position = vec4(q.x * 2.0 / uAspect, q.y * 2.0, 0.0, 1.0);
 }
@@ -42,7 +43,13 @@ export const SILK_FRAG = PRELUDE.replace('in vec2 vUv;', 'in vec4 vLine;\nin vec
 void main() {
   float x = vLine.x / vLine.y;
   float k = max(1.0 - x * x, 0.0);
-  fragColor = vec4(vCol * (vLine.z * k * k), 1.0);
+  float a = vLine.w, d = abs(vLine.x), l = k * k;
+  if (a > 0.05) {
+    // a swinging string spends most of its time at the two ends of its swing
+    float body = vLine.y * 0.34 / sqrt(max(a * a - d * d, 0.0) + vLine.y * (a * 0.7 + vLine.y * 0.12)) * (1.0 - smoothstep(a - vLine.y * 0.2, a + vLine.y, d));
+    l = mix(l, body, smoothstep(0.3, 1.6, a / vLine.y));
+  }
+  fragColor = vec4(vCol * (vLine.z * l), 1.0);
 }`;
 
 const COMPOSE = PRELUDE + `
@@ -111,6 +118,41 @@ export class Silk {
     blit(gl, out);
   }
   dispose() { this.t?.dispose(); this.gl.deleteVertexArray(this.vao); }
+}
+
+/** A small table of floats a vertex shader reads with texelFetch: `w` texels a row, `h` rows, four floats each. */
+export class Table {
+  tex: WebGLTexture;
+  data: Float32Array;
+  constructor(private gl: GL, public w: number, public h: number) {
+    this.data = new Float32Array(w * h * 4);
+    this.tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, this.data);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+  }
+  set(x: number, y: number, a: number, b: number, c: number, d: number) { const o = (y * this.w + x) * 4, t = this.data; t[o] = a; t[o + 1] = b; t[o + 2] = c; t[o + 3] = d; }
+  upload(rows = this.h) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.w, rows, gl.RGBA, gl.FLOAT, this.data); }
+  dispose() { this.gl.deleteTexture(this.tex); }
+}
+
+/** Keeps a turning figure filling the frame without leaving it: feed it points, it eases toward a middle and a scale. */
+export class Framer {
+  x = 0; y = 0; scale = 0;
+  private b = [9, -9, 9, -9];
+  constructor(public dist: number) {}
+  start() { this.b[0] = this.b[2] = 9; this.b[1] = this.b[3] = -9; }
+  add(v: Float32Array, x: number, y: number, z: number) {
+    const b = this.b, k = 1 / (this.dist - (v[2] * x + v[5] * y + v[8] * z)), p = (v[0] * x + v[3] * y + v[6] * z) * k, q = (v[1] * x + v[4] * y + v[7] * z) * k;
+    if (p < b[0]) b[0] = p; if (p > b[1]) b[1] = p; if (q < b[2]) b[2] = q; if (q > b[3]) b[3] = q;
+  }
+  /** Room to fill (in frame heights), and seconds passed. scale 0 means: jump there. */
+  settle(w: number, h: number, dt: number) {
+    const b = this.b, e = this.scale ? 1 - Math.exp(-dt * 1.4) : 1;
+    this.x += ((b[0] + b[1]) / 2 - this.x) * e; this.y += ((b[2] + b[3]) / 2 - this.y) * e;
+    this.scale += (Math.min(w / Math.max(1e-3, b[1] - b[0]), h / Math.max(1e-3, b[3] - b[2])) - this.scale) * e;
+  }
 }
 
 /** Rotation for a camera circling the piece: yaw, then pitch, then roll (column-major mat3, for uniformMatrix3fv). */
