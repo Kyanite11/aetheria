@@ -6,7 +6,7 @@
 // way in, bounces off the inner facets, soaks up colour on the way, picks up the light that is climbing
 // inside, and leaves towards the studio lights or the picture behind.
 
-import type { GL, Program } from '../../gl/core';
+import { PRELUDE, type GL, type Program } from '../../gl/core';
 import { Rng } from '../../lib/rng';
 import { Mesh } from './solid';
 
@@ -14,6 +14,7 @@ export const SHAPES = 8;
 const FACES = 12;           // 6 prism faces, 6 tip faces
 const TAPER = 0.028;
 const BASE = 2;             // where the stored shapes are cut off below the shoulder
+export const RUN = 9;           // length of the cave before it repeats
 export const INST = 20;     // floats per crystal
 
 type P3 = [number, number, number];
@@ -114,7 +115,7 @@ uniform sampler2D uShape, uBand;
 uniform mat4 uVP;
 uniform mat3 uRot;
 uniform vec3 uEye;
-uniform float uSharp, uHeight, uReach, uCount, uThick, uHide, uWrap, uTravel, uFlip;
+uniform float uSharp, uHeight, uReach, uCount, uThick, uHide, uWrap, uTravel, uFlip, uFar;
 invariant gl_Position;
 centroid out vec3 vObj;
 flat out float vFace;
@@ -143,8 +144,8 @@ void main() {
   vec3 rel = uEye - root;
   vObj = o; vFace = sv.w; vS = vec4(L, iC.z, iC.y, iE.y); vT = T; vB = B; vA = ax;
   vCam = vec3(dot(rel, T), dot(rel, B), dot(rel, ax)) / R - vec3(0.0, 0.0, L);
-  vRoot = vec4(root, R); vUp = vec4(up, iE.x); vM = vec3(iD.w, L + 1.2 * uSharp, iE.w);
-  if (uFlip > 0.5) w.y = -w.y;
+  vRoot = vec4(root, R); vUp = vec4(up, iE.x); vM = vec3(iD.w - root.z * uFar, L + 1.2 * uSharp, iE.w);
+  w.y *= 1.0 - 2.0 * uFlip;
   gl_Position = uVP * vec4(w, 1.0);
   // the far side of the planet is behind its core: don't draw it
   vec3 ru = normalize(root + 1e-5); float c = dot(ru, normalize(uEye));
@@ -156,8 +157,8 @@ precision mediump float;
 out vec4 fragColor;
 void main() { fragColor = vec4(0.0); }`;
 
-/** The studio around the crystals. Needs uBg, uKeyCol, uRimCol. */
-export const STUDIO_GLSL = `
+/** The studio around the crystals, drawn once into a square map (every direction folded onto it). */
+export const STUDIO_FRAG = PRELUDE + `
 uniform vec3 uBg, uSky, uKeyCol, uRimCol;
 float softbox(vec3 d, vec3 K, vec2 size, float soft) {
   vec3 U = normalize(cross(vec3(0.0, 1.0, 0.0), K)), V = cross(K, U);
@@ -182,7 +183,19 @@ vec3 studio(vec3 d) {
   c += uRimCol * 0.7 * softbox(d, normalize(vec3(0.1, -0.75, -0.65)), vec2(0.6, 0.1), 0.1);
   return c;
 }
-`;
+void main() {
+  vec2 f = vUv * 2.0 - 1.0;
+  vec3 d = vec3(f, 1.0 - abs(f.x) - abs(f.y));
+  float t = max(-d.z, 0.0);
+  d.xy += vec2(d.x >= 0.0 ? -t : t, d.y >= 0.0 ? -t : t);
+  fragColor = vec4(studio(normalize(d)), 1.0);
+}`;
+/** Soft noise as a tiling texture: 32 cells across, r and g independent. */
+export const NOISE_FRAG = PRELUDE + `
+float cell(vec2 p, float s) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  vec4 h; for (int k = 0; k < 4 + uZero_; k++) { vec2 c = mod(i + vec2(float(k & 1), float(k >> 1)), 32.0); h[k] = hash12(c + s); }
+  return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+void main() { vec2 p = vUv * 32.0; fragColor = vec4(cell(p, 0.0), cell(p, 71.0), 0.0, 1.0); }`;
 
 export const QUARTZ_FRAG = `#version 300 es
 precision highp float;
@@ -202,16 +215,32 @@ uniform sampler2D uBand, uTrail, uPrev;
 uniform vec2 uTrailHead, uPrevSize;
 uniform mat4 uVP;
 uniform vec3 uRootCol, uTipCol, uGlowA, uGlowB, uHaze;
-uniform float uClear, uInner, uClimb, uPx, uIrid, uHazeK, uSharp, uCrowd, uPhantom;
+uniform float uClear, uInner, uClimb, uPx, uIrid, uHazeK, uCrowd;
 uniform int uBounce;
-${STUDIO_GLSL}
+uniform sampler2D uStudio, uNoise;
+uniform vec3 uSky, uKeyCol;
+const vec3 KEY = vec3(-0.5145, 0.7203, 0.4654);
+vec3 studio(vec3 d) {
+  d /= abs(d.x) + abs(d.y) + abs(d.z);
+  vec2 f = d.z >= 0.0 ? d.xy : (1.0 - abs(d.yx)) * vec2(d.x >= 0.0 ? 1.0 : -1.0, d.y >= 0.0 ? 1.0 : -1.0);
+  return textureLod(uStudio, f * 0.5 + 0.5, 0.0).rgb;
+}
 float hash1(float n) { return fract(sin(n * 91.345) * 47453.5453); }
-float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float noise2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y); }
+vec2 noise22(vec2 p) { return textureLod(uNoise, p / 32.0, 0.0).rg; }
+float noise2(vec2 p) { return noise22(p).r; }
 vec3 world(vec3 o) { return vT * o.x + vB * o.y + vA * o.z; }
 // the light inside at height h (0 root .. 1 tip): what this pitch played, climbing
-vec2 inside(float h) {
+vec2 inside(vec3 q, float h) {
+  if (vM.z < 0.0) {
+    float f = -1e3;
+    int b0 = int(vS.y) * ${FACES} + 6;
+    for (int j = 0; j < 6 + uZero_; j++) { vec4 k = uPlane[b0 + j]; f = max(f, (dot(k.xyz, q) - k.w) / k.z); }
+    // f is 0 on the tip faces and falls towards the root
+    float x = 1.0 + f / (vM.y - 0.6), lay = fract(x * 22.0);
+    vec3 v = textureLod(uBand, vec2((clamp(x, 0.0, 1.0) * 63.0 + 0.5) / 64.0, 0.5), 0.0).gba;
+    float line = smoothstep(0.0, 0.18, lay) * smoothstep(1.0, 0.35, lay);
+    return vec2(v.y * v.y * 0.9, v.z * 0.8 + 0.5 * v.y * v.y) * (0.25 + 1.1 * line) * smoothstep(-0.02, 0.05, x);
+  }
   float ago = vM.x + (h * 0.9 + 0.02) * uClimb * mix(1.35, 0.75, vS.z);
   float r = uTrailHead.x - 1.5 - ago * 60.0;
   vec2 v = textureLod(uTrail, vec2((vS.z * 63.0 + 0.5) / 64.0, (r + 0.5) / uTrailHead.y), 0.0).rg;
@@ -222,12 +251,12 @@ vec3 lit(float x) { vec3 g = mix(uGlowA, uGlowB, vS.z); return mix(uTipCol * 1.3
 float gSide;  // how much this place on the ground faces the key light
 vec3 ground(float spill) { return mix(uRootCol, uTipCol, 0.45) * 0.09 * gSide + lit(spill); }
 // what light arrives from direction d at height z above the root (both in world units)
-vec3 around(vec3 d, float hz, float spill) {
+vec3 around(vec3 d, vec3 s, float hz, float spill) {
   float g = dot(d, vUp.xyz);
   float open = smoothstep(-0.25, 0.65, g + (hz - 0.45) * uCrowd);
   // low rays end among the neighbours: patches of light and dark
   float n = noise2(vec2(d.x + 0.6 * d.z, d.y - 0.5 * d.z) * 5.0 + vS.w * 60.0);
-  return mix(ground(spill) * (0.25 + 1.6 * n * n * 1.6), studio(d) * mix(0.55, 1.0, gSide), open);
+  return mix(ground(spill) * (0.25 + 1.6 * n * n * 1.6), s * mix(0.55, 1.0, gSide), open);
 }
 void main() {
   int base = int(vS.y) * ${FACES}, fi = int(vFace + 0.5);
@@ -252,7 +281,7 @@ void main() {
   // fine growth lines across the prism faces
   if (fi < 6) n.z += 0.05 * (noise2(vec2(p.z * 9.0 + seed * 50.0, vFace)) - 0.5) * smoothstep(0.12, 0.02, px);
   // no real facet is perfectly flat: a slow waviness lets the reflections slide across it
-  vec2 wv = vec2(noise2(vec2(p.x + p.y, p.z) * 1.7 + seed * 70.0 + vFace * 3.0), noise2(vec2(p.x - p.y, p.z) * 1.7 - seed * 50.0 + vFace * 5.0)) - 0.5;
+  vec2 wv = noise22(vec2(p.x + p.y, p.z) * 1.7 + seed * 70.0 + vFace * 3.0) - 0.5;
   n = normalize(n + 0.13 * (cross(n, vec3(0.31, 0.2, 0.93)) * wv.x + vec3(0.0, 0.0, 1.0) * wv.y));
   vec3 nb = normalize(n + nn * bev);
   float cosi = max(dot(-rd, nb), 0.02);
@@ -262,7 +291,7 @@ void main() {
   vec4 band = textureLod(uBand, vec2((vS.z * 63.0 + 0.5) / 64.0, 0.5), 0.0);
   float spill = band.g * band.g * uInner * 0.8;
   vec3 rw = world(reflect(rd, nb));
-  vec3 refl = around(rw, hs * lenW, spill * 0.5);
+  vec3 refl = around(rw, studio(rw), hs * lenW, spill * 0.5);
   vec3 film = vec3(1.0);
   if (uIrid > 0.0) { float ph = 5.0 * cosi + 1.6 * hs + seed * 2.0; film = mix(vec3(1.0), 0.55 + 0.75 * cos(ph + vec3(0.0, 2.1, 4.2)), uIrid); F = mix(F, max(F, 0.16), uIrid); }
   vec3 col = refl * F * film;
@@ -271,7 +300,7 @@ void main() {
   p -= nn * bev * bw * 0.6;
   vec3 T = vec3(1.0 - F), d = refract(rd, nb, 0.647);
   vec3 sigR = -log(clamp(uRootCol, 0.02, 0.98)), sigT = -log(clamp(uTipCol, 0.02, 0.98));
-  float dens = mix(0.95, 0.3, uClear), milkK = mix(1.5, 0.08, uClear) * (0.7 + 0.6 * seed) * (1.0 + vM.z);
+  float dens = mix(0.95, 0.3, uClear), milkK = mix(1.5, 0.08, uClear) * (0.7 + 0.6 * seed) * (1.0 + abs(vM.z) * 0.5);
   vec3 glowC = mix(uGlowA, uGlowB, vS.z), amb = 0.2 * uSky + 0.07 * uKeyCol;
   // one cloudy veil per crystal, a healed fracture
   vec3 vn = normalize(vec3(hash1(seed) - 0.5, hash1(seed + 1.7) - 0.5, 0.9 * hash1(seed + 3.1) + 0.15));
@@ -295,7 +324,7 @@ void main() {
     float cloud = noise2(vec2(qa.x + qb.z * 0.7, qa.y - qa.z * 0.55) * 2.3 + seed * 30.0);
     float milk = 1.0 - exp(-t * milkK * (0.04 + 1.5 * cloud * exp(-hm * 4.5)));
     // the climbing light, brightest along the axis
-    vec2 ga = inside(ha), gb = inside(hb);
+    vec2 ga = inside(qa, ha), gb = inside(qb, hb);
     float ra = exp(-dot(qa.xy, qa.xy) * 4.0), rb = exp(-dot(qb.xy, qb.xy) * 4.0);
     float gl = 0.5 * t * (ra * (1.7 * ga.g + 0.16 * ga.r * ga.r) * (1.0 - 0.5 * ha) + rb * (1.7 * gb.g + 0.16 * gb.r * gb.r) * (1.0 - 0.5 * hb));
     gl += 0.5 * t * band.g * exp(-hm * 4.0) * 0.5;
@@ -310,7 +339,7 @@ void main() {
     col += T * (em + fog * milk);
     T *= A * (1.0 - milk);
     p += d * t;
-    if (tb < t1) { col += T * ground(spill * 1.6 + 0.6 * uInner * inside(0.0).g); T = vec3(0.0); break; }
+    if (tb < t1) { col += T * ground(spill * 1.6 + 0.6 * uInner * inside(vec3(0.0, 0.0, -L), 0.0).g); T = vec3(0.0); break; }
     // leaving: soften the inner edges over a pixel or two, so they never step
     float w = max(0.06, px * 5.0) / max(0.15, dot(n1, d));
     vec3 nq = normalize(mix(n1, n2, 0.5 * (1.0 - smoothstep(0.0, w, t2 - t1))));
@@ -322,8 +351,8 @@ void main() {
       // three slightly different bends give the fringes of colour
       vec3 dt = d - nq * ci;
       vec3 oR = dt * 1.515 + nq * sqrt(max(0.0, 1.0 - 2.295 * (1.0 - ci * ci))), oB = dt * 1.575 + nq * sqrt(max(0.0, 1.0 - 2.481 * (1.0 - ci * ci)));
-      vec3 wR = world(oR), wB = world(oB), cR = around(wR, hq * lenW, spill), cB = around(wB, hq * lenW, spill);
-      vec3 ex = vec3(cR.r, 0.5 * (cR.g + cB.g), cB.b);
+      vec3 wR = world(oR), wB = world(oB), cR = studio(wR), cB = studio(wB);
+      vec3 ex = around(wR, vec3(cR.r, 0.5 * (cR.g + cB.g), cB.b), hq * lenW, spill);
       // the picture behind, seen through the crystal
       vec3 wp = vRoot.xyz + vRoot.w * (world(p) + vA * L) + normalize(wR + wB) * 0.3;
       vec4 cp = uVP * vec4(wp, 1.0);
@@ -338,11 +367,10 @@ void main() {
   col += T * (0.35 * mix(uRootCol, uTipCol, hs) * gSide * (amb + 0.2 * uKeyCol) + ground(spill) * 0.4);
   // bright, slightly rounded edges
   float edge = bev * min(1.0, 0.05 / bw);
-  col += edge * (0.012 * uKeyCol + 0.32 * refl) * smoothstep(0.0, 0.4, hs) + edge * glowC * inside(hs).g * uInner * 0.5;
+  col += edge * (0.012 * uKeyCol + 0.32 * refl) * smoothstep(0.0, 0.4, hs) + edge * glowC * inside(p, hs).g * uInner * 0.5;
   // dark where they grow out of the ground
   float root = smoothstep(0.0, 0.32, hs * lenW * uCrowd * 1.5);
   col *= 0.25 + 0.75 * root;
-  float hz = 1.0 - exp(-max(0.0, dist * vRoot.w - uHazeK) * 0.35);
-  if (uHazeK > 0.0) col = mix(col, uHaze, hz);
+  col = mix(uHaze, col, exp(-uHazeK * max(0.0, dist * vRoot.w - 0.8)));
   fragColor = vec4(max(col, 0.0), 1.0);
 }`;

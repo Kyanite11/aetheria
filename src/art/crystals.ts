@@ -2,11 +2,11 @@
 // Every crystal belongs to a pitch. A struck note sends light up through its crystals, root to tip,
 // and they grow and settle, so the skyline around the edge is the spectrum.
 
-import { PRELUDE, blit, type Program, type Target } from '../gl/core';
+import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
-import { Hear, Trail } from './lib/hear';
-import { Mesh, SmoothTarget, lookAt, mul, perspective, setM4, type V3 } from './lib/solid';
-import { DEPTH_FRAG, INST, QUARTZ_FRAG, QUARTZ_VERT, QuartzShapes, SHAPES, } from './lib/quartz';
+import { Hear, TRAIL_GLSL, Trail } from './lib/hear';
+import { Mesh, SmoothTarget, lookAt, mul, orbitEye, perspective, setM4, type V3 } from './lib/solid';
+import { DEPTH_FRAG, INST, NOISE_FRAG, QUARTZ_FRAG, QUARTZ_VERT, QuartzShapes, RUN, SHAPES, STUDIO_FRAG } from './lib/quartz';
 import { Rng, clamp, lerp } from '../lib/rng';
 
 const BANDS = 64;
@@ -23,99 +23,250 @@ const palettes: Palette[] = [
 ];
 
 const BACK = PRELUDE + `
-uniform vec3 uBg, uSky, uGlow;
-uniform float uAspect;
+uniform vec3 uBg, uSky, uHaze;
+uniform float uAspect, uFlat;
 uniform vec2 uC;
+uniform sampler2D uNoise;
 void main() {
   vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0) / min(1.0, uAspect) - uC;
   float r = length(q);
   vec3 c = uBg * (0.55 + 0.5 * vUv.y) + uSky * 0.75 * exp(-r * r * 3.2);
-  c *= 0.94 + 0.12 * fbm(q * 2.6 + 3.0, 3);
-  fragColor = vec4(c, 1.0);
+  c *= 0.93 + 0.14 * texture(uNoise, q * 0.055 + 0.3).r;
+  fragColor = vec4(mix(c, uHaze, uFlat), 1.0);
 }`;
 
-const CORE_VERT = `#version 300 es
+// The stone the crystals grow from: the planet's core, the geode's shell with its agate rings, the cave wall.
+const ROCK_VERT = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aP;
-uniform mat4 uVP; uniform mat3 uRot;
-out vec3 vN; out vec3 vL;
-void main() { vL = aP; vN = uRot * aP; gl_Position = uVP * vec4(vN * 0.985, 1.0); }`;
-const CORE_FRAG = `#version 300 es
+layout(location=1) in vec3 aN;
+layout(location=2) in vec2 aQ;   // pitch, place in the agate (0 inside .. 1 rind, -1 plain rock)
+uniform mat4 uVP; uniform mat3 uRot; uniform vec3 uEye;
+out vec3 vN, vL, vV; out vec2 vQ;
+void main() { vL = aP; vec3 w = uRot * aP; vN = uRot * aN; vV = uEye - w; vQ = aQ; gl_Position = uVP * vec4(w, 1.0); }`;
+const ROCK_FRAG = `#version 300 es
 precision highp float;
-in vec3 vN; in vec3 vL;
+precision highp sampler2D;
+in vec3 vN, vL, vV; in vec2 vQ;
 out vec4 fragColor;
-uniform sampler2D uBand;
-uniform vec3 uRootCol, uGlowA, uGlowB;
-uniform float uInner;
+uniform sampler2D uBand, uNoise;
+uniform vec3 uRootCol, uTipCol, uGlowA, uGlowB, uBg, uHaze, uKeyCol;
+uniform float uInner, uHazeK;
+${TRAIL_GLSL}
+const vec3 KEY = vec3(-0.5145, 0.7203, 0.4654);
+float ns(vec2 p) { return texture(uNoise, p / 32.0).r; }
 void main() {
-  float x = 0.5 + asin(clamp(normalize(vL).y, -1.0, 1.0)) / 3.14159265;
-  float s = textureLod(uBand, vec2(((1.0 - x) * 63.0 + 0.5) / 64.0, 0.5), 0.0).g;
-  fragColor = vec4(uRootCol * 0.03 + mix(uGlowA, uGlowB, 1.0 - x) * s * uInner * 0.25, 1.0);
+  vec3 N = normalize(vN), V = normalize(vV), glow = mix(uGlowA, uGlowB, vQ.x);
+  float side = 0.15 + 0.85 * smoothstep(-0.55, 0.9, dot(N, KEY));
+  vec3 q = vL * 9.0;
+  float gr = ns(q.xy + q.z) * 0.6 + ns(q.yz * 2.3 + q.x) * 0.4;
+  float s = textureLod(uBand, vec2((vQ.x * 63.0 + 0.5) / 64.0, 0.5), 0.0).g;
+  vec3 col = mix(uRootCol, uTipCol, 0.65) * 0.07 * side * (0.3 + 1.4 * gr) + mix(uTipCol, glow, 0.5) * s * s * uInner * 0.5;
+  if (vQ.y > -0.5) {
+    // agate: bands laid down one after another, following every bump of the hollow
+    float th = atan(vL.y, vL.x), u = vQ.y;
+    vec2 c = vec2(cos(th), sin(th));
+    float bump = (ns(c * 5.0 + 9.0) - 0.5) * 0.11 + (ns(c * 14.0 + u * 2.0) - 0.5) * 0.035;
+    float v = u + bump * smoothstep(0.0, 0.25, u) * (1.0 - 0.5 * u);
+    float w = fwidth(v) * 1.5;
+    float broad = ns(vec2(v * 9.0, 3.5)), fine = ns(vec2(v * 34.0, 11.5)), hair = ns(vec2(v * 95.0, 21.5));
+    hair = mix(hair, 0.5, smoothstep(0.003, 0.009, w));
+    float clear = smoothstep(0.35, 0.7, broad);
+    vec3 stone = mix(uTipCol * 0.55, uRootCol, smoothstep(0.25, 0.75, fine * 0.65 + broad * 0.35));
+    stone = mix(stone, uRootCol * 1.1, 0.5 * smoothstep(0.55, 0.8, hair));
+    stone = mix(stone, uBg * 1.5, 0.55 * smoothstep(0.62, 0.8, broad));
+    col = stone * (0.10 + 0.26 * side) * (0.75 + 0.5 * hair);
+    // polished: a soft sheen, and light soaking outwards through the bands
+    vec3 R = reflect(-V, N);
+    col += uKeyCol * 0.14 * pow(max(dot(R, KEY), 0.0) + 1e-3, 6.0);
+    vec2 tr = trail(vQ.x, 0.35 + v * 1.7);
+    col += (stone * 0.6 + 0.4 * glow) * glow * (pow(tr.g + 1e-4, 1.3) * 1.1 + tr.r * tr.r * 0.10) * uInner * (0.35 + 0.9 * clear) * (0.5 + hair) * (1.0 - 0.75 * u);
+    // the rind
+    float rind = smoothstep(0.90 - w, 0.93 + w, u + bump * 0.5);
+    col = mix(col, uRootCol * 0.10 * side * (0.4 + gr), rind);
+    col *= 0.35 + 0.65 * smoothstep(0.0, 0.12, u);
+  }
+  col = mix(uHaze, col, exp(-uHazeK * max(0.0, length(vV) - 0.8)));
+  fragColor = vec4(max(col, 0.0), 1.0);
 }`;
 
 const FINAL = PRELUDE + `
 uniform sampler2D uSrc;
 void main() { fragColor = vec4(texture(uSrc, vUv).rgb, 1.0); }`;
+// a dark polished floor: the mirrored crystals drown in it
+const FLOOR = PRELUDE + `
+uniform vec3 uBg, uSky;
+uniform float uAspect, uA;
+void main() {
+  vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0) / min(1.0, uAspect);
+  float r = dot(q, q);
+  fragColor = vec4((uBg * (0.55 + 0.5 * vUv.y) + uSky * 0.75 * exp(-r * 3.2)), uA);
+}`;
 
-/** Collects crystals into one instance buffer. */
+const G = Math.PI * (3 - Math.sqrt(5)), TAU = Math.PI * 2;
+const unit = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+interface Grow { R: number; len: number; pitch: number; rank?: number; up?: V3; delay?: number; lead?: number; reach?: number; pale?: number; shape?: number; roll?: number; seed?: number }
+/** What a form is made of: its crystals, and the stone they stand on. */
 class Bed {
-  d = new Float32Array(MAX * INST);
-  n = 0;
-  add(root: V3, R: number, axis: V3, roll: number, len: number, pitch: number, shape: number, rank: number, up: V3, delay: number, lead: number, seed: number, reach: number, pale: number) {
+  d = new Float32Array(MAX * INST); n = 0;
+  rock: number[] = [];
+  constructor(public rng: Rng) {}
+  add(root: V3, axis: V3, o: Grow) {
     if (this.n >= MAX) return;
-    this.d.set([...root, R, ...axis, roll, len, clamp(pitch), shape, rank, ...up, delay, lead, seed, reach, pale], this.n++ * INST);
+    const r = this.rng, u = o.up ?? axis;
+    this.d.set([...root, o.R, ...unit(axis), o.roll ?? r.next() * TAU, o.len, clamp(o.pitch), o.shape ?? r.int(0, SHAPES - 1), o.rank ?? 0, ...unit(u), o.delay ?? 0, o.lead ?? 1, o.seed ?? r.next(), o.reach ?? 1, o.pale ?? 0], this.n++ * INST);
+  }
+  /** A direction leaning away from a by a random amount. */
+  tilt(a: V3, k: number): V3 { const r = this.rng; return unit([a[0] + r.gauss() * k, a[1] + r.gauss() * k, a[2] + r.gauss() * k]); }
+  /** A grid of rock: p(i, j) gives position, normal, pitch, agate coordinate. */
+  sheet(nu: number, nv: number, p: (u: number, v: number) => [V3, V3, number, number]) {
+    const put = (i: number, j: number) => { const [a, b, c, d] = p(i / nu, j / nv); this.rock.push(...a, ...b, c, d); };
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { put(i, j); put(i + 1, j); put(i + 1, j + 1); put(i, j); put(i + 1, j + 1); put(i, j + 1); }
+  }
+  ball(c: V3, r: V3, pitch: (d: V3) => number) {
+    this.sheet(64, 40, (u, v) => { const a = u * TAU, t = v * Math.PI, d: V3 = [Math.cos(a) * Math.sin(t), Math.cos(t), Math.sin(a) * Math.sin(t)]; return [[c[0] + d[0] * r[0], c[1] + d[1] * r[1], c[2] + d[2] * r[2]], unit([d[0] / r[0], d[1] / r[1], d[2] / r[2]]), pitch(d), -1]; });
   }
 }
-const unit = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
-/** Bass at the top of the globe, treble at the bottom; clusters of points with fine ones between them. */
-function planet(rng: Rng): Bed {
-  const b = new Bed(), G = Math.PI * (3 - Math.sqrt(5));
+/** Bass on top of the globe, treble at the bottom; clusters of points with fine ones between them. */
+function planet(b: Bed) {
+  const rng = b.rng;
   const spot = (i: number, n: number, jit: number): V3 => {
     const y = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - y * y), a = i * G;
     return unit([Math.cos(a) * r + rng.gauss() * jit, y + rng.gauss() * jit, Math.sin(a) * r + rng.gauss() * jit]);
   };
   const pitchOf = (p: V3) => 0.5 - Math.asin(clamp(p[1], -1, 1)) / Math.PI;
-  const lean = (p: V3, c: V3, k: number): V3 => unit([p[0] + (p[0] - c[0]) * k + rng.gauss() * 0.09, p[1] + (p[1] - c[1]) * k + rng.gauss() * 0.09, p[2] + (p[2] - c[2]) * k + rng.gauss() * 0.09]);
-  const N = 150;
+  const lean = (p: V3, c: V3, k: number): V3 => b.tilt([p[0] + (p[0] - c[0]) * k, p[1] + (p[1] - c[1]) * k, p[2] + (p[2] - c[2]) * k], 0.09);
+  const N = 128;
   for (let i = 0; i < N; i++) {
-    const c = spot(i, N, 0.05), x = pitchOf(c), big = lerp(1, 0.42, Math.pow(x, 0.8)) * rng.range(0.75, 1.2), delay = rng.next() * 0.08;
-    const giant = rng.chance(0.16) ? 1.35 : 1;
-    b.add(c, 0.08 * big * rng.range(0.85, 1.15), lean(c, c, 0), rng.next() * 6.28, 0.56 * big * giant, x, rng.int(0, SHAPES - 1), rng.next() * 0.25, c, delay, 1, rng.next(), 1, 0);
-    const m = rng.int(5, 9);
+    const c = spot(i, N, 0.05), x = pitchOf(c), big = lerp(1, 0.46, Math.pow(x, 0.8)) * rng.range(0.75, 1.2), delay = rng.next() * 0.08;
+    b.add(c, lean(c, c, 0), { R: 0.084 * big * rng.range(0.85, 1.15), len: 0.54 * big * (rng.chance(0.16) ? 1.35 : 1), pitch: x, rank: rng.next() * 0.25, up: c, delay });
+    const t = unit(cross(c, Math.abs(c[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), u = cross(c, t), m = rng.int(5, 9);
     for (let k = 0; k < m; k++) {
-      const s = 0.12 * big * rng.range(0.7, 1.5) , a = rng.next() * 6.28;
-      const h = Math.abs(c[1]) < 0.9 ? [0, 1, 0] as V3 : [1, 0, 0] as V3;
-      const t = unit([c[1] * h[2] - c[2] * h[1], c[2] * h[0] - c[0] * h[2], c[0] * h[1] - c[1] * h[0]]);
-      const u: V3 = [c[1] * t[2] - c[2] * t[1], c[2] * t[0] - c[0] * t[2], c[0] * t[1] - c[1] * t[0]];
-      const p = unit([c[0] + (t[0] * Math.cos(a) + u[0] * Math.sin(a)) * s, c[1] + (t[1] * Math.cos(a) + u[1] * Math.sin(a)) * s, c[2] + (t[2] * Math.cos(a) + u[2] * Math.sin(a)) * s]);
-      const f = rng.range(0.35, 0.8);
-      b.add(p, 0.055 * big * f * rng.range(0.8, 1.5), lean(p, c, rng.range(1.2, 3.2)), rng.next() * 6.28, 0.52 * big * f, pitchOf(p), rng.int(0, SHAPES - 1), 0.1 + rng.next() * 0.7, p, delay + 0.05 + rng.next() * 0.08, 0.75, rng.next(), 0.9, 0.2);
+      const s = 0.12 * big * rng.range(0.7, 1.5), a = rng.next() * TAU, ca = Math.cos(a) * s, sa = Math.sin(a) * s;
+      const p = unit([c[0] + t[0] * ca + u[0] * sa, c[1] + t[1] * ca + u[1] * sa, c[2] + t[2] * ca + u[2] * sa]), f = rng.range(0.35, 0.8);
+      b.add(p, lean(p, c, rng.range(1.2, 3.2)), { R: 0.057 * big * f * rng.range(0.8, 1.5), len: 0.5 * big * f, pitch: pitchOf(p), rank: 0.1 + rng.next() * 0.7, up: p, delay: delay + 0.05 + rng.next() * 0.08, lead: 0.75, reach: 0.9, pale: 0.2 });
     }
   }
   const D = 2100;
   for (let i = 0; i < D; i++) {
-    const p = spot(i, D, 0.02), x = pitchOf(p), f = lerp(1, 0.6, x) * rng.range(0.6, 1.3);
-    b.add(p, 0.046 * f, lean(p, p, 0), rng.next() * 6.28, 0.17 * f, x, rng.int(0, SHAPES - 1), rng.next() * 0.9, p, rng.next() * 0.1, 0.45, rng.next(), 0.5, 0.6);
+    const p = spot(i, D, 0.02), x = pitchOf(p), f = lerp(1, 0.7, x) * rng.range(0.6, 1.3);
+    b.add(p, b.tilt(p, 0.14), { R: 0.056 * f, len: 0.16 * f, pitch: x, rank: rng.next() * 0.6, up: p, delay: rng.next() * 0.1, lead: 0.5, reach: 0.5, pale: 0.5 });
   }
-  return b;
+  b.ball([0, 0, 0], [0.985, 0.985, 0.985], pitchOf);
 }
 
-/** One tall point rising from a small cluster. */
-function point(rng: Rng): Bed {
-  const b = new Bed(), U: V3 = [0, 1, 0];
-  b.add([0, -1, 0], 0.36, unit([0.03, 1, 0.02]), 0.35, 2.05, 0.3, 2, 0, U, 0, 1, 0.37, 0.12, 0);
-  for (let i = 0; i < 46; i++) {
-    const a = i * 2.39996 + rng.gauss() * 0.2, r = 0.34 + 0.05 * i ** 0.72 * rng.range(0.8, 1.15), s = Math.pow(1 - i / 46, 0.7) * rng.range(0.5, 1.1);
-    const p: V3 = [Math.cos(a) * r, -1.02 - 0.12 * r * r, Math.sin(a) * r];
-    b.add(p, 0.13 * s + 0.02, unit([Math.cos(a) * (0.25 + 0.5 * r) + rng.gauss() * 0.1, 1, Math.sin(a) * (0.25 + 0.5 * r) + rng.gauss() * 0.1]), rng.next() * 6.28, 0.85 * s + 0.08, clamp((i + rng.next()) / 46), rng.int(0, SHAPES - 1), i / 60, U, rng.next() * 0.08, 0.9, rng.next(), 0.8, 0.3);
-  }
-  return b;
+/** A cut geode, looked into: the scale runs around the hollow, bass at the bottom, treble at the top. */
+const rim = (a: number) => 1 + 0.06 * Math.sin(2 * a + 1) + 0.045 * Math.sin(3 * a + 2.4) + 0.025 * Math.sin(5 * a + 0.6);
+const rind = (a: number) => rim(a) + 0.62 + 0.07 * Math.sin(2 * a + 4) + 0.03 * Math.sin(7 * a) + 0.015 * Math.sin(13 * a + 1);
+/** 0 at the bottom, 1 at the top, the same on both sides. */
+const around = (a: number) => { let d = Math.abs(((a + Math.PI / 2) % TAU + TAU) % TAU); if (d > Math.PI) d = TAU - d; return d / Math.PI; };
+const BOWL = 1.35;
+function geode(b: Bed) {
+  const rng = b.rng;
+  const at = (a: number, t: number): [V3, V3] => {
+    const r = rim(a), c = Math.cos(t), s = Math.sin(t);
+    return [[Math.cos(a) * r * c, Math.sin(a) * r * c, -s * BOWL], unit([-Math.cos(a) * c * BOWL, -Math.sin(a) * c * BOWL, s])];
+  };
+  // light starts deep in the hollow, runs out along the wall and on through the agate
+  const add = (a: number, t: number, size: number, thick: number, k: Partial<Grow>) => {
+    const [p, n] = at(a, t), x = around(a), f = size * lerp(1.12, 0.62, x);
+    // the points lean out towards us a little
+    const ax = b.tilt([n[0], n[1], n[2] + 0.12 + 0.25 * Math.sin(t)], 0.13);
+    b.add(p, ax, { R: thick * f, len: 0.42 * f, pitch: x, up: n, delay: 0.32 * (1 - t / 1.57) + rng.next() * 0.05, ...k });
+  };
+  for (let i = 0; i < 118; i++) add((i + rng.range(-0.3, 0.3)) / 118 * TAU, 0.05 + 0.1 * rng.next(), rng.range(0.75, 1.3) * (i % 4 === 0 ? 1.25 : 0.85), 0.088, { rank: (i % 4) * 0.14, reach: 1.15 });
+  const N = 520;
+  for (let i = 0; i < N; i++) { const t = Math.asin((i + 0.5) / N); add(i * G * 1.0, t * 0.97 + 0.02, rng.range(0.4, 1.05), 0.085, { rank: rng.next() * 0.8, lead: 0.85, reach: 0.8, pale: 0.2 }); }
+  const D = 1700;
+  for (let i = 0; i < D; i++) { const t = Math.asin((i + 0.5) / D); add(i * G + 1.3, t * 0.98 + 0.01, rng.range(0.16, 0.4), 0.13, { rank: rng.next() * 0.6, lead: 0.5, reach: 0.4, pale: 0.5 }); }
+  b.sheet(96, 24, (u, v) => { const [p, n] = at(u * TAU, v * 1.5707); return [p, n, around(u * TAU), -1]; });
+  b.sheet(256, 12, (u, v) => { const a = u * TAU, r = lerp(rim(a) * 0.99, rind(a), v); return [[Math.cos(a) * r, Math.sin(a) * r, 0.0], [0, 0, 1], around(a), v]; });
+  // the rough outside of the stone, seen when it turns
+  b.sheet(128, 12, (u, v) => { const a = u * TAU, t = v * 1.5707, r = rind(a) * Math.cos(t), l = 1 + 0.02 * Math.sin(a * 9 + t * 7); return [[Math.cos(a) * r * l, Math.sin(a) * r * l, -Math.sin(t) * 1.9 * l], unit([Math.cos(a) * Math.cos(t), Math.sin(a) * Math.cos(t), -Math.sin(t)]), around(a), -1]; });
 }
+
+/** A crystal cave without an end; light runs away from us, along the walls. */
+function cave(b: Bed) {
+  const rng = b.rng, W = TAU / RUN;
+  const wall = (a: number, z: number) => 1.12 + 0.1 * Math.sin(2 * a + z * W) + 0.07 * Math.sin(3 * a - z * 2 * W + 1);
+  const add = (a: number, z: number, size: number, thick: number, k: Partial<Grow>) => {
+    const r = wall(a, z), n: V3 = [-Math.cos(a), -Math.sin(a), 0], x = around(a), f = size * lerp(1.1, 0.65, x);
+    b.add([-n[0] * r, -n[1] * r, z], b.tilt([n[0], n[1], 0.25], 0.17), { R: thick * f, len: 0.5 * f, pitch: x, up: n, delay: rng.next() * 0.05, ...k });
+  };
+  for (let i = 0; i < 620; i++) add(i * G, -RUN * ((i * 0.7549) % 1), rng.range(0.55, 1.1) * (rng.chance(0.12) ? 1.5 : 1), 0.09, { rank: rng.next() * 0.85, reach: 0.9 });
+  for (let i = 0; i < 2700; i++) add(i * G + 0.5, -RUN * ((i * 0.7549 + 0.31) % 1), rng.range(0.16, 0.42), 0.13, { rank: rng.next() * 0.6, lead: 0.5, reach: 0.4, pale: 0.4 });
+}
+
+/** One tall point on a bed of small ones. The whole scale is stacked inside it, bass at the root, treble at the tip. */
+function point(b: Bed) {
+  const rng = b.rng, c: V3 = [0, -1.12, 0], r: V3 = [0.82, 0.3, 0.72], pitchOf = (d: V3) => clamp((Math.atan2(d[2], d[0]) / TAU + 1) % 1);
+  b.add([0, -1.05, 0], [0.03, 1, 0.02], { R: 0.35, len: 2.2, pitch: 0.3, shape: 2, up: [0, 1, 0], reach: 0, pale: -1, roll: 0.35, seed: 0.37 });
+  const put = (d: V3, k: Partial<Grow> & { len: number; R: number }, sp: number) => {
+    const p: V3 = [c[0] + d[0] * r[0], c[1] + d[1] * r[1], c[2] + d[2] * r[2]], n = unit([d[0] / r[0], d[1] / r[1], d[2] / r[2]]);
+    b.add(p, b.tilt([n[0] * 0.7 + d[0] * sp, n[1], n[2] * 0.7 + d[2] * sp], 0.1), { pitch: pitchOf(d), up: n, ...k });
+  };
+  const N = 54;
+  for (let i = 0; i < N; i++) {
+    const a = i * G, q = 0.42 + 0.5 * (i / N) + rng.gauss() * 0.04, s = Math.pow(1 - i / N, 0.6) * rng.range(0.55, 1.15) + 0.12;
+    put([Math.cos(a) * q, Math.sqrt(Math.max(0, 1 - q * q)), Math.sin(a) * q], { R: 0.1 * s + 0.02, len: 0.78 * s + 0.1, rank: 0.8 * i / N, delay: rng.next() * 0.06, lead: 0.95, reach: 0.9, pale: 0.2 }, 0.35);
+  }
+  const D = 620;
+  for (let i = 0; i < D; i++) {
+    const y = 0.98 - 1.75 * (i + 0.5) / D, q = Math.sqrt(1 - y * y), a = i * G + 0.7, f = rng.range(0.6, 1.4);
+    put([Math.cos(a) * q, y, Math.sin(a) * q], { R: 0.04 * f, len: 0.13 * f, rank: rng.next() * 0.55, delay: rng.next() * 0.1, lead: 0.6, reach: 0.6, pale: 0.5 }, 0.1);
+  }
+  b.ball(c, [r[0] * 0.98, r[1] * 0.98, r[2] * 0.98], pitchOf);
+}
+
+/** A crown on dark glass: a ring of points is the scale, and two smaller rings answer a moment later. */
+function crown(b: Bed) {
+  const rng = b.rng, up: V3 = [0, 1, 0];
+  // bass at the back, where the tall ones don't hide anything
+  const add = (a: number, r: number, h: number, thick: number, k: Partial<Grow>) => {
+    const x = around(a), f = h * lerp(1, 0.42, Math.pow(x, 0.9)), c = Math.cos(a), s = Math.sin(a);
+    b.add([c * r, -0.01, s * r], b.tilt([c * 0.1, 1, s * 0.1], 0.03), { R: thick * lerp(1, 0.62, x), len: f, pitch: x, up, ...k });
+  };
+  const N = 72;
+  for (let i = 0; i < N; i++) add(i / N * TAU, 1, 0.78 * rng.range(0.88, 1.1), 0.05, { rank: (i % 2) * 0.3, reach: 1.5 });
+  for (let i = 0; i < 96; i++) add((i + 0.5) / 96 * TAU, 1.2 + rng.gauss() * 0.012, 0.34 * rng.range(0.7, 1.2), 0.036, { rank: 0.1 + (i % 3) * 0.2, delay: 0.16, lead: 0.9, reach: 1.2 });
+  for (let i = 0; i < 128; i++) add((i + 0.5) / 128 * TAU, 1.36 + rng.gauss() * 0.02, 0.15 * rng.range(0.6, 1.3), 0.027, { rank: 0.2 + rng.next() * 0.5, delay: 0.32, lead: 0.8, reach: 1 });
+  for (let i = 0; i < 110; i++) add((i + 0.5) / 110 * TAU, 0.86 + rng.gauss() * 0.015, 0.2 * rng.range(0.5, 1.3), 0.03, { rank: 0.2 + rng.next() * 0.5, delay: 0.1, lead: 0.8, reach: 1 });
+  for (let i = 0; i < 700; i++) add(i * G, 0.8 + 0.66 * ((i * 0.7549) % 1), 0.07 * rng.range(0.4, 1.3), 0.026 * rng.range(0.6, 1.2), { rank: rng.next() * 0.8, delay: 0.2, lead: 0.5, reach: 0.6, pale: 0.4 });
+}
+
+/** A snowflake of quartz: bass in the middle, treble at the ends of the six arms. */
+function flake(b: Bed) {
+  const rng = b.rng, R = 1.45;
+  // one arm, grown once and repeated six times, as in the real thing
+  const twigs: { q: number; len: number; dir: number; side: number; R: number; z: number }[] = [];
+  for (let i = 0; i < 17; i++) {
+    const q = 0.2 + 0.78 * (i / 16), env = Math.sin(Math.PI * Math.pow(q, 0.8)) * (0.72 + 0.28 * Math.cos(i * 2.1));
+    for (const side of [-1, 1]) twigs.push({ q: q * R * 0.9, len: 0.1 + 0.46 * env, dir: Math.PI / 3, side, R: 0.024 + 0.026 * env, z: 0 });
+  }
+  for (let arm = 0; arm < 6; arm++) {
+    const a = arm / 6 * TAU + Math.PI / 6, c = Math.cos(a), s = Math.sin(a);
+    const at = (r: number): V3 => [c * r, s * r, 0];
+    for (let i = 0; i < 5; i++) { const r = i * 0.27 * 1.02, x = r / R; b.add(at(r), [c, s, 0], { R: lerp(0.085, 0.045, i / 4), len: 0.42, pitch: x + 0.06, up: [0, 0, 1], delay: x * 0.35, reach: i === 4 ? 1.4 : 0.15, roll: Math.PI / 6 }); }
+    for (const t of twigs) {
+      const da = a + t.side * t.dir, x = t.q / R;
+      b.add(at(t.q), [Math.cos(da), Math.sin(da), 0], { R: t.R, len: t.len, pitch: x, up: [0, 0, 1], delay: x * 0.35, reach: 0.9, rank: ((t.q * 37) % 1) * 0.5, lead: 0.95, roll: Math.PI / 6 });
+    }
+    // fine points standing off the arms, towards and away from us
+    for (let i = 0; i < 46; i++) { const r = 0.12 + 1.2 * (i / 46), f = rng.range(0.5, 1.2) * (1.1 - 0.55 * r); b.add(at(r), b.tilt([c * 0.35, s * 0.35, i % 2 ? 1 : -1], 0.3), { R: 0.024 * f, len: 0.17 * f, pitch: r / R, delay: r / R * 0.35, rank: 0.15 + rng.next() * 0.7, lead: 0.8, reach: 0.9, pale: 0.2 }); }
+  }
+  for (let i = 0; i < 90; i++) { const y = 1 - 2 * (i + 0.5) / 90, q = Math.sqrt(1 - y * y), d: V3 = [Math.cos(i * G) * q, Math.sin(i * G) * q, y]; b.add([0, 0, 0], d, { R: 0.035, len: 0.24 * rng.range(0.6, 1.2) * (0.5 + 0.5 * Math.abs(y)) + 0.05, pitch: 0.03 + 0.08 * rng.next(), rank: rng.next() * 0.7, reach: 0.8 }); }
+}
+
+const PLANET = 0, GEODE = 1, CAVE = 2, POINT = 3, CROWN = 4, FLAKE = 5;
+const FORMS = [planet, geode, cave, point, crown, flake];
 
 class Crystals implements ArtworkInstance {
-  private pD: Program; private pG: Program; private pB: Program; private pC: Program; private pF: Program;
-  private shapes: QuartzShapes; private bed: Mesh; private core: Mesh;
+  private pD: Program; private pG: Program; private pB: Program; private pR: Program; private pF: Program; private pS: Program; private pN: Program; private pW: Program;
+  private shapes: QuartzShapes; private bed: Mesh; private rock: Mesh | null = null;
+  private studio: Target; private noise: Target; private baked = '';
   private n = 0; private form = -1;
   private rt: SmoothTarget | null = null;
   private hear = new Hear(0.4, 0.6);
@@ -124,19 +275,21 @@ class Crystals implements ArtworkInstance {
   private soft = { spec: new Float32Array(BANDS), hit: new Float32Array(BANDS) } as Pick<Hear, 'spec' | 'hit'>;
   private band: WebGLTexture; private bd = new Float32Array(BANDS * 4);
   private g = new Float32Array(BANDS); private gv = new Float32Array(BANDS); private sp = new Float32Array(BANDS);
-  private yaw = 0; private pal = palettes[0]; private w = 1; private h = 1;
+  private yaw = 0; private t = 0; private fly = 0; private pal = palettes[0]; private w = 0; private h = 0;
   constructor(private ctx: ArtContext) {
     const gl = ctx.gl;
     this.pD = ctx.program('crystals.depth', DEPTH_FRAG, QUARTZ_VERT);
     this.pG = ctx.program('crystals.glass', QUARTZ_FRAG, QUARTZ_VERT);
     this.pB = ctx.program('crystals.back', BACK);
-    this.pC = ctx.program('crystals.core', CORE_FRAG, CORE_VERT);
+    this.pR = ctx.program('crystals.rock', ROCK_FRAG, ROCK_VERT);
     this.pF = ctx.program('crystals.final', FINAL);
+    this.pS = ctx.program('crystals.studio', STUDIO_FRAG);
+    this.pN = ctx.program('crystals.noise', NOISE_FRAG);
+    this.pW = ctx.program('crystals.floor', FLOOR);
     this.shapes = new QuartzShapes(gl);
     this.bed = this.shapes.mesh(MAX);
-    const v: number[] = [], S = 64, T = 40, at = (i: number, j: number) => { const a = (i / S) * 6.28318530718, t = (j / T) * Math.PI; v.push(Math.cos(a) * Math.sin(t), Math.cos(t), Math.sin(a) * Math.sin(t)); };
-    for (let j = 0; j < T; j++) for (let i = 0; i < S; i++) { at(i, j); at(i + 1, j); at(i + 1, j + 1); at(i, j); at(i + 1, j + 1); at(i, j + 1); }
-    this.core = new Mesh(gl, new Float32Array(v), [3]);
+    this.studio = new Target(gl, 512, 512, ctx.caps.floatRT);
+    this.noise = new Target(gl, 256, 256, false, true, gl.REPEAT);
     this.trail = new Trail(gl, 256);
     this.band = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.band);
@@ -160,68 +313,112 @@ class Crystals implements ArtworkInstance {
     const H = this.hear, dt = Math.min(0.05, f.realDt);
     H.update(f);
     // the front of the climbing light is soft: a fast but rounded attack
-    const q = 1 - Math.exp(-dt / 0.05);
+    const q = 1 - Math.exp(-dt / 0.05), a = this.soft1, b = this.soft;
     for (let k = 0; k < BANDS; k++) {
-      this.soft1.hit[k] += (H.hit[k] - this.soft1.hit[k]) * q; this.soft1.spec[k] += (H.spec[k] - this.soft1.spec[k]) * q;
-      this.soft.hit[k] += (this.soft1.hit[k] - this.soft.hit[k]) * q; this.soft.spec[k] += (this.soft1.spec[k] - this.soft.spec[k]) * q;
-    }
-    this.trail.push(this.soft as Hear, f.realDt);
-    for (let k = 0; k < BANDS; k++) {
+      a.hit[k] += (H.hit[k] - a.hit[k]) * q; a.spec[k] += (H.spec[k] - a.spec[k]) * q;
+      b.hit[k] += (a.hit[k] - b.hit[k]) * q; b.spec[k] += (a.spec[k] - b.spec[k]) * q;
       // each pitch grows on a spring: quick up, a small overshoot, a slow settle
       const want = Math.min(1, 0.75 * H.spec[k] + 0.45 * H.hit[k]), up = want > this.g[k], w = up ? 15 : 5.5, z = up ? 0.7 : 0.95;
       this.gv[k] += ((want - this.g[k]) * w * w - 2 * z * w * this.gv[k]) * dt;
       this.g[k] = clamp(this.g[k] + this.gv[k] * dt, -0.1, 1.25);
     }
+    this.trail.push(b as Hear, f.realDt);
     for (let k = 0; k < BANDS; k++) {
       let s = 0, q = 0;
-      for (let j = -5; j <= 5; j++) { const i = k + j; if (i < 0 || i >= BANDS) continue; const w = Math.exp(-j * j / 9); s += w * (H.hit[i] + 0.12 * H.spec[i]); q += w; }
+      for (let j = -5; j <= 5; j++) { const i = k + j; if (i < 0 || i >= BANDS) continue; const w = Math.exp(-j * j / 9); s += w * (b.hit[i] + 0.12 * b.spec[i]); q += w; }
       this.sp[k] = s / q;
-      this.bd[k * 4] = this.g[k]; this.bd[k * 4 + 1] = this.sp[k]; this.bd[k * 4 + 2] = H.spec[k]; this.bd[k * 4 + 3] = H.hit[k];
+      this.bd[k * 4] = this.g[k]; this.bd[k * 4 + 1] = this.sp[k]; this.bd[k * 4 + 2] = b.spec[k]; this.bd[k * 4 + 3] = b.hit[k];
     }
     const gl = this.ctx.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.band); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BANDS, 1, gl.RGBA, gl.FLOAT, this.bd);
   }
+  private build(form: number) {
+    const b = new Bed(new Rng(11));
+    FORMS[form](b);
+    this.n = b.n; this.bed.setInstances(b.d, b.n); this.form = form;
+    this.rock?.dispose(); this.rock = b.rock.length ? new Mesh(this.ctx.gl, new Float32Array(b.rock), [3, 3, 2]) : null;
+  }
   render(f: Frame, out: Target) {
-    const gl = this.ctx.gl, rt = this.rt!, P = f.params, form = Math.round(P.form ?? 0);
-    if (form !== this.form) { const b = [planet, point][form](new Rng(11)); this.n = b.n; this.bed.setInstances(b.d, b.n); this.form = form; }
+    const gl = this.ctx.gl, rt = this.rt!, P = f.params, form = clamp(Math.round(P.form ?? 0), 0, FORMS.length - 1);
+    if (form !== this.form) this.build(form);
     this.listen(f);
+    this.t += f.dt * f.motion;
     this.yaw += f.dt * (0.05 + 0.06 * this.hear.energy) * f.motion;
-    const c = this.pal.colors.map(lin);
-    // camera
-    const fov = 0.92, fit = Math.min(1, f.aspect * 1.02), zoom = lerp(0.72, 1.5, P.zoom ?? 0.5) * (f.orbit.zoom ?? 1);
-    const dist = 2.0 / (Math.tan(fov / 2) * fit * zoom) + 0.35, eye: V3 = [0, 0, dist];
-    const vp = mul(perspective(fov, f.aspect, 0.05, 30), lookAt(eye, [0, 0, 0]));
-    const ya = this.yaw + f.orbit.yaw, ti = lerp(-0.2, 1.1, P.tilt ?? 0.4) + f.orbit.pitch, cy = Math.cos(ya), sy = Math.sin(ya), cx = Math.cos(ti), sx = Math.sin(ti);
-    const rot = new Float32Array([cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy]);
-    const sky: V3 = [0, 1, 2].map((i) => c[0][i] * 1.6 + 0.035 * c[5][i] + 0.02 * c[2][i]) as V3;
-    const warm: V3 = [0, 1, 2].map((i) => lerp([1, 0.965, 0.92][i], c[4][i], 0.12)) as V3;
+    this.fly = (this.fly + f.dt * (0.12 + 0.35 * this.hear.energy) * f.motion) % RUN;
+    const c = this.pal.colors.map(lin), mixc = (k: (i: number) => number) => [0, 1, 2].map(k) as V3;
+    const sky = mixc((i) => c[0][i] * 1.6 + 0.035 * c[5][i] + 0.02 * c[2][i]);
+    const warm = mixc((i) => lerp([1, 0.965, 0.92][i], c[4][i], 0.12));
+    const haze = mixc((i) => sky[i] * 1.25 + 0.02 * c[2][i]);
+    const key = JSON.stringify([c[0], c[2], c[4], c[5]]);
+    if (this.baked !== key) {
+      if (!this.baked) { this.pN.use(); blit(gl, this.noise); }
+      this.pS.use().v3('uBg', c[0]).v3('uSky', sky).v3('uKeyCol', warm).v3('uRimCol', c[5]); blit(gl, this.studio);
+      this.baked = key;
+    }
+
+    // camera, one framing per form
+    const oy = f.orbit.yaw, op = f.orbit.pitch, zoom = lerp(0.72, 1.5, P.zoom ?? 0.5) * (f.orbit.zoom ?? 1), tilt = P.tilt ?? 0.4, wide = f.aspect;
+    let fov = 0.92, eye: V3 = [0, 0, 1], at: V3 = [0, 0, 0], ya = 0, ti = 0, ro = 0;
+    const back = (half: number, halfW: number, z: number) => Math.max(half, halfW / wide) / (Math.tan(fov / 2) * z);
+    if (form === PLANET) { eye = [0, 0.1, back(1.72, 1.62, zoom) + 0.35]; at = [0, 0.1, 0]; ya = this.yaw + oy; ti = lerp(-0.2, 1.1, tilt) + op; }
+    else if (form === GEODE) {
+      fov = 0.8; eye = [0, 0, back(1.42, 1.35, zoom) + 0.1];
+      const bend = (x: number, m: number) => m * Math.tanh(x / m);
+      ya = bend(oy + 0.13 * Math.sin(this.t * 0.11), 1.1); ti = bend(op + (tilt - 0.4) * 0.8 + 0.07 * Math.sin(this.t * 0.083 + 1), 0.9); ro = 0.05 * Math.sin(this.t * 0.05);
+    } else if (form === CAVE) {
+      fov = 1.05 / Math.min(1.25, Math.max(0.8, zoom)); const y = 0.7 * Math.sin(oy) + 0.12 * Math.sin(this.t * 0.13), p = 0.6 * op + (tilt - 0.4) * 0.5 + 0.06 * Math.sin(this.t * 0.17 + 2);
+      eye = [0.1 * Math.sin(this.t * 0.09), 0.08 * Math.sin(this.t * 0.12), -0.05]; at = [eye[0] + Math.sin(y), eye[1] + p, eye[2] - Math.cos(y)];
+    } else if (form === POINT) { fov = 0.62; at = [0, -0.18, 0]; eye = [0, -0.18, back(1.42, 1.0, zoom)]; ya = this.yaw * 0.8 + oy; ti = lerp(-0.05, 0.75, tilt) + clamp(op, -0.5, 0.9); }
+    else if (form === CROWN) { fov = 0.62; at = [0, 0.16, 0]; eye = orbitEye(at, back(0.95, 1.6, zoom), 0, clamp(lerp(0.16, 1.05, tilt) + op, 0.1, 1.45)); ya = oy + 0.5 * Math.sin(this.t * 0.04); }
+    else { fov = 0.62; eye = [0, 0, back(1.72, 1.62, zoom)]; ya = 0.55 * Math.sin(this.t * 0.13) + oy; ti = (tilt - 0.4) * 1.6 + 0.3 * Math.sin(this.t * 0.1 + 1) + op; ro = this.yaw * 0.7; }
+    const near = form === CAVE ? 0.02 : 0.1, vp = mul(perspective(fov, wide, near, 40), lookAt(eye, at));
+    // turn: roll in the picture plane, then yaw, then tilt
+    const cy = Math.cos(ya), sy = Math.sin(ya), cx = Math.cos(ti), sx = Math.sin(ti), cz = Math.cos(ro), sz = Math.sin(ro);
+    const X: V3 = [cy, sx * sy, -cx * sy], Y: V3 = [0, cx, sx], Z: V3 = [sy, -sx * cy, cx * cy];
+    const rot = new Float32Array([...mixc((i) => X[i] * cz + Y[i] * sz), ...mixc((i) => Y[i] * cz - X[i] * sz), ...Z]);
+    const hazeK = form === CAVE ? 0.5 : form === CROWN ? 0.1 : 0, sharp = lerp(0.75, 2.3, P.sharp ?? 0.4), inner = lerp(0.2, 1.8, P.inner ?? 0.5);
+    const pxA = 2 * Math.tan(fov / 2) / rt.h;
 
     rt.begin(0, 0, 0, 1);
     gl.disable(gl.DEPTH_TEST);
-    this.pB.use().f('uAspect', f.aspect).f('uC', 0, 0).v3('uBg', c[0]).v3('uSky', sky);
+    this.pB.use().tex('uNoise', this.noise.tex).f('uAspect', wide).f('uC', 0, 0).f('uFlat', form === CAVE ? 1 : 0).v3('uBg', c[0]).v3('uSky', sky).v3('uHaze', haze);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST);
 
-    const sharp = lerp(0.75, 2.3, P.sharp ?? 0.4);
-    const place = (p: Program) => {
+    const place = (p: Program, flip: number) => {
+      this.shapes.bind(p.use().tex('uBand', this.band), sharp);
       setM4(gl, p.loc('uVP'), vp); gl.uniformMatrix3fv(p.loc('uRot'), false, rot);
-      p.v3('uEye', eye).f('uHeight', lerp(0.45, 1.65, P.height ?? 0.5)).f('uReach', lerp(0.3, 1.5, P.reach ?? 0.5)).f('uCount', lerp(0.2, 1.05, P.count ?? 0.7)).f('uThick', lerp(0.6, 1.6, P.thick ?? 0.4))
-        .f('uHide', form === 0 ? 0.97 : 0).f('uWrap', 0).f('uTravel', 0).f('uFlip', 0);
+      p.v3('uEye', eye).f('uHeight', lerp(0.45, 1.65, P.height ?? 0.5)).f('uReach', lerp(0.25, 1.5, P.reach ?? 0.5)).f('uCount', lerp(0.12, 1.06, P.count ?? 0.7)).f('uThick', lerp(0.6, 1.6, P.thick ?? 0.4))
+        .f('uHide', form === PLANET ? 0.97 : 0).f('uWrap', form === CAVE ? RUN : 0).f('uTravel', this.fly).f('uFlip', flip).f('uFar', form === CAVE ? 0.16 : 0);
       return p;
     };
-    this.pC.use().tex('uBand', this.band).v3('uRootCol', c[1]).v3('uGlowA', c[3]).v3('uGlowB', c[4]).f('uInner', lerp(0.2, 1.8, P.inner ?? 0.5));
-    setM4(gl, this.pC.loc('uVP'), vp); gl.uniformMatrix3fv(this.pC.loc('uRot'), false, rot);
-    if (form === 0) this.core.draw();
-    gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
-    gl.colorMask(false, false, false, false);
-    place(this.shapes.bind(this.pD.use().tex('uBand', this.band), sharp)); this.bed.draw(this.n);
-    gl.colorMask(true, true, true, true); gl.depthMask(false);
-    const p = place(this.shapes.bind(this.pG.use().tex('uBand', this.band), sharp));
-    p.tex('uTrail', this.trail.tex).tex('uPrev', rt.tex).f('uTrailHead', ...this.trail.head)
-      .v3('uBg', c[0]).v3('uSky', sky).v3('uKeyCol', warm).v3('uRimCol', c[5]).v3('uRootCol', c[1]).v3('uTipCol', c[2]).v3('uGlowA', c[3]).v3('uGlowB', c[4]).v3('uHaze', sky)
-      .f('uClear', P.clear ?? 0.5).f('uInner', lerp(0.2, 1.8, P.inner ?? 0.5)).f('uClimb', 0.6).f('uPx', 2 * Math.tan(fov / 2) / rt.h).f('uIrid', this.pal.id === 'aura' ? 0.75 : 0).f('uHazeK', 0).f('uCrowd', 2.2)
-      .i('uBounce', this.ctx.preview || this.ctx.tier < 1 ? 2 : 3);
-    this.bed.draw(this.n);
+    if (this.rock) {
+      const p = this.pR.use().tex('uBand', this.band).tex('uNoise', this.noise.tex).tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head)
+        .v3('uEye', eye).v3('uRootCol', c[1]).v3('uTipCol', c[2]).v3('uGlowA', c[3]).v3('uGlowB', c[4]).v3('uBg', c[0]).v3('uHaze', haze).v3('uKeyCol', warm).f('uInner', inner).f('uHazeK', hazeK);
+      setM4(gl, p.loc('uVP'), vp); gl.uniformMatrix3fv(p.loc('uRot'), false, rot);
+      this.rock.draw();
+    }
+    gl.enable(gl.CULL_FACE);
+    const crystals = (flip: number) => {
+      // depth first, then every pixel is shaded once
+      gl.cullFace(flip ? gl.FRONT : gl.BACK);
+      gl.colorMask(false, false, false, false); gl.depthMask(true);
+      place(this.pD, flip); this.bed.draw(this.n);
+      gl.colorMask(true, true, true, true); gl.depthMask(false);
+      place(this.pG, flip).tex('uTrail', this.trail.tex).tex('uPrev', rt.tex).tex('uStudio', this.studio.tex).tex('uNoise', this.noise.tex).f('uTrailHead', ...this.trail.head)
+        .v3('uSky', sky).v3('uKeyCol', warm).v3('uRootCol', c[1]).v3('uTipCol', c[2]).v3('uGlowA', c[3]).v3('uGlowB', c[4]).v3('uHaze', haze)
+        .f('uClear', P.clear ?? 0.5).f('uInner', inner).f('uClimb', form === GEODE || form === CAVE ? 0.4 : form === FLAKE ? 0.3 : 0.6).f('uPx', pxA).f('uIrid', this.pal.id === 'aura' ? 0.75 : 0).f('uHazeK', hazeK)
+        .f('uCrowd', [2.2, 2.6, 2.6, 2.6, 4, 9][form]).i('uBounce', this.ctx.preview || this.ctx.tier < 1 || flip ? 2 : 3);
+      this.bed.draw(this.n);
+      gl.depthMask(true);
+    };
+    if (form === CROWN) {
+      crystals(1);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      this.pW.use().v3('uBg', c[0]).v3('uSky', sky).f('uAspect', wide).f('uA', 0.72); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.clear(gl.DEPTH_BUFFER_BIT);
+    }
+    crystals(0);
     rt.end();
     gl.bindTexture(gl.TEXTURE_2D, rt.tex); gl.generateMipmap(gl.TEXTURE_2D);
     this.pF.use().tex('uSrc', rt.tex);
@@ -229,7 +426,7 @@ class Crystals implements ArtworkInstance {
   }
   dispose() {
     const gl = this.ctx.gl;
-    this.rt?.dispose(); this.shapes.dispose(); this.bed.dispose(); this.core.dispose(); this.trail.dispose(); gl.deleteTexture(this.band);
+    this.rt?.dispose(); this.shapes.dispose(); this.bed.dispose(); this.rock?.dispose(); this.trail.dispose(); this.studio.dispose(); this.noise.dispose(); gl.deleteTexture(this.band);
   }
 }
 
@@ -259,6 +456,10 @@ export const crystals: ArtworkDef = {
   draggable: true,
   variants: [
     { name: 'Little Planet', params: { form: 0 }, palette: 'amethyst' },
-    { name: 'Point', params: { form: 1, tilt: 0.25 }, palette: 'amethyst' },
+    { name: 'Geode', params: { form: 1 }, palette: 'citrine' },
+    { name: 'Cave', params: { form: 2 }, palette: 'aura' },
+    { name: 'Point', params: { form: 3, tilt: 0.25 }, palette: 'clear' },
+    { name: 'Crown', params: { form: 4 }, palette: 'tourmaline' },
+    { name: 'Snowflake', params: { form: 5 }, palette: 'aura' },
   ],
 };
