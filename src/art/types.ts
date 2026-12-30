@@ -1,7 +1,7 @@
 import type { AudioFeatures } from '../audio/features';
 import type { GL, GLCaps, Program, Target } from '../gl/core';
 
-export type Collection = 'Flow' | 'Line' | 'Cosmos' | 'Form' | 'Painterly' | 'Landscape' | 'Poster' | 'Meters' | 'Signal' | 'Ink & Paint' | 'Nature' | 'Retro-future';
+export type Collection = 'Flow' | 'Living Light' | 'Line' | 'Cosmos' | 'Form' | 'Painterly' | 'Landscape' | 'Poster' | 'Meters' | 'Signal' | 'Ink & Paint' | 'Nature' | 'Retro-future';
 
 export interface Palette {
   id: string;
