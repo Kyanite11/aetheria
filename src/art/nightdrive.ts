@@ -186,7 +186,7 @@ class NightDrive implements ArtworkInstance {
   private path = new Float32Array(PN * 4);
   private s0: number; private v = 14; private wx = 0; private wz = 0; private roll = 0;
   private ours: Car[] = []; private theirs: Car[] = []; private trafficFor = -1;
-  private drops: Drop[] = []; private dropWait = new Float32Array(64);
+  private drops: Drop[] = []; private dropWait = new Float32Array(64); private dropGap = 0;
   private lead = 16; private t = 0;
   private pal = palettes[0];
   private vp: M4 = new Float32Array(16); private eye: V3 = [0, 0, 0]; private right: V3 = [1, 0, 0]; private up: V3 = [0, 1, 0]; private fwd: V3 = [0, 0, -1];
@@ -268,14 +268,14 @@ class NightDrive implements ArtworkInstance {
       const i = i0 + j, s = (i + 0.5) * L - this.s0;
       const cross = ((i % 7) + 7) % 7 === 3;
       for (const sd of [-1, 1]) {
-        const id = i * 2 + (sd > 0 ? 1 : 0), r = (k: number) => rnd(id, k), edge = (high ? 11.5 : 14) + 3 * r(1) * r(2);
+        const id = i * 2 + (sd > 0 ? 1 : 0), r = (k: number) => rnd(id, k), edge = high ? 15 + 9 * r(1) : 14 + 3 * r(1) * r(2);
         if (!cross) {
-          const tall = r(3), H = (high ? 16 : 13) + 46 * tall * tall * (0.6 + 0.8 * r(4)), hu = 8 + 5 * r(5), hs = L / 2 - (r(6) < 0.3 ? 0.9 : 0.05), st = Math.floor(r(7) * 4), sd2 = r(8);
-          const whole = r(9) < 0.42 ? H + 18 + 70 * r(10) : H;
+          const tall = r(3), H = high ? 5 + 26 * tall * tall : 13 + 46 * tall * tall * (0.6 + 0.8 * r(4)), hu = 8 + 5 * r(5), hs = L / 2 - (r(6) < 0.3 ? 0.9 : 0.05), st = Math.floor(r(7) * 4), sd2 = r(8);
+          const whole = r(9) < (high ? 0.22 : 0.42) ? H + 18 + 70 * r(10) : H;
           this.addBox(sd * (edge + hu), s, base, H, hu, hs, sd2, pitch(s), st, whole, 0, high ? -1 : (((i * L) % 36) + 36) % 36);
           if (whole > H) { const q = 2.5 + 3 * r(11); this.addBox(sd * (edge + hu + 1), s, H, whole, hu - q, hs - q * 0.8, sd2, pitch(s), st, whole, 0, -1); if (whole > 66) this.beacon(sd * (edge + hu + 1), whole + 2.5, s, id, c); }
-          if (r(12) < (high ? 0.4 : 0.62) && s < 420) {
-            const w = 0.8 + 0.7 * r(13), y0 = (high ? 5 : 5.5) + 5 * r(14), y1 = Math.min(H - 1, y0 + 5 + 9 * r(15));
+          if (r(12) < (high ? 0.45 : 0.62) && s < 420) {
+            const w = 0.8 + 0.7 * r(13), y0 = (high ? H - 1 : 5.5 + 5 * r(14)), y1 = high ? y0 + 6 + 6 * r(15) : Math.min(H - 1, y0 + 5 + 9 * r(15));
             if (y1 - y0 > 4) this.addBox(sd * (edge - w - 0.25), s + (r(16) - 0.5) * 12, y0, y1, w, 0.16, r(17), clamp(pitch(s) + 0.3 * (r(18) - 0.4), 0.03, 0.88), 10 + (r(19) < 0.5 ? 0 : r(19) < 0.8 ? 1 : 2), y1 - y0);
           }
         } else if (!high) {
@@ -285,7 +285,7 @@ class NightDrive implements ArtworkInstance {
       }
     }
     // the second row and the towers behind, seen over the roofs
-    for (const [len, u0, du, h0, dh, seed, keep] of [[40, 46, 16, 34, 74, 5000, 0.85], [72, 88, 50, 80, 170, 9000, 0.8]] as const) {
+    for (const [len, u0, du, h0, dh, seed, keep] of [[40, high ? 52 : 46, 16, 34, 74, 5000, 0.85], [72, 88, 50, 80, 170, 9000, 0.8]] as const) {
       const k0 = Math.floor((this.s0 - 20) / len);
       for (let j = 0; j * len < far + 40; j++) for (const sd of [-1, 1]) {
         const id = seed + (k0 + j) * 2 + (sd > 0 ? 1 : 0), r = (k: number) => rnd(id, k); if (r(0) > keep) continue;
@@ -369,10 +369,10 @@ class NightDrive implements ArtworkInstance {
         if (own) {
           const b = 0.55 + 0.35 * kick;
           carAt(q.lane, q.s, 1, b, q.seed);
-          for (const x of [-0.70, 0.70]) { this.addGlow(q.lane + x, 0.79, q.s - 0.06, 0.09, c[5], 1.35 * b * a, 0, 0.5, 1, 0.6); if (streak > 0.02) this.addLine(q.lane + x, 0.79, q.s, q.s - streak * 26, c[5], 0.55 * b * a, 0.05, 0, 0); }
+          for (const x of [-0.70, 0.70]) { this.addGlow(q.lane + x, 0.79, q.s - 0.06, 0.09, c[5], 1.35 * b * a, 0, 0.5, 0, 0.6); if (streak > 0.02) this.addLine(q.lane + x, 0.79, q.s, q.s - streak * 26, c[5], 0.55 * b * a, 0.05, 0, 0); }
         } else {
           carAt(q.lane, q.s, -1, 1, q.seed);
-          for (const x of [-0.66, 0.66]) { this.addGlow(q.lane + x, 0.64, q.s - 4.5, 0.13, [1, 0.93, 0.8], 2.2 * a, 0, 0.6, 1, 0.55); if (streak > 0.02) this.addLine(q.lane + x, 0.64, q.s - 4.5, q.s - 4.5 + streak * 46, [1, 0.9, 0.74], 0.75 * a, 0.06, 0, 0); }
+          for (const x of [-0.66, 0.66]) { this.addGlow(q.lane + x, 0.64, q.s - 4.5, 0.13, [1, 0.93, 0.8], 2.0 * a * smooth(1, 9, q.s), 0, 0.6, 0, 0.55); if (streak > 0.02) this.addLine(q.lane + x, 0.64, q.s - 4.5, q.s - 4.5 + streak * 46, [1, 0.9, 0.74], 0.75 * a, 0.06, 0, 0); }
         }
       });
     };
@@ -435,20 +435,24 @@ class NightDrive implements ArtworkInstance {
   private rainDrops(f: Frame, amt: number) {
     const dt = f.dt, W = f.aspect;
     let n = 0;
+    this.dropGap -= f.realDt;
     for (let k = 1; k < 62; k++) {
       this.dropWait[k] -= f.realDt;
       const h = this.hear.hit[k];
       if (h > 0.42 && this.dropWait[k] <= 0 && h >= this.hear.hit[k - 1] && h >= this.hear.hit[k + 1] && Math.random() < 0.5 + amt * 0.5) {
         this.dropWait[k] = 0.35;
-        const q = this.drops.find((x) => !x.on); if (!q) break;
-        const low = 1 - k / 63; Object.assign(q, { on: true, x: W * (0.03 + 0.94 * (k + Math.random() * 1.4 - 0.7) / 63), y: 0.24 + 0.70 * Math.random(), r: (0.013 + 0.026 * low * low) * (0.75 + 0.5 * h), v: 0, age: 0, life: 5 + 6 * Math.random(), seed: Math.random(), light: h, wob: Math.random() * 9 });
+        const q = this.drops.find((x) => !x.on); if (!q || this.dropGap > 0) break;
+        const low = 1 - k / 63, r = (0.010 + 0.020 * low * low) * (0.75 + 0.5 * h) * Math.min(1, 0.55 + 0.45 * W), x = W * (0.03 + 0.94 * (k + Math.random() * 1.4 - 0.7) / 63), y = 0.24 + 0.70 * Math.random();
+        if (this.drops.some((p) => p.on && Math.hypot(p.x - x, p.y - y) < (p.r + r) * 1.7)) continue;
+        this.dropGap = 0.05;
+        Object.assign(q, { on: true, x, y, r, v: 0, age: 0, life: 5 + 6 * Math.random(), seed: Math.random(), light: h, wob: Math.random() * 9 });
       }
     }
     for (const q of this.drops) {
       if (!q.on) continue;
       q.age += dt; q.light *= Math.exp(-f.realDt / 0.5);
       // it sits, then lets go: heavy drops sooner, in little runs
-      const heavy = q.r / 0.03, go = smooth(1.2, 3.5, q.age * (0.5 + heavy));
+      const heavy = q.r / 0.024, go = smooth(1.2, 3.5, q.age * (0.5 + heavy));
       const want = go * heavy * (0.05 + 0.10 * Math.max(0, Math.sin(q.age * 1.9 + q.wob)));
       q.v += (want - q.v) * (1 - Math.exp(-dt / 0.25)); q.y -= q.v * dt; q.x += Math.sin(q.y * 60 + q.wob) * q.v * dt * 0.12;
       if (q.y < -0.06 || q.age > q.life + 5) { q.on = false; continue; }
@@ -510,7 +514,7 @@ class NightDrive implements ArtworkInstance {
     this.box.setInstances(this.bA, this.nB); this.lamp.setInstances(this.tA, this.nT); this.car.setInstances(this.cA, this.nC); this.glow.setInstances(this.gA, this.nG); this.line.setInstances(this.lA, this.nL);
 
     const cityAz = -0.12 - this.H0, glowDir: V3 = [Math.sin(cityAz), 0, -Math.cos(cityAz)];
-    const moon = d.moon && d.moonSize ? norm([Math.sin(d.moon[0] - this.H0 * 0.9), d.moon[1], -Math.cos(d.moon[0] - this.H0 * 0.9)]) : ([0, 1, 0] as V3);
+    const moon = d.moon && d.moonSize ? norm([Math.sin(d.moon[0] - this.H0 * 0.35), d.moon[1], -Math.cos(d.moon[0] - this.H0 * 0.35)]) : ([0, 1, 0] as V3);
     const wet = P.wet ?? 0.7, rain = P.rain ?? 0;
     const air = (q: Program) => q.v3('uNight', c[0]).v3('uHaze', c[1]).v3('uWin', c[2]).v3('uNeon', c[3]).v3('uLamp', c[4]).v3('uTail', c[5]).f('uFog', d.fog * (0.6 + 0.8 * (P.haze ?? 0.5))).f('uSeaFog', d.sea * (0.6 + 0.8 * (P.haze ?? 0.5))).v3('uGlow', glowDir);
     const cam = (q: Program, flip: number) => { q.use(); setM4(gl, q.loc('uVP'), this.vp); const l = q.loc('uPath[0]'); if (l) gl.uniform4fv(l, this.path); air(q); return q.f('uStep', d.step).f('uFlip', flip).f('uWater', d.water).f('uRot', Math.cos(this.H0), Math.sin(this.H0)).v3('uEye', this.eye).f('uPx', this.px).f('uTime', this.t).f('uReact', this.react).f('uS0b', this.s0); };
@@ -523,7 +527,7 @@ class NightDrive implements ArtworkInstance {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
       const fogV = d.fog * (0.5 + 0.7 * (P.haze ?? 0.5));
       if (this.nL) { mus(cam(this.pLine, flip)).f('uFogV', fogV); this.line.draw(this.nL, gl.TRIANGLE_STRIP); }
-      if (this.nG) { cam(this.pGlow, flip).f('uFogV', fogV).f('uBokeh', flip < 0 ? 0 : 0.11).v3('uRight', this.right).v3('uUp', this.up); this.glow.draw(this.nG, gl.TRIANGLE_STRIP); }
+      if (this.nG) { cam(this.pGlow, flip).f('uFogV', fogV).f('uBokeh', flip < 0 ? 0 : 0.055).v3('uRight', this.right).v3('uUp', this.up); this.glow.draw(this.nG, gl.TRIANGLE_STRIP); }
       gl.depthMask(true); gl.disable(gl.BLEND);
     };
 
@@ -600,10 +604,10 @@ export const nightdrive: ArtworkDef = {
   create: (ctx) => new NightDrive(ctx),
   variants: [
     { name: 'Downtown', params: { scene: 0 }, palette: 'sodium' },
-    { name: 'Expressway', params: { scene: 1, bends: 0.7 }, palette: 'neon' },
-    { name: 'Across the Bay', params: { scene: 2 }, palette: 'harbor' },
-    { name: 'The Bridge', params: { scene: 3 }, palette: 'sodium' },
-    { name: 'Tunnel', params: { scene: 4 }, palette: 'teal' },
+    { name: 'Expressway', params: { scene: 1, bends: 0.7, height: 0.4 }, palette: 'neon' },
+    { name: 'Across the Bay', params: { scene: 2, height: 0.4 }, palette: 'harbor' },
+    { name: 'The Bridge', params: { scene: 3, height: 0.6 }, palette: 'dusk' },
+    { name: 'Tunnel', params: { scene: 4 }, palette: 'neon' },
     { name: 'Coast Road', params: { scene: 5 }, palette: 'harbor' },
     { name: 'Rain on Glass', params: { scene: 0, rain: 0.8 }, palette: 'teal' },
     { name: 'Long Exposure', params: { scene: 1, lapse: 1, height: 0.7 }, palette: 'dusk' },
