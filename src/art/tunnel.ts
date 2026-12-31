@@ -6,7 +6,10 @@
 
 import type { ArtContext, ArtworkDef, Frame, Palette } from './types';
 import { FlowArt, type Warp } from './lib/flow';
-import { env } from '../audio/features';
+import { Hear } from './lib/hear';
+import { env, SPEC_N } from '../audio/features';
+
+const RING = 220;
 
 const palettes: Palette[] = [
   // background, low (bass), high (treble)
@@ -18,11 +21,15 @@ const palettes: Palette[] = [
 ];
 
 class Tunnel extends FlowArt {
-  private sm = new Float32Array(64);
+  private hear = new Hear(0.2, 0.5);
+  private sm = new Float32Array(SPEC_N);
+  private now = new Float32Array(RING + 1);
+  private was = new Float32Array(RING + 1);
+  private first = true;
+  private zoom = 1.5;
   private pts: number[] = [];
   private spin = 0;
   private driftT = 0;
-  private kickPrev = 0;
   private hit = 0;
   constructor(ctx: ArtContext) { super(ctx, 'tunnel', palettes[0]); }
   protected warp(f: Frame): Warp {
@@ -33,15 +40,17 @@ class Tunnel extends FlowArt {
     this.driftT += f.dt * (0.28 + 0.25 * a.energySlow);
     const cx = this.aspect / 2 + (warpMode === 3 ? Math.sin(this.driftT) * 0.12 * this.aspect : 0);
     const cy = 0.5 + (warpMode === 3 ? Math.cos(this.driftT * 0.77) * 0.1 : 0);
+    this.zoom = 1.12 + (0.5 + 1.6 * a.energyFast * lively) * (0.4 + speed);
     return {
       // the music drives you down the tunnel; silence lets you drift
-      zoom: 1.12 + (0.5 + 1.6 * a.energyFast * lively) * (0.4 + speed),
+      zoom: this.zoom,
       rot: 0.05 + 0.3 * (a.centroid - 0.5) * lively + 1.6 * (f.params.twist ?? 0),
       dx: 0, dy: 0,
       flow: warpMode === 3 ? 0.055 : 0.015,
       flowScale: warpMode === 3 ? 2.4 : 3,
       keep: 0.02 + 0.22 * (f.params.trail ?? 0.5),
-      soften: 0.12,
+      soften: 0.02,
+      sharp: 0.75,
       swirl: warpMode === 1 ? (0.42 + 0.45 * a.energySlow) : 0,
       ripple: warpMode === 2 ? (0.045 + 0.05 * a.energyFast * lively) : 0,
       rippleFreq: 20,
@@ -49,41 +58,51 @@ class Tunnel extends FlowArt {
       glow: 0.22,
     };
   }
+  /** Loudness around the half ring, m 0 (bass) .. 1 (highs): a smooth curve through the pitches, level at both ends so the halves join without a corner. */
+  private curve(src: Float32Array, m: number) {
+    const N = SPEC_N, p = Math.pow(m, 1.15) * (N - 1), i = Math.floor(p), t = p - i;
+    const at = (k: number) => src[k < 0 ? -k : k > N - 1 ? 2 * (N - 1) - k : k];
+    const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2), t2 = t * t, t3 = t2 * t;
+    // cubic B-spline: rounder than the raw bins, never overshoots
+    return (a * (1 - 3 * t + 3 * t2 - t3) + b * (4 - 6 * t2 + 3 * t3) + c * (1 + 3 * t + 3 * t2 - 3 * t3) + d * t3) / 6;
+  }
   protected draw(f: Frame) {
     const a = f.audio;
     const lively = 0.4 + f.shared.lively * 1.2;
-    const N = 64;
-    for (let k = 0; k < N; k++) this.sm[k] = env(this.sm[k], a.spectrum[k], f.realDt, 0.03, 0.12);
-    const kickHit = a.kick > 0.4 && a.kick > this.kickPrev + 0.12;
-    this.kickPrev = a.kick;
-    this.hit = kickHit ? 1 : this.hit * Math.exp(-f.realDt / 0.06);
+    const N = SPEC_N;
+    this.hear.update(f);
+    for (let k = 0; k < N; k++) this.sm[k] = env(this.sm[k], 0.45 * a.spectrum[k] + 0.62 * this.hear.spec[k], f.realDt, 0.03, 0.14);
+    this.hit = env(this.hit, a.kick, f.realDt, 0.03, 0.12);
     this.spin += f.dt * 0.04;
     const warpMode = Math.round(f.params.warp ?? 0);
     const cx = this.aspect / 2 + (warpMode === 3 ? Math.sin(this.driftT) * 0.12 * this.aspect : 0);
     const cy = 0.5 + (warpMode === 3 ? Math.cos(this.driftT * 0.77) * 0.1 : 0);
     const R0 = 0.07 + 0.035 * (f.params.size ?? 0.5);
-    const depth = 0.072 * lively;
-    const M = 128;
+    const depth = 0.078 * lively;
+    const M = RING;
     const shape = Math.round(f.params.shape ?? 0);
     const sides = Math.round(f.params.sides ?? 6);
-    const hw = this.px * (1.1 + 1.4 * this.hit);
-    const alpha = 0.55 + 0.45 * this.hit;
     // colour: bass end warm, treble end cool; the whole ring leans with the music's brightness
     const lo = this.col(1), hi = this.col(2);
     const c = a.centroid;
     const ca = lo.map((x, i) => x + (hi[i] - x) * c * 0.35);
     const cb = lo.map((x, i) => x + (hi[i] - x) * (0.65 + c * 0.35));
+    // how far the ring moved since the last frame: fill the gap, so its trail is a surface and not a stack of thin lines
+    let move = 0;
+    for (let i = 0; i <= M; i++) { const r = this.curve(this.sm, i / M) * depth; this.now[i] = r; move = Math.max(move, Math.abs(r - this.was[i])); }
+    const travel = Math.log(this.zoom) * Math.max(f.dt, 1e-4);
+    const steps = this.first ? 1 : Math.min(6, Math.max(1, Math.ceil((move + (R0 + depth * 0.5) * travel) / (this.px * 1.7))));
+    this.first = false;
+    // the same light per second on a 30, 60 or 144 Hz screen
+    const per = Math.min(2, Math.max(0.35, f.realDt * 60)) * (warpMode === 1 ? 0.72 : 1);
     // two mirrored halves, each from the bass at the bottom to the highs at the top
-    for (const side of [1, -1]) {
-      const pts = this.pts;
+    for (const side of [1, -1]) for (let st = 1; st <= steps; st++) {
+      const q = st / steps, pts = this.pts, out = Math.exp(travel * (1 - q)); // where that ring has travelled to by now
       pts.length = 0;
       let len = 0, px0 = 0, py0 = 0;
       for (let i = 0; i <= M; i++) {
         const m = i / M;
         const th = -Math.PI / 2 + side * m * Math.PI + this.spin;
-        const fk = Math.pow(m, 1.15) * (N - 1.001);
-        const k0 = Math.floor(fk), t = fk - k0;
-        const v = this.sm[k0] * (1 - t) + this.sm[Math.min(N - 1, k0 + 1)] * t;
         // the ring's shape: circle, polygon, web, dots, star or harmonic
         let shapeK = 1;
         if (shape === 1 || shape === 2) {
@@ -96,14 +115,18 @@ class Tunnel extends FlowArt {
           const u = Math.abs((((th - this.spin + 100 * Math.PI) % seg) / seg) * 2 - 1);
           shapeK = 0.68 + 0.56 * u;
         }
-        const r = R0 * shapeK + v * depth;
+        const r = (R0 * shapeK + this.was[i] + (this.now[i] - this.was[i]) * q) * out;
         const x = cx + Math.cos(th) * r, y = cy + Math.sin(th) * r;
         if (i) len += Math.hypot(x - px0, y - py0);
         px0 = x; py0 = y;
-        pts.push(x, y, hw, shape === 3 ? alpha * (Math.abs(Math.sin(m * Math.PI * 24)) > 0.55 ? 1 : 0) : alpha);
+        // a pitch that was just struck burns brighter, and the tunnel carries that light away as a rail
+        const lit = this.curve(this.hear.hit, m);
+        const al = per * (0.3 + 0.16 * this.hit + 0.62 * lit) / Math.pow(steps, 0.8);
+        pts.push(x, y, this.px * (1.1 + 0.5 * this.hit + 1.1 * lit), shape === 3 ? al * Math.min(1, Math.max(0, (Math.abs(Math.sin(m * Math.PI * 24)) - 0.45) * 5)) : al);
       }
       this.line(pts, ca, cb, 0.85, 4, 1 / Math.max(len, 1e-3));
     }
+    this.was.set(this.now);
     if (shape === 2 || shape === 4) {
       // web / star: radial spokes from every corner that stream into long luminous rails
       for (let k = 0; k < sides; k++) {
