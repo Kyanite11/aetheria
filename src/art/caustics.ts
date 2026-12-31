@@ -424,7 +424,6 @@ void main() {
   w = mix(w, sky, clamp(F, 0.0, 0.94));
   w += mix(uLight, uAccent, 0.25) * uGlint * (smoothstep(0.05, 0.5, -face) * 0.30 + pow(clamp(-face * 2.2, 0.0, 1.0), 6.0) * 0.5);
   w *= 1.0 - 0.32 * uGlint * smoothstep(0.03, 0.45, face);
-  vec2 md = uMoon - p; float toMoon = abs(dot(normalize(vP_(g)), md / max(length(md), 1e-3)));
   // the crest itself: a thin line of light, brighter on the sunny side
   // the crest itself: a thin line of light, with a soft shadow on both sides
   w *= 1.0 - uCrest * 0.62 * trough;
