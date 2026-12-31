@@ -318,7 +318,7 @@ class Attractor implements ArtworkInstance {
     // camera
     const asp = f.aspect, portrait = Math.min(1, asp * 0.92);
     const yaw = (fm.sway ? (fm.yaw ?? 0) + fm.sway * Math.sin(this.turn * 3) : this.turn * 3 * (fm.spin ?? 1)) + f.orbit.yaw, pitch = Math.max(-1.3, Math.min(1.3, (0.1 + (P.tilt ?? 0.3) * 1.2) * (fm.tilt ?? 1) + f.orbit.pitch));
-    const dist = 4.6 / Math.pow(portrait, 0.8) / ((0.72 + 0.95 * (P.zoom ?? 0.35)) * (f.orbit.zoom ?? 1));
+    const dist = 4.6 / Math.pow(portrait, 1.08) / ((0.72 + 0.95 * (P.zoom ?? 0.35)) * (f.orbit.zoom ?? 1));
     const eye = orbitEye([0, 0, 0], dist, yaw, pitch), fov = 0.62;
     const vp = mul(perspective(fov, asp, 0.05, 30), lookAt(eye, [0, 0, 0]));
     const pxH = this.h / (2 * Math.tan(fov / 2));

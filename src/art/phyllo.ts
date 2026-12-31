@@ -75,6 +75,14 @@ void place(float s, float th, out vec3 o, out vec3 out_, out vec3 up) {
   up = d * sin(ph) + vec3(0.0, cos(ph), 0.0);
 }
 void main() {
+  if (uRay == 2) {
+    // what everything grows on, so no gap shows through
+    float R = uC * sqrt(uN), S = aP.x * R * 0.93; vec3 bo, bd, bu;
+    place(S, aP.y, bo, bd, bu);
+    vN = bu; vW = bo - bu * uC * 0.7; vM = vec4(aP, 0.0, aP.x); vS = uLightVP * vec4(vW, 1.0); vCol = mix(uC1, uC2, aP.x) * 0.16; vAcc = vec3(0.0, 0.0, 1.0);
+    gl_Position = uVP * vec4(vW, 1.0);
+    return;
+  }
   float k = aK + uFrac + uFirst;
   float id = uBase - aK - uFirst, r1 = h11(mod(id, 1024.0) + 0.5), r2 = h11(mod(id, 1024.0) + 77.5);
   float s = uC * sqrt(max(k, 0.0)), rim = uC * sqrt(uN), t = clamp(s / rim, 0.0, 1.0);
@@ -84,9 +92,9 @@ void main() {
   // which way it points decides the pitch: bottom = bass, top = treble, mirrored
   float a = abs(mod(th + 3.14159265, 6.2831853) - 3.14159265) / 3.14159265;
   if (uKind == 5) { float b = mod(th + 1.1 * t, 2.0943951) / 2.0943951; a = 1.0 - abs(2.0 * b - 1.0); } // the print: three leaves of the same music
-  vec2 m = trail(a, t * uWave);
+  vec2 m = trail(a, t * uWave + (uRay == 1 ? r1 * 0.9 : 0.0));
   float near = smoothstep(0.0, 0.12, t);
-  float e = (m.x * 0.7 + m.y * 0.8) * mix(0.6, 1.0, near) * (1.0 - 0.3 * t) * (uRay == 1 ? 0.55 : 1.0);
+  float e = (m.x * 0.7 + m.y * 0.8) * mix(0.6, 1.0, near) * (1.0 - 0.3 * t) * (uRay == 1 ? 0.5 : 1.0);
   // born small and closed, gone by shrinking into the dark
   bool blobby = uKind <= 1 || uKind == 5;
   float grow = blobby ? 0.66 + 0.34 * smoothstep(0.0, uN * 0.4, k) : 0.72 + 0.28 * smoothstep(0.0, uN * 0.45, k);
@@ -138,6 +146,7 @@ float shade() {
 }
 void main() {
   vec3 n = normalize(vN), v = normalize(uEye - vW), l = uLight;
+  if (uRay == 2) { fragColor = vec4(vCol * (0.5 + 0.5 * shade()), 1.0); return; }
   bool petal = uKind >= 2 && uKind <= 4;
   if (petal && dot(n, v) < 0.0) n = -n;
   float e = vM.z, hit = vAcc.x, along = vM.y;
@@ -205,7 +214,8 @@ uniform vec2 uAt;
 void main() {
   vec2 p = (vUv - uAt) * vec2(uAspect, 1.0);
   vec3 bg = uBg;
-  if (uPrint < 0.5) bg = uBg * (1.5 - 1.0 * smoothstep(0.0, 0.9, length(p))) + uC1 * 0.02 * exp(-dot(p, p) * 5.0);
+  if (dot(uBg, vec3(1.0)) > 1.0) bg = uBg * (1.0 - 0.12 * smoothstep(0.2, 0.9, length(p)));
+  else if (uPrint < 0.5) bg = uBg * (1.5 - 1.0 * smoothstep(0.0, 0.9, length(p))) + uC1 * 0.02 * exp(-dot(p, p) * 5.0);
   vec4 s = texture(uSrc, vUv);
   fragColor = vec4(bg * (1.0 - s.a) + s.rgb, 1.0);
 }`;
@@ -271,7 +281,7 @@ class Phyllo implements ArtworkInstance {
   private w = 0; private h = 0;
   private pal = palettes[0].colors.map(lin);
   constructor(private ctx: ArtContext) {
-    const ray = (s: string) => s.replace('void main() {\n  float k', 'float uFirstRay() { return uRayN; }\nvoid main() {\n  float k').replace('uniform vec3 uC1, uC2, uC3;', 'uniform vec3 uC1, uC2, uC3; uniform float uRayN;');
+    const ray = (s: string) => s.replace('void main() {', 'float uFirstRay() { return uRayN; }\nvoid main() {').replace('uniform vec3 uC1, uC2, uC3;', 'uniform vec3 uC1, uC2, uC3; uniform float uRayN;');
     this.pDraw = ctx.program('phyllo', FRAG, ray(VERT));
     this.pDepth = ctx.program('phyllo.depth', DEPTH, ray(VERT));
     this.pBack = ctx.program('phyllo.back', BACK);
@@ -303,11 +313,11 @@ class Phyllo implements ArtworkInstance {
     this.turn = (this.turn + f.dt * m * (0.012 + 0.02 * hear.energy)) % (Math.PI * 2);
 
     // the flower is about one unit in radius
-    const c = 1 / Math.sqrt(N), curv = P.dome ?? 0, rayN = P.rays ?? 0;
-    const asp = f.aspect, fov = 0.55, tilt = Math.max(-0.2, Math.min(1.45, (P.tilt ?? 0.3) * 1.35 + f.orbit.pitch));
+    const c = 1 / Math.sqrt(N), rayN = P.rays ?? 0, curv = Math.min(P.dome ?? 0, rayN > 0 ? 0.75 : 9);
+    const asp = f.aspect, fov = 0.55, tilt = Math.max(-0.2, Math.min(1.45, (P.tilt ?? 0.3) * 1.25 + f.orbit.pitch));
     const yaw = f.orbit.yaw + this.turn, fit = Math.min(1, asp * 0.95);
     const wide = (rayN > 0 ? 1.8 : curv > 0.9 ? 1.08 : kind >= 2 && kind < 5 ? 1.36 : 1.16) - 0.14 * Math.min(1, curv);
-    const dist = (wide / Math.tan(fov / 2)) / Math.pow(fit, 0.9) / ((0.62 + 1.3 * (P.zoom ?? 0.35)) * (f.orbit.zoom ?? 1));
+    const dist = (wide / Math.tan(fov / 2)) / Math.pow(fit, 0.9) / ((0.8 + 0.8 * (P.zoom ?? 0.35)) * (f.orbit.zoom ?? 1));
     const sy = Math.sin(yaw), cy = Math.cos(yaw), st = Math.sin(tilt), ct = Math.cos(tilt);
     const at: V3 = [0, curv > 0.9 ? -0.5 : -0.24 * Math.min(1, curv), 0];
     for (let i = 0; i < 3; i++) at[i] -= [-sy * ct, st, -cy * ct][i] * wide * (curv > 0.9 ? 0 : rayN > 0 ? 0.15 : 0.09) * st;
@@ -325,13 +335,14 @@ class Phyllo implements ArtworkInstance {
       if (!light) p.tex('uShadow', this.shadow.tex);
       setM4(gl, p.loc('uVP'), light ? lvp : vp); setM4(gl, p.loc('uLightVP'), lvp);
       p.f('uFrac', this.born % 1).f('uBase', Math.floor(this.born) + 4096).f('uPhase', this.phase).f('uAngle', ang)
-        .f('uC', c).f('uCurv', curv).f('uN', N).f('uWave', 1.4 + 5.2 * (P.wave ?? 0.4)).f('uReach', (P.reach ?? 0.5) * 1.6)
+        .f('uC', c).f('uCurv', curv).f('uN', N).f('uWave', 1.8 + 4.8 * (P.wave ?? 0.4)).f('uReach', (P.reach ?? 0.5) * 1.6)
         .f('uSize', P.size ?? 0.95).f('uOpen', P.open ?? 0.5).f('uRayN', rayN)
         .v3('uC1', this.pal[1]).v3('uC2', this.pal[2]).v3('uC3', this.pal[3]).v3('uAcc', this.pal[4]).v3('uBg', this.pal[0])
         .v3('uEye', eye).v3('uLight', L).f('uGlow', 0.35 + 0.9 * (P.glow ?? 0.5)).f('uShadowOn', kind === 5 ? 0 : 1).f('uTexel', 1 / this.shadow.n);
     };
     const mesh = kind <= 1 || kind === 5 ? this.blob : this.petal;
     const all = (p: Program) => {
+      if (kind !== 5) { p.i('uKind', 0).i('uRay', 2); this.blob.draw(1); }
       p.i('uKind', kind).i('uRay', 0).f('uFirst', 0); mesh.draw(N);
       if (rayN > 0) { p.i('uKind', 2).i('uRay', 1).f('uFirst', N); this.petal.draw(Math.min(80, Math.ceil(rayN) + 15)); }
     };
@@ -361,7 +372,7 @@ export const phyllo: ArtworkDef = {
     { id: 'wave', label: 'Travel', hint: 'How long a note takes from the center to the rim', min: 0, max: 1, step: 0.01, default: 0.35 },
     { id: 'bloom', label: 'Bloom', hint: 'How fast new seeds are born', min: 0, max: 1, step: 0.01, default: 0.35 },
     { id: 'unwind', label: 'Spirals', hint: 'How far the angle drifts, so the spirals regroup', min: 0, max: 1, step: 0.01, default: 0.45 },
-    { id: 'size', label: 'Size', hint: 'Small and airy, or packed tight', min: 0.5, max: 1.2, step: 0.01, default: 0.95 },
+    { id: 'size', label: 'Size', hint: 'Small and airy, or packed tight', min: 0.65, max: 1.2, step: 0.01, default: 0.95 },
     { id: 'zoom', label: 'Zoom', hint: 'Closer or further away', min: 0, max: 1, step: 0.01, default: 0.35, group: 'camera' },
     { id: 'tilt', label: 'Tilt', hint: 'Look straight down, or across it', min: 0, max: 1, step: 0.01, default: 0.35, group: 'camera' },
   ],
