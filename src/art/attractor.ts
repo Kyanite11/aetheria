@@ -17,12 +17,12 @@ interface Form { c: [number, number, number]; s: number; rate: number; h: number
 const T = 1 / Math.sqrt(3), H = 1 / Math.sqrt(2), X = 1 / Math.sqrt(6);
 // rot: raw axes to right, up, front (rows). rate: raw time per second at travel 1. pow: exposure.
 const FORMS: Form[] = [
-  /* 0 Hopf      */ { c: [0, 0, 0], s: 1.72, rate: 0.1, h: 1, warm: 0, rot: [1, 0, 0, 0, 0, 1, 0, -1, 0], pow: 0.7, tilt: 1.8 },
-  /* 1 Whirl     */ { c: [0, 0, 0], s: 1.02, rate: 0.1, h: 1, warm: 0, rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], pow: 0.55, tilt: 1 },
+  /* 0 Hopf      */ { c: [0, 0, -0.17], s: 1.8, rate: 0.1, h: 1, warm: 0, rot: [1, 0, 0, 0, 0, 1, 0, -1, 0], pow: 0.7, tilt: 1.8 },
+  /* 1 Whirl     */ { c: [0, -0.05, 0], s: 1.06, rate: 0.1, h: 1, warm: 0, rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], pow: 0.55, tilt: 1 },
   /* 2 Aizawa    */ { c: [0, 0, 0.68], s: 1.3, rate: 0.3, h: 0.012, warm: 2500, rot: [1, 0, 0, 0, 0, 1, 0, -1, 0], pow: 1 },
   /* 3 Halvorsen */ { c: [-3.3, -3.3, -1.9], s: 11.2, rate: 0.16, h: 0.004, warm: 1500, rot: [H, -H, 0, -X, -X, 2 * X, -T, -T, -T], pow: 0.6, sway: 0.4, tilt: 0.3 },
   /* 4 Smoke     */ { c: [0, 0, 0], s: 1.08, rate: 0.1, h: 1, warm: 0, rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], pow: 0.42, tilt: 1.9, spin: 0 },
-  /* 5 Skirt     */ { c: [0, 0.05, 0], s: 1.12, rate: 0.1, h: 1, warm: 0, rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], pow: 0.5, tilt: 2.5, spin: 0 },
+  /* 5 Skirt     */ { c: [0, -0.22, 0], s: 1.17, rate: 0.1, h: 1, warm: 0, rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], pow: 0.5, tilt: 2.5, spin: 0 },
 ];
 
 const SPEC_GLSL = `
@@ -100,7 +100,7 @@ void weave(float along, float row, float n, float j1, float j2, out vec3 p, out 
     ch = carried(pi, 0.2);
   } else {
     // a skirt of silk, spinning. Notes start at the waist and run out to the hem
-    float th0 = (floor(row / 3.0) + 0.3 * j1) / (n / 3.0) * TAU, r = along;
+    float th0 = (row + j1) / n * TAU, r = along;
     float th = th0 + 0.9 * r - uFlow * 0.12;
     float a = mod(th - 1.5707963 + 3.14159265, TAU) - 3.14159265;
     pi = abs(a) / 3.14159265;
