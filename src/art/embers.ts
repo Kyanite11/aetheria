@@ -492,7 +492,7 @@ class Embers implements ArtworkInstance {
   private was = new Float32Array(SPEC_N);
   private carry = new Float32Array(8);
   private scene = -1;
-  private turn = 0; private glowAll = 0; private burstWait = 0; private lastBurst = 30; private warm = 0;
+  private turn = 0; private glowAll = 0; private burstWait = 0; private lastBurst = 30; private idle = 0; private warm = 0;
   private w = 1600; private h = 1000; private A = 1.6;
   private logA = new Float32Array(21); private logB = new Float32Array(21); private logR = new Float32Array(7);
   constructor(private ctx: ArtContext) {
@@ -578,10 +578,11 @@ class Embers implements ArtworkInstance {
 
     // ------------------------------------------------ the air
     const usesAir = !lake && scene !== WHIRL;
+    const small = scene === CAMP ? Math.sqrt((x1 - x0) / 0.92) : 1;   // a smaller campfire has smaller flames
     const look: AirLook = {
       w: L, pitch: [x0, x1], ring, base: ground, depth: scene === CAMP ? 0.045 : 0.03, lively,
-      fuel: (0.35 + 0.95 * flames) * (scene === COALS ? 0.8 : 1.0), heart: scene === CAMP ? 1 : 0, ragged: scene === COALS ? 0.07 : 0, idle: (scene === CAMP ? 0.8 : ring ? 0.7 : 0.42) * (1 - 0.45 * rest), smoke: 0.4 + 1.2 * smoke,
-      rise: scene === CAMP ? 2.7 : scene === COALS ? 3.6 : 2.6, cool: (scene === CAMP ? 0.82 : scene === COALS ? 1.7 : 0.95) / (0.6 + 0.8 * flames), stir: (scene === CAMP ? 0.8 : 0.45) + 1.1 * wind, swirl: ring ? 0.9 : 0,
+      fuel: scene === COALS ? 0.4 + 0.45 * flames : 0.5 + 0.8 * flames, heart: scene === CAMP ? 1 : 0, ragged: scene === COALS ? 0.07 : 0, idle: (scene === CAMP ? 0.8 : ring ? 0.7 : 0.42) * (1 - 0.45 * rest), smoke: 0.4 + 1.2 * smoke,
+      rise: scene === CAMP ? 2.7 * small : scene === COALS ? 3.6 : 2.6, cool: (scene === CAMP ? 0.82 / (small * small) : scene === COALS ? 1.7 : 0.95) / (0.6 + 0.8 * flames), stir: (scene === CAMP ? 0.8 : 0.45) + 1.1 * wind, swirl: ring ? 0.9 : 0,
     };
     if (usesAir) {
       const fresh = this.air.fit(L, ring);
@@ -649,6 +650,9 @@ class Embers implements ArtworkInstance {
       // of the notes struck together, the one that has waited longest for the sky opens
       let best = -1, bs = 0, bw = 0;
       this.struck(f.realDt, (k, s) => { const w = s * (0.25 + Math.min(1, Math.abs(k - this.lastBurst) / 18)); if (w > bw) { bw = w; best = k; bs = s; } });
+      // in the quiet, a slow soft one now and then
+      this.idle = rest > 0.5 ? this.idle + dt : 1.5;
+      if (this.idle > 3.2) { this.idle = r.next(); best = r.int(4, SPEC_N - 5); bs = 0.35; }
       if (best >= 0 && this.burstWait <= 0) {
         const k = best, s = bs;
         this.burstWait = 0.34; this.lastBurst = k;
