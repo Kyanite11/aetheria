@@ -2,7 +2,7 @@
 // is stirred. The wave that is rising is the spectrum, low notes left, high
 // notes right; it keeps that shape, breaks, and washes up the sand as light.
 
-import { PRELUDE, blit, type GL, type Program, type Target } from '../gl/core';
+import { PRELUDE, Target, blit, type GL, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { Hear } from './lib/hear';
 import { Mesh, SmoothTarget, lookAt, mul, perspective, setM4, type V3 } from './lib/solid';
@@ -143,25 +143,37 @@ void main() {
   vW = vec3(p.x, a.x, p.y - a.y);
   gl_Position = uVP * vec4(vW, 1.0);
 }`;
+// noise and foam, drawn once into a tile: r noise, gb its slope (128 cells), a foam web (32 cells)
+const BAKE = PRELUDE + `
+float hw(vec2 p) { return hash12(mod(p, 128.0) + 0.5); }
+// foam as it really looks: round holes of all sizes with film between them. Higher = further from any hole
+float web(vec2 p) {
+  vec2 id = floor(p), f = p - id;
+  float a = 9.0, b = 9.0;
+  for (int k = 0; k < 9 + uZero_; k++) {
+    vec2 g = vec2(float(k % 3), float(k / 3)) - 1.0, c = mod(id + g, 32.0);
+    vec2 o = g + 0.12 + 0.76 * hash22(c) - f;
+    float d = length(o) * (0.8 + 0.5 * hash12(c + 5.1));
+    if (d < a) { b = a; a = d; } else if (d < b) b = d;
+  }
+  return a - 0.5 * (b - a);
+}
+void main() {
+  vec2 p = vUv * 128.0, i = floor(p), f = p - i, u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+  float a = hw(i), b = hw(i + vec2(1.0, 0.0)), c = hw(i + vec2(0.0, 1.0)), d = hw(i + vec2(1.0, 1.0));
+  fragColor = vec4(mix(mix(a, b, u.x), mix(c, d, u.x), u.y), du * vec2(b - a + (a - b - c + d) * u.y, c - a + (a - b - c + d) * u.x), web(vUv * 32.0));
+}`;
 const SEA_FRAG = FRAG_HEAD + SKY + STARS + WAVES + `
+uniform sampler2D uNoise;
+float N(vec2 p) { return textureLod(uNoise, p / 128.0, 0.0).r; }
+vec2 slope(vec2 p) { return textureLod(uNoise, p / 128.0, 0.0).gb; }
+float web(vec2 p) { return textureLod(uNoise, p / 32.0, 0.0).a; }
 #define NE ${NE}
 uniform vec4 uE[NE]; // swirls: place, age, strength
 uniform float uLace, uShine, uStir, uPix, uRing, uStarPx;
 centroid in vec2 vP;
 centroid in vec3 vN;
 centroid in vec3 vW;
-// foam as it really looks: round holes of all sizes with film between them. Higher = further from any hole
-float web(vec2 p) {
-  vec2 id = floor(p), f = p - id;
-  float a = 9.0, b = 9.0;
-  for (int k = 0; k < 9 + uZero_; k++) {
-    vec2 g = vec2(float(k % 3), float(k / 3)) - 1.0;
-    vec2 o = g + 0.12 + 0.76 * hash22(id + g) - f;
-    float d = length(o) * (0.8 + 0.5 * hash12(id + g + 5.1));
-    if (d < a) { b = a; a = d; } else if (d < b) b = d;
-  }
-  return a - 0.5 * (b - a);
-}
 // points of light, at most a pixel or two wide
 float glitter(vec2 p, float n, float keep, vec2 pw) {
   vec2 q = p * n, id = floor(q), o = hash22(id);
@@ -172,12 +184,7 @@ float glitter(vec2 p, float n, float keep, vec2 pw) {
   float tw = 0.55 + 0.45 * sin(uTime * (0.5 + 1.8 * o.y) + o.x * 50.0);
   return exp(-dot(r, r) / (s * s)) * tw * (0.12 + 1.1 * mag) * smoothstep(0.3, 0.08, pw.x * n * uPix);
 }
-// noise and its slope
-vec2 slope(vec2 p) {
-  vec2 i = floor(p), f = p - i, u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
-  float a = hash12(i), b = hash12(i + vec2(1.0, 0.0)), c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));
-  return du * vec2(b - a + (a - b - c + d) * u.y, c - a + (a - b - c + d) * u.x);
-}
+
 void main() {
   vec2 p = vP;
   vec3 V = vW - uEye;
@@ -194,7 +201,7 @@ void main() {
   float best = 0.0;
   // the slope the eye's ray has after bouncing off flat water
   float k = max(-V.y, 0.01) / max(length(V.xz), 0.05), sx = V.x / max(V.z, 0.15);
-  float rip = vnoise(vec2(p.x * 2.2, p.y * 3.0 - t * 0.5)) - 0.5;
+  float rip = N(vec2(p.x * 2.2, p.y * 3.0 - t * 0.5)) - 0.5;
   for (int i = 0; i < NW + uZero_; i++) {
     float on = uW[i].w;
     if (on <= 0.0) continue;
@@ -208,7 +215,7 @@ void main() {
     // the crest, and threads of light pouring down its face
     float lip = exp(-d * d / (d < 0.0 ? 0.006 : 0.075 + 0.03 * br)) * (1.0 - ashore);
     float q = max(-d, 0.0) / (wf * 2.1);
-    float th = vnoise(vec2(p.x * 15.0 + 3.0 * uV[i].x, q * 1.4 + t * 1.1)) * 0.6 + vnoise(vec2(p.x * 37.0, q * 2.6 + t * 1.9 + uV[i].x)) * 0.4;
+    float th = N(vec2(p.x * 15.0 + 3.0 * uV[i].x, q * 1.4 + t * 1.1)) * 0.6 + N(vec2(p.x * 37.0, q * 2.6 + t * 1.9 + uV[i].x)) * 0.4;
     float pour = smoothstep(0.0, 0.04, -d) * smoothstep(0.35 + 0.9 * L, 0.0, q) * smoothstep(0.25, 0.85, th) * (1.0 - ashore);
     float body = exp(-d * d / (d < 0.0 ? 0.09 : 0.5)) * (1.0 - ashore);
     float A = L * on * (0.35 + 0.65 * near);
@@ -239,7 +246,7 @@ void main() {
   // struck notes: a swirl in moving water, a ring of light on still water
   vec2 bend = vec2(0.0);
   vec2 sp = p * 1.5 + vec2(rip, -rip) * 1.6 + vec2(0.07, 0.04) * t;
-  float silk = vnoise(sp + 2.2 * vec2(vnoise(sp * 0.7 + 4.0), vnoise(sp * 0.7 + 13.0)));
+  float silk = N(sp + 2.2 * vec2(N(sp * 0.7 + 4.0), N(sp * 0.7 + 13.0)));
   silk = smoothstep(0.55, 0.95, 1.0 - abs(2.0 * silk - 1.0));
   for (int i = 0; i < NE + uZero_; i++) {
     vec4 e = uE[i];
@@ -251,8 +258,8 @@ void main() {
       float fd = e.w * exp(-e.z * 0.7) * smoothstep(5.2, 3.2, e.z);
       float wl = 0.13 + 0.05 * e.z, en = (b > 0.0 ? exp(-b / (0.16 + 0.14 * e.z)) : exp(-b * b / (0.0006 + px * px * 2.0)));
       float ph = 6.28318 * b / wl, cr = mix(0.5 + 0.5 * cos(ph), 0.5, smoothstep(0.15, 0.5, px / wl));
-      light += fd * (en * (cr * cr * 1.15 + 0.12) + smoothstep(0.0, 0.5, b) * silk * 0.3 * exp(-e.z * 0.35) + exp(-r * r * 26.0) * exp(-e.z * 2.2) * 1.4);
-      core += fd * en * cr * cr * cr * exp(-e.z * 0.8) * 0.75;
+      light += 1.5 * fd * (en * (cr * cr * 1.15 + 0.1) + smoothstep(0.0, 0.5, b) * silk * 0.3 * exp(-e.z * 0.35) + exp(-r * r * 26.0) * exp(-e.z * 2.2) * 1.4);
+      core += fd * en * cr * cr * cr * exp(-e.z * 0.6) * 1.3;
       bend += o / r * sin(ph) * en * fd * 0.5;
       continue;
     }
@@ -260,14 +267,17 @@ void main() {
     float r = length(o), R = 0.25 + 0.5 * sqrt(e.z);
     float g = exp(-r * r / (R * R));
     if (g < 0.01) continue;
-    float an = atan(o.y, o.x) + 2.6 * log(r / R + 0.12) - e.z * 1.3;
-    float arm = 0.5 + 0.5 * sin(an * 2.0 + float(i));
-    light += e.w * g * (0.4 + 0.6 * arm) * exp(-e.z * 0.9) * uStir * smoothstep(0.0, 0.12, e.z) * smoothstep(0.4, 1.4, z);
+    // stirred threads: the middle has turned further than the rim
+    float an = (1.2 + 1.5 * e.z) * exp(-1.6 * r / R) + float(i), ca = cos(an), sa = sin(an);
+    vec2 w = mat2(ca, sa, -sa, ca) * o / R;
+    float n = N(w * vec2(1.6, 5.2) + e.xy * 5.0) * 0.65 + N(w * vec2(3.1, 11.0) + e.xy * 3.0) * 0.35;
+    float arm = smoothstep(0.38, 0.72, n);
+    light += e.w * g * (0.1 + 1.15 * arm) * exp(-e.z * 0.7) * uStir * smoothstep(0.0, 0.12, e.z) * smoothstep(0.4, 1.4, z);
   }
 
   // lace: threads thin out and open as the foam ages
   vec2 fp = p + drift;
-  fp += 0.55 * vec2(vnoise(fp * 0.8 + 21.0), vnoise(fp * 0.8 + 9.0)) + 0.16 * vec2(vnoise(fp * 2.9), vnoise(fp * 2.9 + 9.0));
+  fp += 0.55 * vec2(N(fp * 0.8 + 21.0), N(fp * 0.8 + 9.0)) + 0.16 * vec2(N(fp * 2.9), N(fp * 2.9 + 9.0));
   float w1 = 0.0, w2 = 0.0, gl = 0.0;
   for (int k = 0; k < 2 + uZero_; k++) {
     float s = k == 0 ? 1.0 : 2.75;
@@ -276,19 +286,19 @@ void main() {
     gl += glitter(p + 3.3 * float(k), k == 0 ? 11.0 : 23.0, 0.6, pw);
   }
   float aa = px * 2.4, open = 1.0 - fresh;
-  float n3 = vnoise(fp * 1.3 + 3.0);
+  float n3 = N(fp * 1.3 + 3.0);
   float t1 = mix(0.0, 0.34, open) + 0.16 * (n3 - 0.5), t2 = mix(-0.05, 0.36, open) + 0.2 * (n3 - 0.5);
   float l1 = smoothstep(t1 - aa, t1 + 0.2 + aa, w1), l2 = smoothstep(t2 - aa * 2.6, t2 + 0.26 + aa * 2.6, w2);
   float lace = l1 * (0.35 + 0.65 * l2) + 0.35 * l2 * smoothstep(0.2, 0.7, n3);
   lace = mix(lace, 0.3 + 0.3 * fresh, smoothstep(0.15, 0.6, aa));
-  float patchy = 0.3 + 1.0 * vnoise(fp * 0.7 + 3.0);
+  float patchy = 0.3 + 1.0 * N(fp * 0.7 + 3.0);
   float lf = foam * lace * patchy * uLace * 1.7;
   light += lf + foam * 0.13;
   core += lf * lf * 0.5;
 
   // points
-  gl *= smoothstep(0.2, 0.75, vnoise(p * 1.9 + 5.0));
-  float pts = gl * dust * 1.6 + gl * foam * 1.1 + gl * 0.06 * smoothstep(-1.0, 0.5, z);
+  gl *= smoothstep(0.2, 0.75, N(p * 1.9 + 5.0));
+  float pts = gl * dust * 1.6 + gl * foam * 1.1;
 
   // surface
   float fade = 1.0 / (1.0 + dist * dist * 0.012);
@@ -300,15 +310,15 @@ void main() {
   }
   float water = max(film, smoothstep(-0.1, 0.4, z));
   float calm = uRing > 0.5 ? 0.07 : 0.34;
-  vec3 N = normalize(vec3(vN.x, vN.y, vN.z) + vec3(rn.x, 0.0, rn.y) * mix(0.03, calm, smoothstep(0.0, 1.2, z)) * fade + vec3(bend.x, 0.0, bend.y));
-  float cs = max(dot(N, -V), 0.0);
+  vec3 Nn = normalize(vec3(vN.x, vN.y, vN.z) + vec3(rn.x, 0.0, rn.y) * mix(0.03, calm, smoothstep(0.0, 1.2, z)) * fade + vec3(bend.x, 0.0, bend.y));
+  float cs = max(dot(Nn, -V), 0.0);
   float fr = 0.03 + 0.97 * pow(1.0 - cs, 5.0);
-  vec3 R = reflect(V, N);
+  vec3 R = reflect(V, Nn);
   R.y = abs(R.y);
   vec3 refl = sky(R);
   if (uRing > 0.5) refl += mix(uBright, vec3(1.0, 0.95, 0.88), 0.6) * starLayer(R, 26.0, 0.16, uStarPx * 1.6) * smoothstep(0.02, 0.3, R.y) * 4.0;
   vec3 sea = uNight * 0.55 + uGlow * 0.006;
-  float grain = vnoise(p * 46.0) * 0.5 + vnoise(p * 19.0) * 0.5;
+  float grain = N(p * 46.0) * 0.5 + N(p * 19.0) * 0.5;
   vec3 sand = (uSand * (0.055 + 0.035 * grain * smoothstep(0.05, 0.0, px)) + uNight * 0.4) * mix(1.0, 0.42, wet);
   float shine = max(water, wet * 0.75);
   vec3 col = mix(sand, sea, smoothstep(-0.4, 0.8, z)) * (1.0 - fr * shine) + refl * fr * shine;
@@ -331,7 +341,7 @@ void main() {
 const palettes: Palette[] = [
   // night, horizon, sparkle, bright sparkle, sand
   { id: 'vaadhoo', name: 'Blue tide', colors: ['#02040c', '#1b3a5c', '#1f86ff', '#a8ecff', '#6d6a72'], dark: true },
-  { id: 'afterglow', name: 'Afterglow', colors: ['#04050f', '#6e3a34', '#2c9dff', '#c8f3ff', '#7a5f5a'], dark: true },
+  { id: 'afterglow', name: 'Afterglow', colors: ['#050a1c', '#6b3f38', '#2c9dff', '#c8f3ff', '#7a5f5a'], dark: true },
   { id: 'jade', name: 'Jade', colors: ['#020a0b', '#12424a', '#12c9a0', '#c9ffe6', '#5f6a62'], dark: true },
   { id: 'violet', name: 'Violet', colors: ['#05050f', '#2b2a5c', '#5f6bff', '#dcd8ff', '#5e556b'], dark: true },
 ];
@@ -341,6 +351,7 @@ const APPROACH = 5.4, BORE = 1.7, FAR = 15;
 
 class SeaSparkle implements ArtworkInstance {
   private gl: GL;
+  private pBake: Program; private noise: Target | null = null;
   private pSky: Program; private pSea: Program; private pCopy: Program;
   private smooth: SmoothTarget | null = null;
   private mesh: Mesh;
@@ -354,6 +365,7 @@ class SeaSparkle implements ArtworkInstance {
   private pal = palettes[0];
   constructor(private ctx: ArtContext) {
     const gl = (this.gl = ctx.gl);
+    this.pBake = ctx.program('sparkle.bake', BAKE);
     this.pSky = ctx.program('sparkle.sky', SKY_FRAG);
     this.pSea = ctx.program('sparkle.sea', SEA_FRAG, SEA_VERT);
     this.pCopy = ctx.program('sparkle.copy', COPY);
@@ -434,13 +446,17 @@ class SeaSparkle implements ArtworkInstance {
 
   render(f: Frame, out: Target) {
     const gl = this.gl, S = this.smooth; if (!S) return;
+    if (!this.noise) {
+      this.noise = new Target(gl, 1024, 1024, this.ctx.caps.floatRT, true, gl.REPEAT);
+      this.pBake.use(); blit(gl, this.noise);
+    }
     const place = Math.round(f.params.place ?? 0);
     if (place !== this.place) { this.place = place; this.uE.fill(0); }
     this.step(f, place); this.upload(place);
     const c = this.pal.colors.map(lin);
     const zoom = 0.75 + 0.5 * (f.params.zoom ?? 0.5), fov = 0.82 / zoom;
-    const eyeH = 0.95 + 2.3 * (f.params.height ?? 0.3), up2 = [0, 6.2, 0.35, 1.3][place], eye: V3 = [0, eyeH + up2, [-4.0, -9.5, -4, -3.5][place]];
-    const yaw = 0.32 * Math.tanh(f.orbit.yaw * 0.8), pitch = -(0.035 + 0.075 * eyeH + [0, 0.33, 0.09, 0.06][place]) + Math.max(-0.12, Math.min(0.2, -f.orbit.pitch * 0.3));
+    const eyeH = 0.95 + 2.3 * (f.params.height ?? 0.3), up2 = [0, 6.2, 0.1, 1.3][place], eye: V3 = [0, eyeH + up2, [-4.0, -9.5, -4, -3.5][place]];
+    const yaw = 0.32 * Math.tanh(f.orbit.yaw * 0.8), pitch = -(0.035 + 0.075 * eyeH + [0, 0.33, 0.02, 0.06][place]) + Math.max(-0.12, Math.min(0.2, -f.orbit.pitch * 0.3));
     const cp = Math.cos(pitch), fw: V3 = [Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp];
     const view = lookAt(eye, [eye[0] + fw[0], eye[1] + fw[1], eye[2] + fw[2]]), P = perspective(fov, f.aspect, 0.1, 4000), VP = mul(P, view);
     const ty = Math.tan(fov / 2), tx = ty * f.aspect;
@@ -467,7 +483,7 @@ class SeaSparkle implements ArtworkInstance {
     this.pSea.use().f('uTime', this.clock).v3('uNight', c[0]).v3('uHorizon', c[1]).v3('uGlow', c[2]).v3('uBright', c[3]).v3('uSand', c[4])
       .v3('uEye', eye).f('uBay', [0.1, 0.16, 0, 0][place], place === 1 ? 0.022 : 0, half, D0).f('uOff', place > 1 ? -30 : place === 1 ? -0.8 : 0).f('uBreak', place === 3 ? 0 : 1)
       .f('uRing', place === 2 ? 1 : 0).f('uStarPx', 2 * ty / S.h).f('uHigh', 0.4 + 1.2 * (f.params.swell ?? 0.5)).f('uSide', tx * 1.08, Math.cos(yaw), Math.sin(yaw), [1, 1.75, 1, 1.45][place])
-      .f('uLace', 0.3 + 1.4 * (f.params.foam ?? 0.5)).f('uShine', 0.4 + 1.2 * (f.params.shine ?? 0.5)).f('uStir', 0.7).f('uPix', Math.max(1, S.h / 1000)).tex('uProf', this.profTex);
+      .f('uLace', 0.3 + 1.4 * (f.params.foam ?? 0.5)).f('uShine', 0.4 + 1.2 * (f.params.shine ?? 0.5)).f('uStir', 0.7).f('uPix', Math.max(1, S.h / 1000)).tex('uProf', this.profTex).tex('uNoise', this.noise.tex);
     setM4(gl, this.pSea.loc('uVP'), flip);
     gl.uniform4fv(this.pSea.loc('uW[0]'), this.uW); gl.uniform4fv(this.pSea.loc('uV[0]'), this.uV); gl.uniform4fv(this.pSea.loc('uE[0]'), this.uE);
     this.mesh.draw();
@@ -475,8 +491,8 @@ class SeaSparkle implements ArtworkInstance {
     this.pCopy.use().tex('uSrc', S.tex); blit(gl, out);
   }
   dispose() {
-    this.smooth?.dispose(); this.mesh.dispose(); this.gl.deleteTexture(this.profTex);
-    for (const p of [this.pSky, this.pSea, this.pCopy]) p.dispose();
+    this.smooth?.dispose(); this.noise?.dispose(); this.mesh.dispose(); this.gl.deleteTexture(this.profTex);
+    for (const p of [this.pBake, this.pSky, this.pSea, this.pCopy]) p.dispose();
   }
 }
 

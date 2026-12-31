@@ -33,7 +33,9 @@ vec3 water(vec2 uv) {
   float g = exp(-r * r * 0.95);
   float beam = shaft * exp(-r * 1.55) * smoothstep(0.1, 0.7, r);
   vec3 c = mix(uDeep, uWater, clamp(g * 0.6 + beam * 0.95, 0.0, 1.0) * 0.85);
-  return c;
+  // a pool of light behind the animal
+  vec2 q = (p - vec2(0.12, 0.56)) * vec2(0.8, 1.0);
+  return c + uWater * 0.55 * exp(-dot(q, q) * 7.0);
 }
 `;
 
@@ -60,7 +62,7 @@ vec3 oval(float ph, float v) {
     float a = v * PI;
     y = cos(a) - 0.05 * exp(-v * v * 160.0);
     r = 0.86 * pow(max(sin(a), 0.0), 0.88) * (1.0 + 0.06 * cos(a));
-    r *= 1.0 + 0.018 * sin(uSway * 0.7 - v * 4.0);
+    r *= 1.0 + 0.032 * sin(uSway * 0.7 - v * 4.0);
     sz = 0.94;
   }
   r *= 1.0 - 0.022 * cos(8.0 * ph) * smoothstep(0.02, 0.2, v) * smoothstep(1.0, 0.8, v);
@@ -347,8 +349,8 @@ void main() {
   float hot = clamp(vL.x - 0.75, 0.0, 1.0);
   c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))) + uGlass * 0.4, hot * 0.2);
   float glint = pow(max(1.0 - abs(dot(D, V)), 0.0), 3.0);
-  float a = 0.022 + 0.05 * glint + max(vL.x, 0.0) * uGlow * 1.7;
-  fragColor = vec4(c * a * body * cil * front * uFade, 0.0);
+  vec3 lit = uGlass * (0.02 + 0.045 * glint) + c * (0.008 + max(vL.x, 0.0) * uGlow * 2.4);
+  fragColor = vec4(lit * body * cil * front * uFade, 0.0);
 }`;
 
 const THREAD_FRAG = RIBBON_FRAG_HEAD + `
@@ -396,7 +398,7 @@ void main() {
 
 const palettes: Palette[] = [
   // deep water, lit water, glass, comb light 1, comb light 2
-  { id: 'abyss', name: 'Abyss', colors: ['#01040a', '#0a3350', '#a8dcec', '#4fd4ff', '#ff9ec0'], dark: true },
+  { id: 'abyss', name: 'Abyss', colors: ['#010410', '#0a3d66', '#a8dcec', '#4fd4ff', '#ff9ec0'], dark: true },
   { id: 'dusk', name: 'Dusk', colors: ['#04040c', '#241d4a', '#cbbcf0', '#8f8cff', '#ffc08a'], dark: true },
   { id: 'kelp', name: 'Kelp', colors: ['#010605', '#0b362f', '#bfeed8', '#5fe8b0', '#86c8ff'], dark: true },
   { id: 'rose', name: 'Rose', colors: ['#080408', '#3a182f', '#ffc6cf', '#ff8f86', '#c9a8ff'], dark: true },
@@ -595,14 +597,14 @@ export const comb: ArtworkDef = {
     { id: 'group', label: 'Group', hint: 'One animal or several', min: 0, max: 1, step: 1, default: 0, hidden: true },
     { id: 'flow', label: 'Flow', hint: 'How fast light runs along the rows', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'glow', label: 'Glow', hint: 'How brightly the notes light the combs', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'iris', label: 'Iridescence', hint: 'From one calm color to soft spectral tints', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'iris', label: 'Iridescence', hint: 'From one calm color to soft spectral tints', min: 0, max: 1, step: 0.01, default: 0.65 },
     { id: 'combs', label: 'Combs', hint: 'How wide the comb rows are', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'reach', label: 'Tentacles', hint: 'How far the tentacles reach', min: 0, max: 1, step: 0.01, default: 0.5, when: (p) => Math.round(p.form) === 0 || Math.round(p.group) === 1 },
     { id: 'zoom', label: 'Zoom', hint: 'How close you are', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
     { id: 'tilt', label: 'Tilt', hint: 'Look from below or from above', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
     { id: 'turn', label: 'Turn', hint: 'How fast it turns', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
   ],
-  finish: { grain: 0.04, bloom: 0.1, vignette: 0.2, lift: [0.002, 0.003, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
+  finish: { grain: 0.04, bloom: 0.1, vignette: 0.2, lift: [0.002, 0.003, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1.1 },
   ambientFps: 30,
   create: (ctx) => new CombJelly(ctx),
   draggable: true,
