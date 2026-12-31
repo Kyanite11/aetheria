@@ -23,29 +23,32 @@ const MAX = 48;
 const WAX = PRELUDE + `
 uniform vec4 uV;          // aspect, units per pixel, stickiness, count
 uniform vec4 uB[${MAX}];  // place, radius, glow
-uniform vec4 uS[${MAX}];  // direction it moves in, stretch, pitch
+uniform vec4 uS[${MAX}];  // direction, drawn out behind (+) or ahead (-), pitch
 uniform vec3 uBg, uLiq, uLow, uHigh, uHot;
 uniform vec4 uLamp;       // where the warm light sits (xy), how far it reaches, how strong
 void main() {
   vec2 p = (vUv * 2.0 - 1.0) * vec2(uV.x, 1.0) * uV.w;
   float k = uV.z, Z = 0.0, f0 = 0.0, edge = 0.0, heat = 0.0, hue = 0.0, core = 0.0;
-  int cnt = int(uB[0].w * 0.0) + ${MAX};
   vec3 halo = vec3(0.0), g = vec3(0.0);
   float gz = 0.0;
   for (int pass = 0; pass < 3 + uZero_; pass++) {
     float F = 0.0, dF = 0.0, h = 0.0, c = 0.0, co = 0.0; vec2 dg = vec2(0.0);
-    for (int i = 0; i < cnt + uZero_; i++) {
+    for (int i = 0; i < ${MAX} + uZero_; i++) {
       vec4 b = uB[i];
       if (b.z <= 0.0) break;
       vec4 s = uS[i];
       vec2 d = p - b.xy, n = s.xy, t = vec2(-n.y, n.x);
-      float al = dot(d, n) / s.z, ac = dot(d, t) * sqrt(s.z), ir = 1.0 / (b.z * b.z);
+      // round in front, drawn out behind: the way a drop moves
+      float al = dot(d, n), sl = 1.0 / (al * s.z < 0.0 ? 1.0 + abs(s.z) : 1.0), sc = 1.0 + 0.22 * abs(s.z); al *= sl;
+      float ir = 1.0 / (b.z * b.z), back = al * s.z < 0.0 ? al * al * ir : 0.0;
+      sc *= 1.0 + 0.45 * abs(s.z) * back / (1.0 + back);     // the tail gets thinner
+      float ac = dot(d, t) * sc;
       float q = (al * al + ac * ac) * ir;
       float w = exp(k * (1.0 - q - Z * ir));
       F += w; dF += w * ir;
-      dg += w * ir * (n * al / s.z + t * ac * sqrt(s.z));
-      h += w * b.w; c += w * s.w; co += w * b.w * exp(-q * 1.6);
-      if (pass == 0) halo += mix(uLow, uHigh, s.w) * b.w * exp(-q * 0.42);
+      dg += w * ir * (n * al * sl + t * ac * sc);
+      h += w * b.w; c += w * s.w; co += w * b.w / (1.0 + 2.2 * q + 2.2 * q * q);
+      if (pass == 0) { float y = 1.0 + 0.3 * q; halo += mix(uLow, uHigh, s.w) * b.w / (y * y * y); }
     }
     F = max(F, 1e-12);
     float f = log(F);
@@ -69,7 +72,7 @@ void main() {
     float thin = pow(1.0 - N.z, 2.0);                                    // thin wax lets the light through
     vec3 body = deep * (0.05 + 0.55 * wrap * wrap * (0.45 + 0.75 * lit)) + wax * thin * (0.10 + 0.35 * lit) + deep * 0.07 * sky * sky;
     // warmth from inside: brightest where the wax is thick
-    float hc = clamp(core * 1.5, 0.0, 1.6);
+    float hc = core * 1.5; hc = 1.25 * hc / (0.55 + hc);
     vec3 warm = mix(wax, uHot, clamp(hc * 0.75, 0.0, 0.85));
     body += wax * heat * (0.18 + 0.35 * N.z) + warm * hc * (0.10 + 0.65 * N.z * N.z);
     float sp = pow(max(0.0, dot(N, normalize(vec3(-0.42, 0.62, 0.9)))), 34.0);
@@ -86,7 +89,7 @@ class Lava implements ArtworkInstance {
   private p: Program; private hear = new Hear(0.3, 0.5);
   private B = new Float32Array(MAX * 4); private S = new Float32Array(MAX * 4);
   // per blob: height 0..1, speed, temperature, glow; and the pool: lift and its speed
-  private h = new Float32Array(MAX); private v = new Float32Array(MAX); private T = new Float32Array(MAX); private g = new Float32Array(MAX);
+  private h = new Float32Array(MAX); private v = new Float32Array(MAX); private T = new Float32Array(MAX); private g = new Float32Array(MAX); private used = new Float32Array(MAX);
   private pl = new Float32Array(8); private pv = new Float32Array(8); private pg = new Float32Array(8);
   private t = 0;
   constructor(private ctx: ArtContext, private pal: Palette) {
@@ -115,35 +118,38 @@ class Lava implements ArtworkInstance {
       this.pv[i] += (26 * (want - this.pl[i]) - 6.5 * this.pv[i]) * dt; this.pl[i] += this.pv[i] * dt;
       this.pg[i] = env(this.pg[i], 0.2 * H.at(pi) + 0.5 * H.hitAt(pi) * H.hitAt(pi), rdt, 0.07, 0.8);
       const L = this.pl[i], u = (i + 0.5) / pools, sw = Math.sin(this.t * 0.33 + i * 2.1), glow = 0.10 + this.pg[i];
-      if (form === 1) put((u - 0.5) * 0.62 + 0.04 * sw, -1.16 + 0.05 * sw + 0.20 * L, 0.42 * (0.9 + 0.12 * P.wax), glow, 0, 1, 1 + 0.25 * L, 0.05);
-      else if (form === 4) { const w = u * 2 * Math.PI + this.t * 0.05, r = 0.10 + 0.13 * L; put(Math.cos(w) * r, Math.sin(w) * r, 0.25 * size, glow, Math.cos(w), Math.sin(w), 1 + 0.15 * L, 0.04 + 0.1 * u); }
-      else { const top = form === 5 ? -1 : 1; put((u * 2 - 1) * (a + 0.1) + 0.06 * sw, top * (-1.22 + 0.05 * sw + 0.24 * L), 0.44 * (port ? 0.62 : 1), glow, 0, 1, 1 + 0.2 * L, 0.02 + 0.10 * u); }
+      if (form === 1) put((u - 0.5) * 0.62 + 0.04 * sw, -1.16 + 0.05 * sw + 0.30 * L, 0.42 * (0.9 + 0.12 * P.wax), glow, 0, 1, 0, 0.05);
+      else if (form === 4) { const w = u * 2 * Math.PI + this.t * 0.05, r = 0.10 + 0.17 * L; put(Math.cos(w) * r, Math.sin(w) * r, 0.25 * size, glow, Math.cos(w), Math.sin(w), 0, 0.04 + 0.1 * u); }
+      else { const top = form === 5 ? -1 : 1; put((u * 2 - 1) * (a + 0.1) + 0.06 * sw, top * (-1.27 + 0.05 * sw + 0.40 * L), 0.50 * (port ? 0.62 : 1), glow, 0, 1, 0, 0.02 + 0.10 * u); }
     }
     for (let i = 0; i < n; i++) {
-      const r1 = fr(i * 0.61803 + 0.13), r2 = fr(i * 0.41421 + 0.37), u = (i + 0.5) / n, pi = 0.04 + 0.94 * u;
-      const hit = Math.min(1, Math.max(0, H.hitAt(pi) - 0.16 - 0.6 * mh) * 1.9), sp = H.at(pi);
-      this.g[i] = env(this.g[i], Math.max(hit, 0.32 * sp), rdt, 0.045, 0.75);
+      const r1 = fr(i * 0.61803 + 0.13), r2 = fr(i * 0.41421 + 0.37), u = (i + 0.5) / n, x0 = 0.04 + 0.94 * u, pi = pools ? 0.17 + 0.81 * u : x0; // the lowest notes belong to the big wax
+      // a pitch that never rests stops surprising its blob, so it can cool and come back down
+      const raw = Math.min(1, Math.max(0, H.hitAt(pi) - 0.16 - 0.6 * mh) * 1.9), hit = Math.max(0, raw - 0.95 * this.used[i]), sp = H.at(pi) * (1 - this.used[i]);
+      this.used[i] = env(this.used[i], raw, rdt, 3, 5);
+      this.g[i] = env(this.g[i], Math.max(1.05 * hit + 0.25 * raw, 0.32 * sp), rdt, 0.045, 0.75);
       // warm wax is lighter than the liquid, cool wax heavier; a little lamp heat at the bottom keeps it going in silence
       const h = this.h[i], lamp = (h < 0.2 ? 0.20 + 0.25 * r2 : 0.06) * (0.7 + 0.7 * rest);
-      this.T[i] = Math.min(1.25, this.T[i] + dt * (hit * 4.2 * heatUp + 0.25 * sp * heatUp + lamp - this.T[i] * (0.32 + 0.55 * h)));
-      const up = this.T[i] - 0.42, want = up > 0 ? Math.min(0.55, up * 0.62) * Math.min(1, (1.02 - h) * 4) : Math.max(-0.13, up * 0.34) * Math.min(1, (h + 0.02) * 5);
+      this.T[i] = Math.min(1.25, this.T[i] + dt * (hit * 4.6 * heatUp * Math.max(0.1, 1 - h) + 0.10 * sp * heatUp + lamp - this.T[i] * (0.36 + 0.95 * h)));
+      const up = this.T[i] - 0.42, want = up > 0 ? Math.min(0.42, up * 0.6) * Math.min(1, (1.02 - h) * 4) : Math.max(-0.17, up * 0.5) * Math.min(1, (h + 0.02) * 5);
       this.v[i] = env(this.v[i], want, dt, 0.28, 0.6); this.h[i] = Math.min(1.05, Math.max(-0.05, h + this.v[i] * dt));
-      const st = 1 + Math.min(0.55, Math.abs(this.v[i]) * 1.5), sway = Math.sin(this.t * (0.21 + 0.13 * r1) + i * 1.7) * 0.5 + Math.sin(this.t * 0.13 + i * 4.1) * 0.5;
-      const glow = 0.05 + 0.22 * Math.min(1, this.T[i]) + this.g[i], hh = this.h[i];
+      const st = Math.max(-0.12, Math.min(0.8, this.v[i] * 2.4)), sway = Math.sin(this.t * (0.21 + 0.13 * r1) + i * 1.7) * 0.5 + Math.sin(this.t * 0.13 + i * 4.1) * 0.5;
+      const hh = this.h[i], out1 = Math.min(1, Math.max(0, (hh - 0.02) * 5)), glow = 0.10 + (0.20 * Math.min(1, this.T[i]) - 0.04) * out1 + this.g[i];
       // low notes are big, high ones small
+      const hue = form === 2 ? u : 0.08 + (u - 0.08) * out1; // it takes its own color as it leaves the big wax
       const r = size * (0.215 - 0.115 * Math.pow(u, 0.8)) * (0.86 + 0.28 * r2);
-      if (form === 0) put((pi * 2 - 1) * (a - 0.16) + 0.05 * sway, -1.0 + 1.78 * hh, r, glow, 0, 1, st, u);
-      else if (form === 1) put((r1 - 0.5) * 0.62 + 0.07 * sway, -0.98 + 1.8 * hh, r * 1.05, glow, 0, 1, st, u);
+      if (form === 0) put((x0 * 2 - 1) * (a - 0.16) + 0.05 * sway, -1.0 + 1.78 * hh, r, glow, 0, 1, st, hue);
+      else if (form === 1) put((r1 - 0.5) * 0.62 + 0.07 * sway, -0.98 + 1.8 * hh, r * 1.05, glow, 0, 1, st, hue);
       else if (form === 2) {
-        // a full wall: columns and rows, every blob drifting around its own place
-        const cols = Math.max(2, Math.round(Math.sqrt(n * a))), rows = Math.ceil(n / cols), c = Math.floor(i / rows), rw = i % rows, w = (2 * a + 0.3) / cols;
-        put(-a - 0.15 + (c + 0.5 + 0.16 * sway) * w, -1.1 + ((rw + 0.5 + (c % 2 ? 0.25 : -0.25)) / rows) * 2.2 + (hh - 0.4) * 0.5, size * 0.98 * Math.sqrt((2 * a * 2.2) / n) * (0.50 + 0.16 * r2) / (port ? 0.8 : 1), glow, 0, 1, st, u);
-      } else if (form === 3) put((r1 * 2 - 1) * (a - 0.06) + 0.05 * sway, -1.0 + 1.9 * hh, r * 0.62, glow, 0, 1, st, u);
+        // a full wall: spread evenly by the golden ratio, every blob drifting around its own place
+        const y = fr(i * 0.61803 + 0.4), big = Math.sqrt((2 * a * 2.2) / n);
+        put((u * 2 - 1) * (a + 0.08) + 0.3 * big * sway, -1.1 + 2.2 * y + (hh - 0.3) * 0.6, size * big * (0.34 + 0.22 * r2), glow, 0, 1, st * 0.6, hue);
+      } else if (form === 3) put((r1 * 2 - 1) * (a - 0.06) + 0.05 * sway, -1.0 + 1.9 * hh, r * 0.62, glow, 0, 1, st, hue);
       else if (form === 4) {
         // out from the middle instead of up; pitch runs around, low at the bottom on both sides meeting high at the top
         const side = i % 2 ? 1 : -1, w = -Math.PI / 2 + side * Math.PI * (0.03 + 0.94 * u) + 0.05 * sway, R = 0.20 + (Math.min(1, port ? a * 0.98 : 1) - 0.30) * Math.max(0, hh) * 0.95;
-        put(Math.cos(w) * R, Math.sin(w) * R, r * 0.72, glow, Math.cos(w), Math.sin(w), st, u);
-      } else put((pi * 2 - 1) * (a - 0.12) + 0.03 * sway, 1.02 - 1.55 * hh, r * 0.86, glow, 0, 1, 1 + (st - 1) * 1.8, u);
+        put(Math.cos(w) * R, Math.sin(w) * R, r * 0.72, glow, Math.cos(w), Math.sin(w), st, hue);
+      } else put((x0 * 2 - 1) * (a - 0.12) + 0.03 * sway, 1.02 - 1.6 * hh, r * 0.85, glow, 0, -1, 0.2 + 1.3 * Math.max(0, hh) + Math.max(0, st), hue);
     }
     const c = this.pal.colors.map(lin), p = this.p.use(), z = 1 / (P.zoom * (f.orbit.zoom ?? 1)), low = 0.85 + 0.15 * H.low;
     p.f('uV', a, 2 / this.hOf(out), 1.1 + 2.6 * (1 - P.stick), z)
@@ -172,11 +178,11 @@ export const lava: ArtworkDef = {
   finish: { grain: 0.035, bloom: 0.1, vignette: 0.18, lift: [0.002, 0.002, 0.003], gain: [1, 1, 1], gamma: 1, saturation: 1.05 },
   create: (ctx) => new Lava(ctx, palettes[0]),
   variants: [
-    { name: 'Tank', params: { form: 0, count: 16 }, palette: 'ember' },
+    { name: 'Tank', params: { form: 0, count: 15, wax: 0.75, stick: 0.65 }, palette: 'ember' },
     { name: 'Column', params: { form: 1, count: 12, wax: 0.6 }, palette: 'lagoon' },
-    { name: 'Sun', params: { form: 4, count: 22 }, palette: 'apricot' },
-    { name: 'Wall', params: { form: 2, count: 28, stick: 0.55 }, palette: 'honey' },
-    { name: 'Drips', params: { form: 5, count: 18 }, palette: 'jade' },
-    { name: 'Beads', params: { form: 3, count: 36, stick: 0.35 }, palette: 'dusk' },
+    { name: 'Sun', params: { form: 4, count: 22, wax: 0.65, stick: 0.6 }, palette: 'apricot' },
+    { name: 'Wall', params: { form: 2, count: 24, wax: 0.5, stick: 0.85 }, palette: 'dusk' },
+    { name: 'Drips', params: { form: 5, count: 14, wax: 0.7, stick: 0.7 }, palette: 'honey' },
+    { name: 'Beads', params: { form: 3, count: 30, stick: 0.4 }, palette: 'jade' },
   ],
 };

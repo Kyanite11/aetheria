@@ -14,7 +14,7 @@ const palettes: Palette[] = [
   { id: 'peacock', name: 'Peacock', colors: ['#04090e', '#0d5c8c', '#17b8a0', '#bff5cf', '#e6fff2'], dark: true },
   { id: 'amethyst', name: 'Amethyst', colors: ['#08060f', '#4a2f9e', '#b45fd0', '#ffc2d6', '#ffe3c4'], dark: true },
   { id: 'ivory', name: 'Ivory', colors: ['#0b0a09', '#7d5a3a', '#cfa36c', '#f7e8cf', '#fff6e4'], dark: true },
-  { id: 'moonstone', name: 'Moonstone', colors: ['#05080d', '#2b4c80', '#7fb0dc', '#e6f1f7', '#ffffff'], dark: true },
+  { id: 'moonstone', name: 'Moonstone', colors: ['#04070e', '#1c469c', '#4fa2e2', '#d3e9ff', '#ffffff'], dark: true },
   { id: 'garnet', name: 'Garnet and jade', colors: ['#080a08', '#8f2036', '#2f9c74', '#f4c088', '#ffd6a8'], dark: true },
 ];
 
@@ -31,7 +31,7 @@ vec2 light(float n) { float x = clamp(n - uLevel0, 0.0, ${LEVELS - 1}.0); int i 
 float pitch(float n) { return 1.0 - exp(-max(n - uLevel0, 0.0) / uLevels); }
 // deep color for what is unlit, so nothing turns gray
 vec3 deep(vec3 c) { float m = max(max(c.r, max(c.g, c.b)), 0.05); vec3 k = c / m; return c * k * sqrt(k); }
-vec3 ramp(float x) { return x < 0.5 ? mix(uA, uB, smoothstep(0.0, 0.5, x)) : mix(uB, uD, 0.8 * smoothstep(0.5, 1.0, x)); }
+vec3 ramp(float x) { return x < 0.5 ? mix(uA, uB, smoothstep(0.0, 0.5, x)) : mix(uB, uD, 0.6 * smoothstep(0.5, 1.0, x)); }
 // coverage of a line: distance and half width in pixels; thin lines get fainter instead of breaking up
 float cov(float d, float w) { float k = min(1.0, w / 0.6); w = max(w, 0.6); return k * (1.0 - smoothstep(w - 0.6, w + 0.6, abs(d))); }
 const vec3 SUN = vec3(-0.48, 0.62, 0.62);
@@ -195,7 +195,6 @@ void main() {
 // at each joint, (x, y) the heart, `r` how far from it c circles (1 = the edge, where everything unravels).
 interface Bud { per: number; x: number; y: number; r: number; size: number }
 const BUDS: Bud[] = [
-  { per: 2, x: -1, y: 0, r: 0.62, size: 0.66 },
   { per: 3, x: -0.1226, y: 0.7449, r: 0.6, size: 1 },
   { per: 1, x: 0, y: 0, r: 0.9, size: 1.2 },
 ];
@@ -255,7 +254,7 @@ const WALK = (() => {
   return { d, N: n.map((v, i) => (v - (i === 0 || i === 6 ? ch : 0)) / sh) };
 })();
 
-const FORMS = ['Cathedral', 'Spiral', 'Whirlpools', 'Rose window'];
+const FORMS = ['Spiral', 'Whirlpools', 'Rose window'];
 
 class Julia implements ArtworkInstance {
   private p: Program; private pc: Program;
@@ -294,13 +293,13 @@ class Julia implements ArtworkInstance {
     const port = this.w < this.h, small = Math.min(this.w, this.h), c = this.pal.colors.map(lin);
     const common = (p: Program, rot: number, s: number, level0: number) => {
       p.use().f('uRes', this.w, this.h).f('uView', Math.cos(rot) * s, Math.sin(rot) * s, 0, 2 / small).f('uLevel0', level0).f('uLevels', spread)
-        .f('uFill', 0.4 + 1.6 * P.fill).f('uLace', form === 3 ? 0.35 + 1.3 * P.thread : 0.25 + 0.75 * P.thread)
+        .f('uFill', 0.4 + 1.6 * P.fill).f('uLace', form === 2 ? 0.35 + 1.3 * P.thread : 0.25 + 0.75 * P.thread)
         .v3('uBg', c[0]).v3('uA', c[1]).v3('uB', c[2]).v3('uD', c[3]).v3('uE', c[4]);
       gl.uniform2fv(p.loc('uL[0]'), this.L);
       return p;
     };
     const turn = (P.turn * Math.PI) / 180, zoom = P.zoom * (f.orbit.zoom ?? 1);
-    if (form === 3) {
+    if (form === 2) {
       this.flow = (this.flow + pace * speed * 0.022) % 1;
       const d = (this.flow - 0.5) * WALK.d, ch = Math.cosh(d), sh = Math.sinh(d), m = WALK.N.map((v, i) => v * sh + (i === 0 || i === 6 ? ch : 0));
       common(this.pc, turn + this.turn * 0.6, 1.06 / zoom, 0).f('uM0', m[0], m[1], m[2], m[3]).f('uM1', m[4], m[5], m[6], m[7])
@@ -308,7 +307,7 @@ class Julia implements ArtworkInstance {
       blit(gl, out);
       return;
     }
-    const bud = BUDS[form], dive = form === 1, arg = this.arg + P.shape * 2 * Math.PI;
+    const bud = BUDS[form], dive = form === 0, arg = this.arg + P.shape * 2 * Math.PI;
     if (this.which !== form) { this.which = form; this.heart = new Heart(bud, arg); }
     const Q = this.heart!; Q.go(bud.r, arg);
     const la = Math.log(bud.r), lx = Q.lx, ly = Q.ly;
@@ -332,7 +331,7 @@ class Julia implements ArtworkInstance {
     const ux = zx - Q.zx, uy = zy - Q.zy, kx = 1 + bx * ux - by * uy, ky = bx * uy + by * ux, cross = Math.hypot(ux, uy) * Math.hypot(kx, ky) * Math.exp(-la * n / bud.per);
     const o = dive ? inner : outer;
     common(this.p, rot, s, level0).f('uFix', o[0], o[1]).f('uLam', 2 * o[0], 2 * o[1]).f('uOff', o[0] * off, o[1] * off)
-      .f('uW0', Q.zx, Q.zy).f('uBend', bx, by).f('uK', la, Math.atan2(ly, lx), eps, cross).f('uPer', bud.per).i('uIter', dive ? 170 : form === 2 ? 180 : 110)
+      .f('uW0', Q.zx, Q.zy).f('uBend', bx, by).f('uK', la, Math.atan2(ly, lx), eps, cross).f('uPer', bud.per).i('uIter', dive ? 170 : 180)
       .f('uRelief', 0.2 + 1.6 * P.relief).f('uArms', Math.round(P.arms)).f('uTwist', P.twist).f('uSpin', this.breath * 0.03).f('uOut', dive ? level0 + 3 : 0)
       .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
     blit(gl, out);
@@ -346,24 +345,24 @@ export const julia: ArtworkDef = {
   blurb: 'A Julia set drawn in pearls and fine thread, slowly unfolding. Bass lights the big outer pieces and highs the finest lace; a struck note sends light inward along the arms.',
   palettes, roles: ['Background', 'Outer (bass)', 'Middle', 'Inner (highs)', 'Struck'], tint: 2,
   controls: [
-    { id: 'form', label: 'Form', hint: 'What is drawn', min: 0, max: 3, step: 1, default: 2, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
-    { id: 'shape', label: 'Shape', hint: 'Which of the endless shapes you see. It keeps changing slowly from there', min: 0, max: 1, step: 0.001, default: 0.38, when: is(0, 1, 2) },
+    { id: 'form', label: 'Form', hint: 'What is drawn', min: 0, max: 2, step: 1, default: 1, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
+    { id: 'shape', label: 'Shape', hint: 'Which of the endless shapes you see. It keeps changing slowly from there', min: 0, max: 1, step: 0.001, default: 0.38, when: is(0, 1) },
     { id: 'change', label: 'Change', hint: 'How fast the shape unfolds', min: 0, max: 1, step: 0.01, default: 0.45 },
-    { id: 'relief', label: 'Relief', hint: 'How deep the arms are cut', min: 0, max: 1, step: 0.01, default: 0.5, when: is(0, 1, 2) },
+    { id: 'relief', label: 'Relief', hint: 'How deep the arms are cut', min: 0, max: 1, step: 0.01, default: 0.5, when: is(0, 1) },
     { id: 'arms', label: 'Arms', hint: 'How many arms wind into each eye', min: 2, max: 14, step: 1, default: 8 },
     { id: 'twist', label: 'Twist', hint: 'How tightly the arms wind: straight petals at one end, long spirals at the other', min: 0, max: 4, step: 0.01, default: 2.2 },
     { id: 'thread', label: 'Thread', hint: 'How bright the fine outlines are', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'fill', label: 'Color', hint: 'How much color the stones keep while they are silent', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'depth', label: 'Depth', hint: 'How deep into the small stones the high notes reach', min: 0, max: 1, step: 0.01, default: 0.45, when: is(3) },
-    { id: 'zoom', label: 'Zoom', hint: 'Closer or farther away', min: 0.75, max: 2.2, step: 0.01, default: 1, group: 'camera' },
+    { id: 'depth', label: 'Depth', hint: 'How deep into the small stones the high notes reach', min: 0, max: 1, step: 0.01, default: 0.45, when: is(2) },
+    { id: 'zoom', label: 'Zoom', hint: 'Closer or farther away', min: 0.75, max: 3, step: 0.01, default: 1, group: 'camera' },
     { id: 'turn', label: 'Turn', hint: 'Turns the picture', min: -180, max: 180, step: 1, default: 0, group: 'camera', format: (v) => Math.round(v) + '°' },
   ],
   finish: { grain: 0.035, bloom: 0.1, vignette: 0.2, lift: [0.002, 0.002, 0.003], gain: [1, 1, 1], gamma: 1, saturation: 1.05 },
   create: (ctx) => new Julia(ctx, palettes[0]),
   variants: [
-    { name: 'Whirlpools', params: { form: 2, shape: 0.38 }, palette: 'amethyst' },
-    { name: 'Spiral', params: { form: 1, shape: 0.4, arms: 5, twist: 1.2 }, palette: 'peacock' },
-    { name: 'Cathedral', params: { form: 0, shape: 0.25, arms: 12, twist: 0 }, palette: 'ivory' },
-    { name: 'Rose window', params: { form: 3, arms: 6, twist: 1 }, palette: 'lacquer' },
+    { name: 'Whirlpools', params: { form: 1, shape: 0.38 }, palette: 'amethyst' },
+    { name: 'Spiral', params: { form: 0, shape: 0.4, arms: 5, twist: 1.2 }, palette: 'peacock' },
+    { name: 'Rose window', params: { form: 2, arms: 6, twist: 1 }, palette: 'lacquer' },
+    { name: 'Marble', params: { form: 1, shape: 0.64, arms: 5, twist: 3.4, zoom: 2.5, relief: 0.7 }, palette: 'moonstone' },
   ],
 };
