@@ -26,7 +26,7 @@ const palettes: Palette[] = [
   { id: 'nettle', name: 'Sea nettle', colors: ['#04152c', '#2c69ad', '#f0953f', '#ffc46a', '#ffd9b0', '#fff0c4'], dark: true },
   { id: 'moon', name: 'Moon jelly', colors: ['#050b1c', '#4a6fb0', '#a9c4f2', '#d3c8ff', '#f0b8e0', '#eef4ff'], dark: true },
   { id: 'rose', name: 'Rose', colors: ['#14071c', '#7a3f86', '#f08aa8', '#c98cf0', '#ffc09a', '#ffe6cf'], dark: true },
-  { id: 'crystal', name: 'Crystal Jellies', colors: ['#021513', '#2b8a78', '#8fdcc8', '#7fb6e8', '#c9f0b0', '#d8ffb8'], dark: true },
+  { id: 'crystal', name: 'Crystal', colors: ['#021513', '#2b8a78', '#8fdcc8', '#7fb6e8', '#c9f0b0', '#d8ffb8'], dark: true },
   { id: 'crimson', name: 'Deep red', colors: ['#0a0a12', '#4a5a78', '#e0573f', '#f0a05a', '#ffc7a0', '#ffe9c8'], dark: true },
 ];
 
