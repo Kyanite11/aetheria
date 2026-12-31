@@ -322,12 +322,14 @@ class Crystals implements ArtworkInstance {
     const H = this.hear, dt = Math.min(0.05, f.realDt);
     H.update(f);
     // the front of the climbing light is soft: a fast but rounded attack
-    const q = 1 - Math.exp(-dt / 0.05), a = this.soft1, b = this.soft;
+    const q = 1 - Math.exp(-dt / 0.05), a = this.soft1, b = this.soft, rest = f.rest ?? 0;
     for (let k = 0; k < BANDS; k++) {
-      a.hit[k] += (H.hit[k] - a.hit[k]) * q; a.spec[k] += (H.spec[k] - a.spec[k]) * q;
+      // in silence a slow, faint light keeps wandering up and down the scale
+      const idle = rest * (0.15 + 0.27 * (0.5 + 0.5 * Math.sin(k * 0.2 - this.t * 0.5)) ** 2);
+      a.hit[k] += (Math.max(H.hit[k], idle) - a.hit[k]) * q; a.spec[k] += (H.spec[k] - a.spec[k]) * q;
       b.hit[k] += (a.hit[k] - b.hit[k]) * q; b.spec[k] += (a.spec[k] - b.spec[k]) * q;
       // each pitch grows on a spring: quick up, a small overshoot, a slow settle
-      const want = Math.min(1, 0.75 * H.spec[k] + 0.45 * H.hit[k]), up = want > this.g[k], w = up ? 15 : 5.5, z = up ? 0.7 : 0.95;
+      const want = Math.max(idle * 0.9, Math.min(1, 0.75 * H.spec[k] + 0.45 * H.hit[k])), up = want > this.g[k], w = up ? 15 : 5.5, z = up ? 0.7 : 0.95;
       this.gv[k] += ((want - this.g[k]) * w * w - 2 * z * w * this.gv[k]) * dt;
       this.g[k] = clamp(this.g[k] + this.gv[k] * dt, -0.1, 1.25);
     }
@@ -367,7 +369,7 @@ class Crystals implements ArtworkInstance {
     }
 
     // camera, one framing per form
-    const oy = f.orbit.yaw, op = f.orbit.pitch, zoom = lerp(0.72, 1.5, P.zoom ?? 0.5) * (f.orbit.zoom ?? 1), tilt = P.tilt ?? 0.4, wide = f.aspect;
+    const oy = f.orbit.yaw, op = f.orbit.pitch, zoom = lerp(0.78, 1.35, P.zoom ?? 0.51) * (f.orbit.zoom ?? 1), tilt = P.tilt ?? 0.4, wide = f.aspect;
     let fov = 0.92, eye: V3 = [0, 0, 1], at: V3 = [0, 0, 0], ya = 0, ti = 0, ro = 0;
     const back = (half: number, halfW: number, z: number) => Math.max(half, halfW / wide) / (Math.tan(fov / 2) * z);
     if (form === PLANET) { eye = [0, 0.12, back(1.95, 1.75, zoom) + 0.35]; at = [0, 0.12, 0]; ya = this.yaw + oy; ti = lerp(-0.2, 1.1, tilt) + op; }
@@ -380,13 +382,13 @@ class Crystals implements ArtworkInstance {
       eye = [0.1 * Math.sin(this.t * 0.09), 0.08 * Math.sin(this.t * 0.12), -0.05]; at = [eye[0] + Math.sin(y), eye[1] + p, eye[2] - Math.cos(y)];
     } else if (form === POINT) { fov = 0.62; at = [0, -0.12, 0]; eye = [0, -0.12, back(1.72, 1.3, zoom)]; ya = this.yaw * 0.8 + oy; ti = lerp(-0.05, 0.75, tilt) + clamp(op, -0.5, 0.9); }
     else if (form === CROWN) { fov = 0.62; at = [0, 0.14, 0]; eye = orbitEye(at, back(1.62, 1.95, zoom), 0, clamp(lerp(0.16, 1.05, tilt) + op, 0.1, 1.45)); ya = oy + 0.5 * Math.sin(this.t * 0.04); }
-    else { fov = 0.62; eye = [0, 0, back(1.95, 1.85, zoom)]; ya = 0.55 * Math.sin(this.t * 0.13) + oy; ti = (tilt - 0.4) * 1.6 + 0.3 * Math.sin(this.t * 0.1 + 1) + op; ro = this.yaw * 0.7; }
+    else { fov = 0.62; eye = [0, 0, back(1.95, 1.85, zoom)]; ya = 0.55 * Math.sin(this.t * 0.13) + oy; ti = (tilt - 0.4) * 1.2 + 0.3 * Math.sin(this.t * 0.1 + 1) + op; ro = this.yaw * 0.7; }
     const near = form === CAVE ? 0.02 : 0.1, vp = mul(perspective(fov, wide, near, 40), lookAt(eye, at));
     // turn: roll in the picture plane, then yaw, then tilt
     const cy = Math.cos(ya), sy = Math.sin(ya), cx = Math.cos(ti), sx = Math.sin(ti), cz = Math.cos(ro), sz = Math.sin(ro);
     const X: V3 = [cy, sx * sy, -cx * sy], Y: V3 = [0, cx, sx], Z: V3 = [sy, -sx * cy, cx * cy];
     const rot = new Float32Array([...mixc((i) => X[i] * cz + Y[i] * sz), ...mixc((i) => Y[i] * cz - X[i] * sz), ...Z]);
-    const hazeK = form === CAVE ? 0.5 : form === CROWN ? 0.35 / Math.hypot(...eye) : 0, sharp = lerp(0.75, 2.3, P.sharp ?? 0.4), inner = lerp(0.2, 1.8, P.inner ?? 0.5);
+    const hazeK = form === CAVE ? 0.5 : form === CROWN ? 0.35 / Math.hypot(...eye) : 0, sharp = lerp(0.75, 2.3, P.sharp ?? 0.4), inner = lerp(0.2, 1.5, P.inner ?? 0.62);
     const pxA = 2 * Math.tan(fov / 2) / rt.h;
 
     rt.begin(0, 0, 0, 1);
@@ -398,7 +400,7 @@ class Crystals implements ArtworkInstance {
     const place = (p: Program, flip: number) => {
       this.shapes.bind(p.use().tex('uBand', this.band), sharp);
       setM4(gl, p.loc('uVP'), vp); gl.uniformMatrix3fv(p.loc('uRot'), false, rot);
-      p.v3('uEye', eye).f('uHeight', lerp(0.45, 1.65, P.height ?? 0.5)).f('uReach', lerp(0.25, 1.5, P.reach ?? 0.5)).f('uCount', lerp(0.12, 1.06, P.count ?? 0.7)).f('uThick', lerp(0.6, 1.6, P.thick ?? 0.4))
+      p.v3('uEye', eye).f('uHeight', lerp(0.62, 1.65, P.height ?? 0.42)).f('uReach', lerp(0.25, 1.3, P.reach ?? 0.6)).f('uCount', lerp(form === CAVE ? 0.55 : 0.34, 1.06, P.count ?? 0.67)).f('uThick', lerp(0.6, 1.6, P.thick ?? 0.4))
         .f('uHide', form === PLANET ? 0.97 : 0).f('uWrap', form === CAVE ? RUN : 0).f('uTravel', this.fly).f('uFlip', flip).f('uFar', form === CAVE ? 0.16 : 0);
       return p;
     };
@@ -450,13 +452,13 @@ export const crystals: ArtworkDef = {
   tint: 2,
   controls: [
     { id: 'form', label: 'Form', hint: 'How the crystals have grown', min: 0, max: 5, step: 1, default: 0, hidden: true },
-    { id: 'count', label: 'Crystals', hint: 'How many have grown', min: 0, max: 1, step: 0.01, default: 0.75 },
-    { id: 'height', label: 'Height', hint: 'Short stubs to tall spires', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'count', label: 'Crystals', hint: 'How many have grown', min: 0, max: 1, step: 0.01, default: 0.67 },
+    { id: 'height', label: 'Height', hint: 'Short stubs to tall spires', min: 0, max: 1, step: 0.01, default: 0.42 },
     { id: 'sharp', label: 'Sharpness', hint: 'Blunt tips to long needles', min: 0, max: 1, step: 0.01, default: 0.4 },
     { id: 'clear', label: 'Clarity', hint: 'Cloudy mineral to clear glass', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'inner', label: 'Inner light', hint: 'How brightly a note glows inside its crystals', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'reach', label: 'Growth', hint: 'How far a crystal grows when its note plays', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'zoom', label: 'Zoom', hint: 'How close the camera is', min: 0, max: 1, step: 0.01, default: 0.45, group: 'camera' },
+    { id: 'inner', label: 'Inner light', hint: 'How brightly a note glows inside its crystals', min: 0, max: 1, step: 0.01, default: 0.62 },
+    { id: 'reach', label: 'Growth', hint: 'How far a crystal grows when its note plays', min: 0, max: 1, step: 0.01, default: 0.6 },
+    { id: 'zoom', label: 'Zoom', hint: 'How close the camera is', min: 0, max: 1, step: 0.01, default: 0.51, group: 'camera' },
     { id: 'tilt', label: 'Tilt', hint: 'Look from the side or onto the top', min: 0, max: 1, step: 0.01, default: 0.4, group: 'camera' },
   ],
   finish: { grain: 0.03, bloom: 0.09, vignette: 0.2, lift: [0.003, 0.003, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
