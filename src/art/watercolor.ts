@@ -158,6 +158,20 @@ class MRT {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   bind() { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, this.w, this.h); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); }
+  /** The painting so far, taken over from a sheet of another size (the app may change resolution while it plays). */
+  take(from: MRT) {
+    const gl = this.gl, C = gl.COLOR_ATTACHMENT0;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.fbo);
+    for (let i = 0; i < 2; i++) {
+      gl.readBuffer(C + i);
+      gl.drawBuffers(i ? [gl.NONE, C + 1] : [C, gl.NONE]);
+      gl.blitFramebuffer(0, 0, from.w, from.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    }
+    gl.readBuffer(C);
+    gl.drawBuffers([C, C + 1]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
   dispose() { const gl = this.gl; for (const t of this.tex) gl.deleteTexture(t); gl.deleteFramebuffer(this.fbo); }
 }
 
@@ -218,6 +232,7 @@ class Watercolor implements ArtworkInstance {
   private pending: { x0: number; y0: number; x1: number; y1: number; r: number; water: number; pig: number[]; dry: number; along: number }[] = [];
   private t = 0;
   private dirty = true;
+  private grain = Math.random() * 10;
   private jobs: Job[] = [];
   private sites: Site[] = [];
   private form = -1;
@@ -239,8 +254,10 @@ class Watercolor implements ArtworkInstance {
     const k = Math.min(perCss / Math.max(pxPerCss, 1e-3), 0.8);
     const sw = Math.max(64, Math.round(w * k)), sh = Math.max(64, Math.round(h * k));
     if (!this.a || this.a.w !== sw || this.a.h !== sh) {
-      this.a?.dispose(); this.b?.dispose();
+      const old = this.a;
+      this.b?.dispose();
       this.a = new MRT(gl, sw, sh, this.ctx.caps.floatRT);
+      if (old) { if (Math.abs(old.w / old.h - w / h) < 0.02) this.a.take(old); old.dispose(); }
       this.b = new MRT(gl, sw, sh, this.ctx.caps.floatRT);
     }
     this.dirty = true;
@@ -518,7 +535,7 @@ class Watercolor implements ArtworkInstance {
     this.t += f.dt;
     const lively = 0.4 + f.shared.lively * 1.2;
     this.sizeK = f.params.size ?? 1;
-    if (this.dirty) { this.pPaper.use().f('uPx', this.px).f('uSeed', Math.random() * 10); blit(gl, this.paper); this.dirty = false; }
+    if (this.dirty) { this.pPaper.use().f('uPx', this.px).f('uSeed', this.grain); blit(gl, this.paper); this.dirty = false; }
     // a new composition when the form changes, or once the old one has bloomed and is fading
     const form = Math.round(f.params.form ?? 0);
     // a new subject starts a fresh sheet; otherwise the painting keeps growing, an element at a time
