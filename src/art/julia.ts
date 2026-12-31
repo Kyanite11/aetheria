@@ -133,7 +133,7 @@ void main() {
     scale = mix(scale, pearl(er * q.y + et * q.x, c0, l0) * f0, drop * (uForm > 0.5 ? 0.0 : 1.0));
     if (uForm > 0.5) scale += f0 * drop * (1.0 - qr * qr) * mix(c0, uE, 0.4) * (0.25 * l0.x + 1.1 * l0.y);
     // too fine to draw: the same light, averaged
-    vec3 avg = d0 * 0.05 + mix(d0, c0, clamp(l0.x + l0.y, 0.0, 1.0)) * (0.30 * l0.x + 0.40 * l0.y);
+    vec3 avg = d0 * 0.05 + mix(d0, c0, clamp(l0.x + l0.y, 0.0, 1.0)) * (0.22 * l0.x + 0.32 * l0.y);
     col += mix(avg, scale, fine);
   }
   fragColor = vec4(col * T + pearls, 1.0);
@@ -275,13 +275,18 @@ class Julia implements ArtworkInstance {
     const spread = 4.5 + 8 * P.depth;
     // struck notes light their level, and the light runs on inward
     const go = 8 * f.dt, die = Math.exp(-f.dt / 0.75), W = this.W, N = this.W2;
+    // measured against everything else that is sounding, so a full band lights its peaks and not the whole picture
+    let mh = 0, ms = 0;
+    for (let k = 0; k < 64; k++) { mh += H.hit[k] / 64; ms += H.spec[k] / 64; }
+    const up = 1 - Math.exp(-f.realDt / 0.055), gs = 1 / (1 + 2.2 * Math.max(0, ms - 0.18));
     for (let i = 0; i < LEVELS; i++) {
       const x = Math.max(0, i - go), j = Math.floor(x), t = x - j, pi = 1 - Math.exp(-i / spread), h = H.hitAt(pi);
       const v = (W[j] * (1 - t) + W[Math.min(LEVELS - 1, j + 1)] * t) * die;
-      N[i] = Math.max(v, Math.max(0, h - 0.28) * 1.9);
+      const hit = Math.min(1, Math.max(0, h - 0.24 - 0.75 * mh) * 2.1);
+      N[i] = hit > v ? v + (hit - v) * up : v;
       // at rest a slow light keeps wandering inward
       const calm = rest * 0.26 * Math.pow(0.5 + 0.5 * Math.sin(i * 0.55 - this.breath * 0.5), 3);
-      this.L[i * 2] = Math.pow(H.at(pi), 2) * 1.35 + calm; this.L[i * 2 + 1] = N[i];
+      this.L[i * 2] = Math.pow(Math.max(0, H.at(pi) - 0.35 * ms), 1.7) * 1.35 * gs + calm; this.L[i * 2 + 1] = N[i];
     }
     this.W = N; this.W2 = W;
     const port = this.w < this.h, small = Math.min(this.w, this.h), c = this.pal.colors.map(lin);
