@@ -128,7 +128,7 @@ void main() {
       vec3 c = tone(pitch);
       surf = uStone * (0.04 + 0.10 * n * n) * (uSky * 0.6 + uBg) + c * lit * (0.22 + 0.78 * lim) * (0.45 + 0.75 * p.y / max(hgt, 0.2)) * 1.1 + mix(c, vec3(1.0, 0.95, 0.88), 0.4) * crest * lim * (0.35 + 0.9 * m.g);
       inner = vec3(0.0);
-      glow = c * exp(-max(d, 0.0) * 5.0) * (1.0 - smoothstep(-0.2, 0.5, p.y - hgt)) * (0.10 + 0.30 * m.g);
+      glow = c * exp(-max(d, 0.0) * 5.0) * (1.0 - smoothstep(-0.2, 0.5, p.y - hgt)) * (0.10 + 0.30 * m.g) * smoothstep(-0.02, 0.5, p.y);
     } else {
       float splay = uForm == 0 ? 0.20 : 0.0;
       A = outline(p, splay); B = outline(p2, 0.0);
@@ -335,7 +335,7 @@ class Hallway implements ArtworkInstance {
     this.p.use().tex('uMusic', this.light.tex).f('uHead', ...this.light.head)
       .i('uForm', form).i('uN', this.ctx.preview ? 14 : 22).f('uAspect', f.aspect).f('uFov', fov).f('uPx', (2 * fov) / f.height)
       .f('uFirst', first).f('uIdx', idx % 1000).f('uBay', bay).f('uThick', thick).f('uWave', 2.5 + 11 * (P.wave ?? 0.4))
-      .f('uHaze', (0.03 + 0.16 * (P.haze ?? 0.4)) * (form === 3 ? 1.7 : 1)).f('uGloss', P.reflect ?? 0.6).f('uTime', f.time).f('uIdle', 0.03 + 0.02 * H.energy)
+      .f('uHaze', (0.03 + 0.16 * (P.haze ?? 0.4)) * (form === 3 ? 1.7 : 1)).f('uGloss', P.reflect ?? 0.6).f('uTime', f.time).f('uIdle', 0.03 + 0.02 * H.energy + 0.08 * (f.rest ?? 0))
       .f('uNarrow', 0.78 + 0.5 * (P.width ?? 0.45))
       .f('uRo', sw * 0.22 * Math.sin(this.sway), eye + sw * 0.03 * Math.sin(this.sway * 1.7), 0)
       .f('uTurn', -sw * 0.07 * Math.sin(this.sway + 0.5), (1.02 - eye) * 0.12 + 0.05, sw * 0.02 * Math.sin(this.sway * 0.8))
@@ -353,7 +353,10 @@ class Hallway implements ArtworkInstance {
       const k0 = Math.max(0, Math.floor(pitch * 63 - 2.6)), k1 = Math.min(63, k0 + 5);
       let v = 0, h = 0;
       for (let k = k0; k <= k1; k++) { v = Math.max(v, H.spec[k]); h = Math.max(h, H.hit[k]); }
-      const x = Math.min(1, Math.max(0, v - 0.16) / 0.72), t = Math.min(1, x * x * (3 - 2 * x) * 0.85 + 0.35 * h);
+      const x = Math.min(1, Math.max(0, v - 0.16) / 0.72);
+      // without music a slow wave of light still wanders down the hall
+      const calm = 0.42 * (f.rest ?? 0) * Math.pow(0.5 + 0.5 * Math.sin(this.sway * 2.4 - (i + idx) * 0.8 - s * 0.5), 2);
+      const t = Math.max(calm, Math.min(1, x * x * (3 - 2 * x) * 0.85 + 0.35 * h));
       D[o] = env(D[o], t, f.realDt, 0.10, 0.8);
       D[o + 1] = env(D[o + 1], 0.10 + 0.95 * t + 0.2 * h, f.realDt, 0.09, 0.9);
       D[o + 2] = env(D[o + 2], h, f.realDt, 0.03, 0.6);
