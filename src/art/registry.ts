@@ -13,6 +13,7 @@ import { fluid } from './fluid';
 import { medusa } from './medusa';
 import { mesh } from './meshgrid';
 import { hallway } from './hallway';
+import { crystals } from './crystals';
 import { spectrum } from './spectrum';
 import { studio } from './studio';
 import { orbits } from './orbits';
@@ -56,7 +57,7 @@ export const ARTWORKS: ArtworkDef[] = [
   // Cosmos
   tunnel, rings, singularity, binary, corona, warp,
   // Form
-  orb, ferrofluid, bounce, hallway,
+  orb, crystals, ferrofluid, bounce, hallway,
   // Painterly
   impression, nocturne, watercolor, sumi,
   // Poster
