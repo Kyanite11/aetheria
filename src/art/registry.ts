@@ -36,6 +36,8 @@ import { rings } from './rings';
 import { warp } from './warp';
 import { corona } from './corona';
 import { binary } from './binary';
+import { iris } from './iris';
+import { silk } from './silk';
 import { kaleido } from './kaleido';
 import { lightfall } from './lightfall';
 import { mandala } from './mandala';
@@ -49,7 +51,7 @@ import { watercolor } from './watercolor';
 // Gallery order: groups from the most loved and most alive down to the analyzers; favourites lead each group.
 export const ARTWORKS: ArtworkDef[] = [
   // Flow
-  fluid, lightfall, kaleido, mandala, cymatics, embers,
+  fluid, lightfall, silk, kaleido, mandala, cymatics, embers,
   // Living Light
   medusa,
   // Line
@@ -57,7 +59,7 @@ export const ARTWORKS: ArtworkDef[] = [
   // Cosmos
   tunnel, rings, singularity, binary, corona, warp,
   // Form
-  orb, crystals, ferrofluid, bounce, hallway,
+  orb, crystals, iris, ferrofluid, bounce, hallway,
   // Painterly
   impression, nocturne, watercolor, sumi,
   // Poster
