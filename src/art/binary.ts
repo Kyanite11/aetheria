@@ -418,7 +418,7 @@ const SCENES: Scene[] = [
   // a pulsar and its companion
   { a: 3.0, r: [0.62, 0.11, 0], white: [0, 1, 0], size: [0.6, 0.3, 1], merge: 0, twist: 0.75, gas: 0, disk: [1, 0.3], turns: 3, beam: 1, depth: 1.05, tilt: 0.34, dist: 9.0, waves: 0.9, reach: 7.5, spin: 0.8 },
   // so close that they share one atmosphere
-  { a: 1.42, r: [0.86, 0.68, 0], white: [0, 0.04, 0], size: [0.85, 0.75, 1], merge: 0.62, twist: 0.95, gas: 0, disk: [1, 0.3], turns: 3, beam: 0, depth: 1.2, tilt: 0.36, dist: 8.4, waves: 1.05, reach: 7, spin: 1.35 },
+  { a: 1.62, r: [0.84, 0.66, 0], white: [0, 0.04, 0], size: [0.85, 0.75, 1], merge: 0.75, twist: 0.95, gas: 0, disk: [1, 0.3], turns: 3, beam: 0, depth: 1.2, tilt: 0.36, dist: 8.4, waves: 1.05, reach: 7, spin: 1.35 },
   // a close pair and a third star further out
   { a: 1.75, r: [0.5, 0.4, 0.3], white: [0, 0.05, 0.2], size: [0.5, 0.45, 0.42], merge: 0, twist: 0.8, gas: 0, disk: [0.6, 0.3], turns: 2, beam: 0, depth: 0.95, tilt: 0.5, dist: 9.8, waves: 0.95, reach: 8, spin: 1.25 },
   // two small heavy stars falling toward each other, seen from higher up: the waves are the picture
@@ -455,6 +455,11 @@ class Binary implements ArtworkInstance {
     this.pDipole = ctx.program('binary.dipole', THREAD_F, DIPOLE);
     this.trail = new Trail(ctx.gl, 256);
     this.waveTrail = new Trail(ctx.gl, 1024);
+    // space is never flat: old, gentle waves are already on their way out when the picture opens
+    for (let i = 0; i < 1000; i++) {
+      for (let k = 0; k < SPEC_N; k++) this.soft.spec[k] = 0.16 + 0.14 * Math.sin(i * 0.075 + 0.8 * Math.sin(k * 0.09)) * Math.sin(k * 0.11 + i * 0.012);
+      this.waveTrail.push(this.soft as unknown as Hear, 1 / 60);
+    }
     this.vao = ctx.gl.createVertexArray()!;
   }
   resize() {}
