@@ -11,7 +11,7 @@ import { PRELUDE, Target, blit, type GL, type Program } from '../../gl/core';
 import type { ArtContext } from '../types';
 
 /** Start of a line's vertex shader. gl_InstanceID is the line, `lineU()` the place along it (0..1), `lineSide()` the edge. */
-export const SILK_VERT = `#version 300 es
+export const LINE_VERT = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -39,7 +39,7 @@ void silk(vec2 p, vec2 tang, float hw, float blur, float swing, float light, vec
 }
 `;
 
-export const SILK_FRAG = PRELUDE.replace('in vec2 vUv;', 'in vec4 vLine;\nin vec3 vCol;') + `
+export const LINE_FRAG = PRELUDE.replace('in vec2 vUv;', 'in vec4 vLine;\nin vec3 vCol;') + `
 void main() {
   float x = vLine.x / vLine.y;
   float k = max(1.0 - x * x, 0.0);
@@ -70,8 +70,8 @@ void main() {
   fragColor = vec4(col * (1.0 - lit * 0.8) + c * 0.94, 1.0);
 }`;
 
-/** One kind of line: `verts` is the body of the vertex shader after SILK_VERT (its own uniforms and a main that calls silk()). */
-export class Silk {
+/** One kind of line: `verts` is the body of the vertex shader after LINE_VERT (its own uniforms and a main that calls silk()). */
+export class LightLines {
   private p: Program;
   private compose: Program;
   private vao: WebGLVertexArrayObject;
@@ -83,8 +83,8 @@ export class Silk {
   private more: Program[] = [];
   constructor(private ctx: ArtContext, name: string, verts: string, more: string[] = []) {
     this.gl = ctx.gl;
-    this.p = ctx.program(name + '.line', SILK_FRAG, SILK_VERT + verts);
-    this.more = more.map((v, i) => ctx.program(`${name}.line${i + 1}`, SILK_FRAG, SILK_VERT + v));
+    this.p = ctx.program(name + '.line', LINE_FRAG, LINE_VERT + verts);
+    this.more = more.map((v, i) => ctx.program(`${name}.line${i + 1}`, LINE_FRAG, LINE_VERT + v));
     this.compose = ctx.program(name + '.compose', COMPOSE);
     this.vao = this.gl.createVertexArray()!;
   }

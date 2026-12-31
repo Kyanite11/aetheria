@@ -9,14 +9,14 @@
 //     swell in the strand.
 //   - Bass, middle and treble each feed an overtone that bends the whole figure.
 //
-// Forms: Silk (a 3D Lissajous figure), Rosette, Torus (a knot wound on a ring),
+// Forms: Lissajous (turning in space), Rosette, Torus (a knot wound on a ring),
 // Shell (a figure repeated smaller and smaller, turning), Ribbon (a broad
 // figure of eight), Crown (a tall standing ring).
 
 import { type Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
-import { Framer, Silk, setM3, smooth, turn } from './lib/silk';
+import { Framer, LightLines, setM3, smooth, turn } from './lib/lightlines';
 import { env } from '../audio/features';
 
 const T = 6; // circles per figure
@@ -83,7 +83,7 @@ const palettes: Palette[] = [
   { id: 'moss', name: 'Moss', colors: ['#080a07', '#3f8a5a', '#d0b04a', '#f2d8a8', '#fffbe8'], dark: true },
 ];
 
-const FORMS = ['Silk', 'Rosette', 'Torus', 'Shell', 'Ribbon', 'Crown'];
+const FORMS = ['Lissajous', 'Rosette', 'Torus', 'Shell', 'Ribbon', 'Crown'];
 
 const H = Math.PI / 2;
 
@@ -99,7 +99,7 @@ function interval(x: number): [number, number] {
 }
 
 class Harmonics implements ArtworkInstance {
-  private silk: Silk;
+  private silk: LightLines;
   private hear = new Hear(0.35, 0.5);
   private trail: Trail;
   private pal = palettes[0].colors.map(lin);
@@ -114,7 +114,7 @@ class Harmonics implements ArtworkInstance {
   private form = -1;
   private framer = new Framer(DIST);
   constructor(private ctx: ArtContext) {
-    this.silk = new Silk(ctx, 'harmonics', LINES);
+    this.silk = new LightLines(ctx, 'harmonics', LINES);
     this.trail = new Trail(ctx.gl, 512);
   }
   resize(w: number, h: number) { this.silk.resize(w, h); }
@@ -298,7 +298,7 @@ export const harmonics: ArtworkDef = {
   draggable: true,
   drift: 0.5,
   variants: [
-    { name: 'Silk', params: { form: 0 }, palette: 'brass' },
+    { name: 'Lissajous', params: { form: 0 }, palette: 'brass' },
     { name: 'Rosette', params: { form: 1 }, palette: 'rose' },
     { name: 'Torus', params: { form: 2 }, palette: 'phosphor' },
     { name: 'Shell', params: { form: 3 }, palette: 'cobalt' },
