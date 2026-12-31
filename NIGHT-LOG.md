@@ -802,3 +802,11 @@ pixel-accurate AA), `Instances` (instanced quads), `PenArt` (persistent sheet
 - Watercolor edges could darken more as they dry.
 - Murmuration is CPU-bound; a GPU (texture) boids path would free phones.
 - Notices can stack a third glass surface over an open panel.
+
+## Round 17, last step: live (2026-12-31)
+- **Silk:** the cloth is three times as long as the picture is wide, its points sit closer together in the middle, and the ends fade. Looked at straight on and turned,
+  for Veil, Ribbons, Curtain and Strands.
+- **Coast Road:** the hillside rows are pinned to places in the world instead of moving with the camera, so the ridges no longer jiggle.
+- **Demo songs:** the one that plays has a slim timeline between its title and the time. Click, drag, or use the arrow keys. Tested on the built copy at 1440 and 390 px.
+  Picking a song still closes the list, so the timeline is there when you open it again.
+- The recordings on stefantilke.com are new. How they're filmed: `tools/capture/aetheria` in the site's repo.

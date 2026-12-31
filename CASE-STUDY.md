@@ -20,7 +20,7 @@ People once thought light traveled through something called the aether, which fi
 | **Timeline** | 29 November to 2 December 2026, in 14+ review rounds |
 | **Stack** | Raw WebGL2, Web Audio, TypeScript, Vite. No runtime dependencies: no Three.js, no React |
 | **Size** | About 18,900 lines of TypeScript and shader code; 171 KB of JavaScript gzipped |
-| **Content** | 55 artworks in 9 groups, 319 named variants, 321 curated palettes, 350 visible controls |
+| **Content** | 55 artworks in 9 groups, 319 named variants, 321 curated palettes, 347 visible controls |
 | **Privacy** | No account, no backend, no tracking. Sound is analyzed on the device and never recorded or uploaded |
 
 ## 3. Who it is for
@@ -71,7 +71,7 @@ Most music visualizers fall into two camps: bar charts, or strobing psychedelia.
 2. **Legible without being loud.** Reactive visuals tend to flash; calm visuals tend to look unrelated to the sound. Each piece needed its own answer to "where is the music?".
 3. **Making AI-assisted work not look AI-made.** Banned from the start: neon glow, decorative gradients, stacked glass cards, filler copy. Kept: warm color, film grain, quiet type, restraint, a light Japanese influence (*shibui*, *ma*).
 4. **One interface over 55 backgrounds.** The same panels must read over black space and white paper. They use frosted glass and take a tint from the current artwork, and the whole interface fades away when you stop moving.
-5. **Depth without overwhelm.** 350 controls exist, but a first-time visitor sees a short list. Variants do the heavy lifting, an Advanced switch holds the rest, and only controls that mean something for the current form are shown.
+5. **Depth without overwhelm.** 347 controls exist, but a first-time visitor sees a short list. Variants do the heavy lifting, an Advanced switch holds the rest, and only controls that mean something for the current form are shown.
 6. **Smoothness as a principle.** Changing a composition dissolves instead of cutting. Toggles update in place. In the final round, every toggle in the Live card was measured to move nothing else in the panel.
 7. **Directing two AI agents.** Claude Code and Gemini took turns on one codebase. A shared handoff file, written rules and a wishlist kept context, taste and unfinished work from getting lost between sessions.
 
@@ -94,7 +94,7 @@ Most music visualizers fall into two camps: bar charts, or strobing psychedelia.
 **Pull quotes**
 > The music should act inside the picture, like weather.
 
-> I built more than fifty. Forty-three made it onto the wall.
+> A lot of them got rebuilt, and some got thrown out. Fifty-five made it onto the wall.
 
 **Résumé bullets**
 - Conceived and directed Aetheria, a browser-based gallery of 55 real-time, music-reactive artworks (WebGL2, Web Audio, TypeScript; no runtime dependencies).
@@ -119,7 +119,7 @@ Show it moving, with sound. Stills undersell it.
 - **No usage numbers, awards, clients or testimonials exist.** Don't invent any.
 - **Devices:** development and checks were on one Windows PC with a high-end graphics card. Phones, Safari and low-end laptops have not been systematically tested, so make no frame-rate claims for them.
 - **Browser support for listening:** tab audio needs Chrome or Edge on a computer. Other browsers can use the microphone or a file.
-- **Influences, not copies:** MilkDrop and VIZZ.fm for breadth; Impressionism, sumi-e and mid-century posters for mood.
+- **Influences, not copies:** MilkDrop and VIZZ.fm for breadth; oil paintings, ink and old posters for mood.
 - **Demo music credits:**
   - Bach, *Goldberg Variations*, Variation 1: Kimiko Ishizaka (CC0)
   - The other 14 songs: Kyanite11 (Stefan Tilke), made with Suno
