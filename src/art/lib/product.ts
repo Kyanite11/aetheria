@@ -189,7 +189,7 @@ float softRect(vec3 P, vec3 R, vec3 c, vec3 u, vec3 v, float rough) {
   float s = smoothstep(1.0 + wu, 1.0 - min(wu, 1.0), a) * smoothstep(1.0 + wv, 1.0 - min(wv, 1.0), b);
   return s * smoothstep(0.0, 0.12, dn) / ((1.0 + wu * 0.8) * (1.0 + wv * 0.8));
 }
-vec3 room(vec3 R, float rough) { return mix(uGround, uSky, smoothstep(-0.25 - rough, 0.55 + rough, R.y)); }
+vec3 room(vec3 R, float rough) { return mix(uGround, uSky, smoothstep(-0.06 - rough, 0.22 + rough * 1.3, R.y)); }
 vec3 reflected(vec3 P, vec3 R, float rough) {
   return room(R, rough) + uKey[3] * softRect(P, R, uKey[0], uKey[1], uKey[2], rough) + uRim[3] * softRect(P, R, uRim[0], uRim[1], uRim[2], rough);
 }

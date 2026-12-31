@@ -25,7 +25,7 @@ float armShade(vec3 P, vec3 L, float blur, float thin) {
   float s = 0.0;
   for (int i = 0; i < ${SEGS} + uZero_; i++) {
     vec4 a = uSegA[i];
-    if (a.w > 0.0 && a.w < thin) {
+    if (a.w > 0.0 && a.w < thin && (thin > 0.5 || a.w > 0.01)) {
       vec2 q = raySeg(P, L, a.xyz, uSegB[i].xyz);
       float pen = 0.006 + q.y * blur;
       s = max(s, min(1.0, 1.5 * a.w / pen) * (1.0 - smoothstep(a.w - pen, a.w + pen, q.x)) * smoothstep(0.0, 0.01, q.y));
@@ -51,12 +51,16 @@ void main() {
   float tf = (r - uRn) / uBand - ph, k = floor(tf), w = tf - k;
   float ago = max(0.0, (k + ph) * uRev);
   float played = step(0.0, k) * smoothstep(0.968, 0.945, r) * smoothstep(uAge, uAge - 0.6, ago);
-  vec2 m = trail(w, ago) * played;
+  // several taps across a pixel, so thin notes never shimmer on the far side
+  vec2 m = vec2(0.0);
+  float fp = clamp(px / uBand, 0.012, 0.6);
+  for (int i = 0; i < 4 + uZero_; i++) m += trail(clamp(w + (float(i) - 1.5) * 0.3 * fp, 0.0, 1.0), ago);
+  m *= 0.25 * played;
   float v = m.x * m.x * (3.0 - 2.0 * m.x);
   // fine grooves, fading to an even tone before they get finer than a pixel
   float sp = uBand / max(1.0, floor(uBand / 0.0046 + 0.5));
   float gp = (played > 0.5 ? w * uBand : r) / sp;
-  float fine = smoothstep(0.42, 0.18, px / sp);
+  float fine = smoothstep(0.30, 0.13, px / sp);
   float ring = hash12(vec2(floor(gp), played > 0.5 ? 3.0 : 7.0));
   float groove = mix(0.62, 0.24 + 0.76 * smoothstep(-0.55, 0.6, cos(6.2831853 * gp)), fine);
   float land = smoothstep(0.0, 0.10, w) * smoothstep(1.0, 0.90, w);
@@ -64,7 +68,7 @@ void main() {
   float cut = smoothstep(${(LABEL + 0.055).toFixed(3)}, ${(LABEL + 0.062).toFixed(3)}, r) * smoothstep(0.975, 0.968, r);
   // what was on the record before: soft bands of an older song
   float b = a - uRot;
-  float old = smoothstep(0.25, 0.8, vnoise(vec2(r * 34.0, 1.5)) * 0.65 + vnoise(vec2(r * 110.0, 6.5)) * 0.35);
+  float old = smoothstep(0.25, 0.8, vnoise(vec2(r * 34.0, 1.5)) * 0.65 + mix(0.5, vnoise(vec2(r * 110.0, 6.5)), smoothstep(0.012, 0.004, px)) * 0.35);
   old *= 0.75 + 0.5 * vnoise(vec2(cos(b), sin(b)) * 3.0 + floor(r * 60.0) * 3.7);
   float quiet = mix(0.16 + 0.42 * old + 0.16 * (ring - 0.5) * fine, 0.06, played);
   float body = quiet + 1.5 * v;
@@ -84,12 +88,11 @@ void main() {
   float smoothSkin = mix(1.0, 0.35, cut);
   float mirror = armShade(vP, R, 0.10, 0.04);
   col += reflected(vP, R, mix(0.05, 0.22, cut)) * fr * smoothSkin * (1.0 - 0.7 * mirror) * mix(0.4, 1.0, sh);
-  col += uMetal * uKey[3] * mirror * fr * 0.55;
+  col += uMetal * uKey[3] * mirror * fr * 0.18;
   // the fresh cut, still glowing
-  float hot = (1.0 - smoothstep(0.0, 1.0, k)) * played * exp(-ago / (0.10 + 0.55 * uGlow));
-  float heat = v + m.y * m.y * 0.8;
-  col += uAccent * hot * heat * land * groove * (0.4 + 2.4 * uGlow);
-  col += uAccent * hot * exp(-ago / 0.12) * 0.10 * uGlow * land;
+  float hot = played * smoothstep(0.0, 0.02, ago) * exp(-ago / (0.15 + 1.3 * uGlow));
+  float heat = v + m.y * m.y * 0.7;
+  col += mix(uAccent, uAccent * 0.6 + uKey[3] * 0.18, smoothstep(0.5, 1.2, heat)) * hot * heat * land * groove * (0.8 + 4.2 * uGlow);
   // the paper label
   float lr = r / ${LABEL.toFixed(3)};
   if (lr < 1.02) {
@@ -107,10 +110,37 @@ void main() {
 const SOLID = HEAD + MATERIAL_GLSL + `
 uniform float uStrobe, uDrift, uLampA, uIsArm;
 uniform vec3 uAccent;
+uniform vec3 uVu[2];                             // the two meters: centre x, z and needle 0..1
+// a meter face lit from behind: scale, red end, needle and its shadow
+vec3 meter(vec2 p, float v, vec3 lamp) {
+  float px = max(fwidth(p.y), 1e-5);
+  vec2 q = p - vec2(0.0, 0.118); q.y = -q.y;     // the pivot, below the window
+  float r = length(q), a = atan(q.x, q.y), R = 0.172, span = 0.80;
+  vec3 c = mix(lamp, vec3(dot(lamp, vec3(0.333))), 0.25) * (0.52 - 0.26 * dot(p, p) / 0.03);
+  vec3 ink = vec3(0.045, 0.035, 0.03), red = vec3(0.62, 0.07, 0.03);
+  float in_ = smoothstep(span + 0.006, span - 0.006, abs(a)), hot = smoothstep(0.375, 0.385, a);
+  c = mix(c, ink, (1.0 - smoothstep(0.0, px * 1.5, abs(r - R) - 0.0008)) * in_ * (1.0 - hot));
+  c = mix(c, red, (1.0 - smoothstep(0.0, px * 1.5, abs(r - R - 0.0035) - 0.0042)) * in_ * hot);
+  float st = 2.0 * span / 10.0, k = floor((a + span) / st + 0.5), off = abs(a + span - k * st) * r;
+  float len = mod(k, 2.0) < 0.5 ? 0.020 : 0.011;
+  float tick = (1.0 - smoothstep(0.0, px * 1.5, off - 0.0009)) * smoothstep(R - px, R, r) * smoothstep(R + len + px, R + len, r) * step(abs(k - 5.0), 5.5);
+  c = mix(c, mix(ink, red, step(7.5, k)), tick);
+  float na = -span + 2.0 * span * v;
+  vec2 d = vec2(sin(na), cos(na)), s = q - vec2(0.004, -0.005);
+  float ds = abs(s.x * d.y - s.y * d.x), dn = abs(q.x * d.y - q.y * d.x), tip = smoothstep(R + 0.016, R + 0.013, r);
+  c *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.006, ds)) * tip;
+  return mix(c, ink * 0.6, (1.0 - smoothstep(0.0, px * 1.4, dn - 0.0013)) * tip);
+}
 void main() {
   vec3 V = normalize(uEye - vP), N = normalize(vN);
   if (dot(N, V) < 0.0) N = -N;
   int id = int(vU.z + 0.5);
+  if (id > 7) {
+    int m = distance(vP.xz, uVu[0].xy) < distance(vP.xz, uVu[1].xy) ? 0 : 1;
+    vec3 f = meter(vP.xz - uVu[m].xy, uVu[m].z, uKey[3] * 0.42);
+    fragColor = photo(f + reflected(vP, reflect(-V, N), 0.08) * 0.035);
+    return;
+  }
   vec4 A = uMatA[id]; vec2 B = uMatB[id];
   float sh = 1.0;
   float r = length(vP.xz);
@@ -223,7 +253,7 @@ const palettes: Palette[] = [
 
 type Setup = { at: V3; dist: number; yaw: number; pitch: number; fov: number; focus: 0 | 1 };
 const VIEWS: Setup[] = [
-  { at: [0.30, 0, 0.03], dist: 3.3, yaw: 0.36, pitch: 0.70, fov: 0.62, focus: 0 },      // from the listening chair
+  { at: [0.21, -0.2, 0.17], dist: 5.45, yaw: 0.30, pitch: 0.82, fov: 0.55, focus: 0 },   // the whole machine
   { at: [0.16, 0, 0.0], dist: 5.1, yaw: 0, pitch: 1.5, fov: 0.55, focus: 1 },           // straight down
   { at: [0.44, 0.02, 0.40], dist: 1.55, yaw: 0.72, pitch: 0.42, fov: 0.52, focus: 0 },  // at the needle
 ];
@@ -242,6 +272,7 @@ class Vinyl implements ArtworkInstance {
   private segA = new Float32Array(SEGS * 4); private segB = new Float32Array(SEGS * 4);
   private armPath: { a: V3; b: V3; r: number }[] = [];
   private matA = new Float32Array(32); private matB = new Float32Array(16);
+  private vu = new Float32Array(6); private vuV = [0, 0];
   private armLen = 1.53; private pivot: V3 = [1.15, 0.17, -0.88];
   constructor(private ctx: ArtContext) {
     this.pRec = ctx.program('vinyl.record', RECORD, GEO_VERT);
@@ -330,12 +361,12 @@ class Vinyl implements ArtworkInstance {
         g.lathe(profile([[0, DECK + 0.13], [0.066, DECK + 0.13, 0.010], [0.066, DECK, 0]], 5), 2, place([lx, 0, lz]), 48);
         g.box(0.05, 0.02, 0.012, 0.005, 0.003, 5, place([lx + 0.058, DECK + 0.085, lz - 0.036], 0, 0.55));
         g.box(0.15, 0.016, 0.11, 0.012, 0.006, 2, place([-1.12, DECK, 1.02]));
-        g.box(0.10, 0.004, 0.72, 0.006, 0.002, 2, place([1.52, DECK, 0.62]));
-        g.box(0.014, 0.002, 0.60, 0.006, 0.0005, 3, place([1.52, DECK + 0.0035, 0.62]));
-        g.box(0.088, 0.032, 0.05, 0.008, 0.007, 3, place([1.52, DECK + 0.004, 0.58]));
-        g.box(0.088, 0.001, 0.004, 0.0018, 0.0004, 7, place([1.52, DECK + 0.0365, 0.58]));
+        g.box(0.10, 0.004, 0.56, 0.006, 0.002, 2, place([1.56, DECK, 0.42]));
+        g.box(0.014, 0.002, 0.46, 0.006, 0.0005, 3, place([1.56, DECK + 0.0035, 0.42]));
+        g.box(0.088, 0.032, 0.05, 0.008, 0.007, 3, place([1.56, DECK + 0.004, 0.39]));
+        g.box(0.088, 0.001, 0.004, 0.0018, 0.0004, 7, place([1.56, DECK + 0.0365, 0.39]));
       } else {
-        for (const [z, m] of [[0.98, 4], [0.76, 7], [0.54, 7]] as const) { g.lathe(profile([[0, DECK + 0.024], [0.064, DECK + 0.024, 0.010], [0.064, DECK, 0]], 5), m, place([1.5, 0, z]), 48); }
+        for (const [z, m] of [[0.70, 4], [0.50, 7], [0.30, 7]] as const) { g.lathe(profile([[0, DECK + 0.024], [0.058, DECK + 0.024, 0.010], [0.058, DECK, 0]], 5), m, place([1.58, 0, z]), 48); }
       }
     } else {
       // the straight-line arm: two flat beams that ride a slot along the back
@@ -348,9 +379,15 @@ class Vinyl implements ArtworkInstance {
       arm.box(0.36, 0.075, 0.16, 0.02, 0.010, 2, place([-0.077, -0.055, -0.06]));
       g.box(1.5, 0.002, 0.052, 0.02, 0.0005, 3, place([0.62, DECK + 0.0002, -1.27]));
       g.box(0.46, 0.012, 1.72, 0.02, 0.005, 2, place([1.62, DECK, 0.30]));
-      for (let i = 0; i < 4; i++) g.box(0.34, 0.006, 0.20, 0.014, 0.003, i === 3 ? 4 : 7, place([1.62, DECK + 0.012, -0.30 + i * 0.36]));
+      for (let i = 0; i < 4; i++) g.box(0.36, 0.010, 0.20, 0.014, 0.004, i === 0 ? 4 : 7, place([1.62, DECK + 0.012, -0.40 + i * 0.235]));
       path.push({ a: [0, 0, -0.05], b: [0, 0, L + 0.03], r: 0.034 }, { a: [-0.155, 0, -0.05], b: [-0.155, 0, L + 0.03], r: 0.034 }, { a: [0, -0.06, L - 0.1], b: [0, -0.07, L - 0.02], r: 0.024 }, { a: [-0.2, -0.02, -0.06], b: [0.05, -0.02, -0.06], r: 0.06 });
     }
+    // the two meters, set into the front corner under one dark window
+    const mx = machine === 2 ? 1.62 : 1.36, mz = 1.0, gap = machine === 2 ? 0 : 0.165;
+    this.vu.set(machine === 2 ? [mx, 0.76, 0, mx, 1.0, 0] : [mx - gap, mz, 0, mx + gap, mz, 0]);
+    if (machine === 2) g.box(0.36, 0.010, 0.49, 0.016, 0.004, 3, place([mx, DECK + 0.011, 0.88]));
+    else g.box(0.69, 0.010, 0.25, 0.016, 0.004, 3, place([mx, DECK, mz]));
+    for (let i = 0; i < 2; i++) g.box(0.31, 0.003, 0.205, 0.008, 0.0008, 8, place([this.vu[i * 3], DECK + (machine === 2 ? 0.0205 : 0.0095), this.vu[i * 3 + 1]]));
     this.armPath = path.slice(0, SEGS);
     this.meshes = { record: mk(rec), deck: mk(g), arm: mk(arm), body: mk(body), table: mk(tb) };
   }
@@ -409,6 +446,13 @@ class Vinyl implements ArtworkInstance {
     this.strobe = (this.strobe + f.dt * (0.05 + 0.18 * this.hear.energy) * this.spin) % TAU;
     this.trail.push(this.hear, dt);
 
+    // the meters: bass left, everything above it right, moving like a real coil and needle
+    const b = f.audio.bands, tgt = [0.5 * (b[0] + b[1]), (b[2] + b[3] + b[4]) / 3], h = Math.min(f.realDt, 0.05) / 4;
+    for (let i = 0; i < 2; i++) {
+      const to = 0.04 + 0.92 * Math.min(1, tgt[i] * (0.55 + 0.7 * f.shared.lively)) * (1 - rest);
+      for (let k = 0; k < 4; k++) { this.vuV[i] += ((to - this.vu[i * 3 + 2]) * 170 - this.vuV[i] * 19) * h; this.vu[i * 3 + 2] += this.vuV[i] * h; }
+      this.vu[i * 3 + 2] = Math.min(1.03, Math.max(-0.02, this.vu[i * 3 + 2]));
+    }
     // the needle
     const rn = 0.90 - 0.44 * (P.needle ?? 0.6) + 0.0025 * Math.sin(this.rot);
     let S: V3, yaw = 0, piv = this.pivot;
@@ -438,17 +482,17 @@ class Vinyl implements ArtworkInstance {
     // lights: a warm lamp above and behind, a cooler strip from the front right
     const c = this.pal.colors.map(lin) as V3[], dark = !!this.pal.dark;
     const rect = (p: V3, to: V3, w: number, h: number, col: V3) => { const n = norm(sub(to, p)), u = norm(cross([0, 1, 0], n)), v = cross(n, u); return new Float32Array([...p, ...scale(u, w), ...scale(v, h), ...col]); };
-    const key = rect(over ? [-1.9, 3.0, -2.3] : [-1.55, 2.3, -2.9], [0.1, 0, 0], 1.15, 0.62, scale(c[4], dark ? 3.1 : 2.6));
-    const rim = rect(over ? [2.8, 2.6, 2.0] : [3.3, 2.5, 2.3], [0.3, 0, 0], 1.3, 0.45, scale(add(scale(c[4], 0.55), scale([0.5, 0.62, 0.8], 0.45)), dark ? 1.7 : 1.4));
-    const sky = add(scale(c[0], dark ? 1.4 : 0.75), scale(c[4], dark ? 0.09 : 0.12)), ground = scale(c[0], dark ? 0.8 : 0.35);
+    const key = rect(over ? [-1.9, 3.0, -2.3] : [-3.0, 2.7, 0.2], [0.1, 0, 0], 1.3, 0.8, scale(c[4], dark ? 4.2 : 3.0));
+    const rim = rect(over ? [2.8, 2.6, 2.0] : [2.2, 2.6, -3.0], [0.3, 0, 0], 1.5, 0.5, scale(add(scale(c[4], 0.55), scale([0.5, 0.62, 0.8], 0.45)), dark ? 2.6 : 1.8));
+    const sky = add(scale(c[0], dark ? 1.4 : 0.75), scale(c[4], dark ? 0.20 : 0.14)), ground = scale(c[0], dark ? 1.2 : 0.35);
     const common = (p: Program, m: M4) => {
       p.use(); setM4(gl, p.loc('uVP'), VP); setM4(gl, p.loc('uM'), m);
       p.v3('uEye', eye).v3('uKey', key).v3('uRim', rim).v3('uSky', sky).v3('uGround', ground).v3('uBg', c[0]).v3('uAccent', c[5]);
       const fd = Math.hypot(eye[0] - S[0], eye[1], eye[2] - S[2]);
-      return p.f('uFocus', view.focus ? Math.hypot(...sub(eye, at)) : fd, (P.blur ?? 0.4) * 2.6).v4('uSegA', this.segA).v4('uSegB', this.segB);
+      return p.f('uFocus', view.focus ? Math.hypot(...sub(eye, at)) : fd, (P.blur ?? 0.25) * 2.6).v4('uSegA', this.segA).v4('uSegB', this.segB);
     };
     const I = ID, t = this.tgt!;
-    t.begin(c[0][0], c[0][1], c[0][2], (P.blur ?? 0.4) * 1.5);
+    t.begin(c[0][0], c[0][1], c[0][2], (P.blur ?? 0.25) * 1.5);
     // table and body
     const W = machine === 2 ? 1.75 : 1.55, D = machine === 2 ? 1.35 : 1.22, cx = machine === 2 ? 0.28 : 0.22;
     const w = common(this.pWood, I).f('uHalf', W, D, cx).v3('uBody', c[1]);
@@ -463,17 +507,17 @@ class Vinyl implements ArtworkInstance {
     set(1, scale(c[2], 1.05), 0.10, 1, 1); set(2, scale(c[2], 0.72), 0.34, 0.92, 1); set(3, black, 0.36, 0, 1);
     set(4, c[5], 0.32, 0, 1); set(5, c[5], 0.4, 0, 1); set(6, c[2], 0.4, 1, 1); set(7, dark ? scale(c[2], 0.8) : mix(c[1], c[2], 0.5), 0.4, 0, 0.8);
     const s = common(this.pSolid, I).v4('uMatA', this.matA).f('uStrobe', machine === 0 ? 1 : 0).f('uDrift', this.strobe).f('uLampA', 2.55).f('uIsArm', 0);
-    gl.uniform2fv(s.loc('uMatB'), this.matB);
+    gl.uniform2fv(s.loc('uMatB'), this.matB); s.v3('uVu', this.vu);
     this.meshes.deck!.draw();
     setM4(gl, s.loc('uM'), M); s.f('uIsArm', 1); this.meshes.arm!.draw();
     // the record
     common(this.pRec, I).tex('uTrail', this.trail.tex).tex('uLabel', this.label).f('uTrailHead', ...this.trail.head)
       .v3('uRec', c[3]).v3('uMetal', c[2]).v3('uWarm', mix(c[5], c[4], 0.35)).v3('uCool', mix(c[4], c[2], 0.35))
-      .f('uRot', this.rot).f('uNeedle', Math.atan2(S[2], S[0])).f('uRn', rn).f('uBand', P.band ?? 0.05).f('uShine', P.shine ?? 0.5).f('uGlow', P.glow ?? 0.5).f('uRev', REV).f('uAge', this.age);
+      .f('uRot', this.rot).f('uNeedle', Math.atan2(S[2], S[0])).f('uRn', rn).f('uBand', P.band ?? 0.06).f('uShine', P.shine ?? 0.5).f('uGlow', P.glow ?? 0.5).f('uRev', REV).f('uAge', this.age);
     this.meshes.record!.draw();
     t.end();
     // a wide disc of samples, then a small one to fill the gaps between them
-    const taps = this.ctx.preview ? 10 : [12, 18, 24, 30][this.ctx.tier] ?? 24, R = this.h * 0.022 * Math.min(1, (P.blur ?? 0.4) * 1.6);
+    const taps = this.ctx.preview ? 10 : [12, 18, 24, 30][this.ctx.tier] ?? 24, R = this.h * 0.022 * Math.min(1, (P.blur ?? 0.25) * 1.6);
     const post = this.pPost.use().tex('uTex', t.tex).f('uPx', 1 / this.w, 1 / this.h).f('uMax', R).f('uTaps', taps).f('uAng', 0);
     blit(gl, this.mid);
     post.use().tex('uTex', this.mid!.tex).f('uMax', Math.max(0.51, R * 1.25 / Math.sqrt(taps))).f('uTaps', 7).f('uAng', 1.1);
@@ -497,13 +541,13 @@ export const vinyl: ArtworkDef = {
   tint: 5,
   controls: [
     { ...H('machine', 2), label: 'Machine' }, { ...H('view', 2), label: 'View' }, { ...H('body', 1), label: 'Body', default: 1 }, { ...H('deck', 2), label: 'Deck' }, { ...H('label', 2), label: 'Label' },
-    { id: 'band', label: 'Groove width', hint: 'How wide each turn of the song is cut', min: 0.02, max: 0.1, step: 0.001, default: 0.05, format: (v) => String(Math.round(v * 1000)) },
+    { id: 'band', label: 'Groove width', hint: 'How wide each turn of the song is cut', min: 0.02, max: 0.1, step: 0.001, default: 0.06, format: (v) => String(Math.round(v * 1000)) },
     { id: 'needle', label: 'Needle', hint: 'Where the needle sits: near the edge, or further in with more of the song outside it', min: 0, max: 1, step: 0.01, default: 0.6 },
     { id: 'shine', label: 'Shine', hint: 'How far the lamp light spreads over the grooves', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'glow', label: 'Fresh cut', hint: 'How long the groove glows behind the needle', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'zoom', label: 'Zoom', hint: 'Closer or further away', min: -0.5, max: 0.8, step: 0.01, default: 0, group: 'camera' },
     { id: 'tilt', label: 'Tilt', hint: 'Look across the record or down on it', min: -0.6, max: 1, step: 0.01, default: 0, group: 'camera' },
-    { id: 'blur', label: 'Lens blur', hint: 'How soft everything away from the needle gets', min: 0, max: 1, step: 0.01, default: 0.4, group: 'camera' },
+    { id: 'blur', label: 'Lens blur', hint: 'How soft everything away from the needle gets', min: 0, max: 1, step: 0.01, default: 0.25, group: 'camera' },
   ],
   finish: { grain: 0.04, bloom: 0.09, vignette: 0.18, lift: [0.002, 0.002, 0.002], gain: [1, 1, 1], gamma: 1, saturation: 1.02 },
   ambientFps: 60,
