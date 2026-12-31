@@ -628,7 +628,6 @@ export const binary: ArtworkDef = {
     { name: 'Twin Suns', params: { scene: 0 }, palette: 'twin' },
     { name: 'White Dwarf', params: { scene: 1 }, palette: 'ember' },
     { name: 'Pulsar', params: { scene: 2 }, palette: 'violet' },
-    { name: 'Embrace', params: { scene: 3 }, palette: 'rose' },
     { name: 'Triple', params: { scene: 4 }, palette: 'silver' },
     { name: 'Inspiral', params: { scene: 5 }, palette: 'jade' },
   ],

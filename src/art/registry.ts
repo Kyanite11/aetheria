@@ -44,7 +44,6 @@ import { kaleido } from './kaleido';
 import { julia } from './julia';
 import { lava } from './lava';
 import { lightfall } from './lightfall';
-import { mandala } from './mandala';
 import { horizon } from './horizon';
 import { impression } from './impression';
 import { nocturne } from './nocturne';
@@ -60,7 +59,7 @@ import { sparkle } from './sparkle';
 // Gallery order: groups from the most loved and most alive down to the analyzers; favourites lead each group.
 export const ARTWORKS: ArtworkDef[] = [
   // Flow
-  fluid, paint, lightfall, silk, kaleido, julia, mandala, attractor, phyllo, cymatics, embers,
+  fluid, paint, silk, lightfall, kaleido, attractor, cymatics, embers,
   // Living Light
   medusa, comb, sparkle,
   // Line
@@ -68,7 +67,7 @@ export const ARTWORKS: ArtworkDef[] = [
   // Cosmos
   tunnel, rings, singularity, binary, corona, warp,
   // Form
-  orb, crystals, iris, lava, ferrofluid, bounce, hallway,
+  orb, crystals, julia, iris, lava, ferrofluid, phyllo, bounce, hallway,
   // Painterly
   impression, nocturne, marble, watercolor, sumi,
   // Poster

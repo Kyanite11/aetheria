@@ -54,7 +54,7 @@ class Solstice implements ArtworkInstance {
       const u = i / (n - 1), v = slot(this.hear.spec, i, n), y1 = top - i * h, w = Math.min(A * 0.46, R * (0.95 - 0.42 * u) * 0.72 + R * 1.15 * reach * v * Math.min(1, 0.35 + v));
       p.ink(mixc(S, C, u)); p.rect(cx - w, y1 - h * (0.985 - 0.26 * u), cx + w, y1);
     }
-    p.ink(I); p.rect(A * 0.07, hz - 0.0016, A * 0.93, hz + 0.0016);
+    p.ink(I); p.rect(-1, hz - 0.0016, A + 1, hz + 0.0016);
   }
   private lines(x: Ctx) {
     const { p, A, W, S, I, C, P, reach } = x, n = Math.round(26 + x.count * 24), R = 0.33 * W * x.scale, cx = A * (A < 1 ? 0.5 : 0.4), cy = 0.54, gap = 1.04 / n, M = Math.round(70 + 60 * Math.min(1, A)), V = this.runs;

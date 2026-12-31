@@ -231,13 +231,13 @@ void main() {
   float e0 = exp(-x * x), e1 = exp(-x1 * x1), e2 = exp(-x2 * x2);
   float s = (4.0 * x * x - 6.0) * x * e0 + 0.36 * (4.0 * x1 * x1 - 6.0) * x1 * e1 + 0.13 * (4.0 * x2 * x2 - 6.0) * x2 * e2;
   s *= smoothstep(0.0, 1.2 * L, r);
-  float A = vB.x * L / 6.0;
+  float A = vB.x * L / 6.0 * 1.55;   // the water bends what lies below it; that bend is what you see, not a drawn line
   // what the eye follows: a thin bright crest between two soft dark lines, brightest where it faces the light
   vec2 d = vP / max(r, 1e-4), to = uFrom.z > 0.5 ? normalize(uFrom.xy - vA.xy + 1e-5) : uFrom.xy;
   float c = dot(d, to), lit = uFrom.z > 0.5 ? 0.42 + 0.58 * c * c : 0.4 + 0.6 * smoothstep(-0.7, 0.7, c);
   float y = abs(x) - 0.92, k = vB.y * smoothstep(0.0, 0.8 * L, vA.z);
   float crest = (exp(-11.0 * x * x) + 0.2 * exp(-11.0 * x1 * x1)) * lit;
-  fragColor = vec4(vP / max(r, 1e-5) * s * A, exp(-4.5 * y * y) * k, crest * k);
+  fragColor = vec4(vP / max(r, 1e-5) * s * A, exp(-4.5 * y * y) * k * 0.4, crest * k * (uFrom.z > 0.5 ? 0.32 : 0.2));
 }`;
 
 // ------------------------------------------------------------- the rays

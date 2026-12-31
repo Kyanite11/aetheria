@@ -36,7 +36,7 @@ const palettes: Palette[] = [
 const VERT = STRAND_VERT_HEAD + `
 // aA: ribbon, place across the ribbon (-1..1), pitch, seed    aB: threads in this ribbon, spare
 uniform highp sampler2D uPath;
-uniform float uA, uPx, uFov, uLen, uSheet, uHalo;
+uniform float uA, uPx, uFov, uLen, uSheet, uHalo, uWide;
 uniform vec3 uR, uU, uF;
 out vec4 vL;             // across in line widths, along 0..1, alpha, halo width in line widths
 out vec2 vT;             // seconds ago, spread
@@ -54,7 +54,7 @@ void spline(int row, float x, out vec4 a, out vec4 b) {
 vec3 view(vec3 p) { return vec3(dot(p, uR), dot(p, uU), dot(p, uF)); }
 vec3 place(float s, float j, out vec4 a, out vec4 b) {
   spline(int(aA.x + 0.5), s / ${GAP}, a, b);
-  float w = b.x * (1.0 - exp(-s * 1.5)), th = b.y + s * 0.35;
+  float w = b.x * uWide * (1.0 - exp(-s * 1.5)), th = b.y + s * 0.35;
   vec2 n = vec2(cos(th), sin(th)), m = vec2(-n.y, n.x);
   // the ribbon is a little cupped, like silk carrying air
   vec2 o = n * j * w + m * (j * j - 0.4) * w * (0.32 + 0.2 * sin(s * 2.0 + b.y));
@@ -326,9 +326,9 @@ class Wisp implements ArtworkInstance {
       }
     }
     for (let i = 0; i < 6; i++) this.cols.set(c[1 + (i % 5)], i * 3);
-    const glow = P.glow ?? 0.5;
+    const glow = P.glow ?? 0.5, wide = P.width ?? 0.75;
     this.pLine.use().f('uA', A).f('uPx', px).f('uFov', fov).f('uLen', (NS - 3) * GAP * (0.45 + 0.55 * (P.trail ?? 0.5)))
-      .v3('uR', R).v3('uU', U).v3('uF', F).f('uHalo', 7 + 12 * glow).f('uGlow', 0.45 + 1.1 * glow).f('uGain', 1.35 * Math.sqrt(28 / per)).f('uCount', count)
+      .v3('uR', R).v3('uU', U).v3('uF', F).f('uHalo', 7 + 12 * glow).f('uGlow', 0.45 + 1.1 * glow).f('uWide', wide).f('uGain', 1.35 * Math.sqrt(28 / per) * Math.min(1.1, Math.pow(wide, 0.4))).f('uCount', count)
       .v3('uCol', this.cols).v3('uHot', [0.95, 0.93, 0.88])
       .tex('uPath', this.pathTex).tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head).f('uSheet', 1);
     this.sheets.draw(count);
@@ -355,6 +355,7 @@ export const wisp: ArtworkDef = {
   controls: [
     { id: 'form', label: 'Formation', hint: 'Flight pattern of the ribbons', min: 0, max: 4, step: 1, default: 0, hidden: true, format: (v) => ['Free flock', 'Helix', 'Slipstream', 'Pursuit', 'Braid'][Math.round(v)] ?? '' },
     { id: 'count', label: 'Wisps', hint: 'How many ribbons fly together', min: 1, max: 5, step: 1, default: 3, format: (v) => String(Math.round(v)) },
+    { id: 'width', label: 'Width', hint: 'Narrow threads of light or broad, open ribbons', min: 0.12, max: 1.6, step: 0.01, default: 0.75 },
     { id: 'speed', label: 'Speed', hint: 'How fast the ribbons fly forward', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'glow', label: 'Glow', hint: 'How wide their light spreads', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'trail', label: 'Trail', hint: 'How long the ribbons are', min: 0, max: 1, step: 0.01, default: 0.5 },

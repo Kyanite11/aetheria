@@ -676,7 +676,10 @@ export class App {
       const d: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols };
       if (e.key in d) { e.preventDefault(); tiles[clamp(i + d[e.key], 0, tiles.length - 1)].focus(); }
     });
-    tiles.find((t) => t.dataset.id === this.art.id)?.setAttribute('data-autofocus', '');
+    // it opens at the artwork you are looking at, not at the top
+    const here = tiles.find((t) => t.dataset.id === this.art.id);
+    here?.setAttribute('data-autofocus', '');
+    if (here) requestAnimationFrame(() => { const b = body.getBoundingClientRect(), t = here.getBoundingClientRect(); body.scrollTop += t.top + t.height / 2 - b.top - b.height / 2; });
     this.previews.start();
     return el;
   }

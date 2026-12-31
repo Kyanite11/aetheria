@@ -84,7 +84,15 @@ class Voyage implements ArtworkInstance {
     const base = [0.155, 0.1, 0.045], ink = [mixc(G, D, 0.34), mixc(G, D, 0.68), D];
     for (let j = 0; j < 3; j++) {
       const wave = (q: number) => base[j] + this.swell(j, q, A, reach, x.t);
-      if (j === 1) this.boat(x, A * 0.235, (q) => base[0] + this.swell(0, q, A, reach, x.t));
+      if (j === 1) {
+        const back = (q: number) => base[0] + this.swell(0, q, A, reach, x.t), bx = A * 0.235, s = 0.215 * W;
+        this.boat(x, bx, back);
+        // it floats in the water: the wave it rides closes over the lower half of the hull, with a little foam where they meet
+        const line = (q: number) => back(q) - 0.05 * s + 0.012 * s * Math.sin((q - bx) * 60 + x.t * 1.3);
+        p.ink(ink[0]); for (let k = 0; k <= 40; k++) { const q = bx + (k / 20 - 1) * 0.75 * s; p.a(q, back(q) - 0.4 * s).b(q, line(q)); } p.fill();
+        p.ink(mixc(G, L, 0.75)); for (let k = 0; k <= 40; k++) { const u = k / 20 - 1, q = bx + (0.02 + u * 0.62) * s; p.to(q, line(q), 0.0017 * Math.pow(Math.max(0, 1 - u * u), 0.7)); } p.stroke();
+        p.ink(mixc(G, L, 0.4)); for (let k = 0; k <= 24; k++) { const u = k / 12 - 1, q = bx + (-0.12 + u * 0.42) * s; p.to(q, line(q) - 0.045 * s, 0.0011 * Math.pow(Math.max(0, 1 - u * u), 0.7)); } p.stroke();
+      }
       p.ink(ink[j]); const N = 160; for (let k = 0; k <= N; k++) { const q = -0.01 + (A + 0.02) * k / N; p.a(q, -0.1).b(q, wave(q)); } p.fill();
       p.ink(mixc(G, L, 0.5 - 0.1 * j)); for (let k = 0; k <= N; k++) { const q = -0.01 + (A + 0.02) * k / N; p.to(q, wave(q), 0.0009 + 0.0005 * j); } p.stroke();
     }

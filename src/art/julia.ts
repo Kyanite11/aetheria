@@ -329,7 +329,7 @@ class Julia implements ArtworkInstance {
 
 const is = (...k: number[]) => (p: Record<string, number>) => k.includes(Math.round(p.form));
 export const julia: ArtworkDef = {
-  id: 'julia', name: 'Fractal', collection: 'Flow',
+  id: 'julia', name: 'Fractal', collection: 'Form',
   blurb: 'A Julia set inlaid with marble. Arms wind into every eye, and each arm has its own pitch: a struck note lights it and sinks into all the eyes at once. Bass sends dark rings outward.',
   palettes, roles: ['Background', 'Low', 'Middle', 'High', 'Struck'], tint: 2,
   controls: [

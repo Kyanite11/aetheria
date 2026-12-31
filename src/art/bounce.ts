@@ -187,7 +187,7 @@ class Bounce extends FlowArt {
       this.knock(p, nx, ny, -rel); this.knock(q, -nx, -ny, -rel);
       this.shock(p.x + nx * R, p.y + ny * R, 0, 0, -rel, j);
     }
-    const impact = f.params.impact ?? 0.3;
+    const impact = f.params.impact ?? 0.16;
     for (const s of this.shocks) s.age += dt;
     this.shocks = this.shocks.filter((s) => s.age < s.life);
     this.uShock.fill(0); this.uShockDir.fill(0);
@@ -229,7 +229,7 @@ export const bounce: ArtworkDef = {
     { id: 'size', label: 'Size', hint: 'Size of the spheres', min: 0, max: 1, step: 0.01, default: 0.45 },
     { id: 'reach', label: 'Reach', hint: 'How far a note pushes its ring outward', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'speed', label: 'Speed', hint: 'How fast they travel', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'impact', label: 'Ripples', hint: 'Size of the rings that leave a knock', min: 0, max: 1, step: 0.01, default: 0.3 },
+    { id: 'impact', label: 'Ripples', hint: 'Size of the rings that leave a knock', min: 0, max: 1, step: 0.01, default: 0.16 },
     { id: 'trail', label: 'Trail', hint: 'How long the light of their path lingers', min: 0, max: 1, step: 0.01, default: 0.25 },
     { id: 'zoom', label: 'Zoom', hint: 'Closer or further from the spheres', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
   ],
@@ -238,9 +238,9 @@ export const bounce: ArtworkDef = {
   create: (ctx) => new Bounce(ctx),
   drift: 0.4,
   variants: [
-    { name: 'Colliding Pair', params: { count: 2, size: 0.45, speed: 0.5, impact: 0.3, trail: 0.15 }, palette: 'paper' },
-    { name: 'Solo Globe', params: { count: 1, size: 0.75, speed: 0.4, impact: 0.35, trail: 0.15, reach: 0.65 }, palette: 'mint' },
-    { name: 'Ricochet Trio', params: { count: 3, size: 0.45, speed: 0.75, impact: 0.5, trail: 0.4 }, palette: 'deco' },
-    { name: 'Long Exposure', params: { count: 2, size: 0.4, speed: 0.5, impact: 0.2, trail: 0.95 }, palette: 'rose' },
+    { name: 'Colliding Pair', params: { count: 2, size: 0.45, speed: 0.5, impact: 0.16, trail: 0.15 }, palette: 'paper' },
+    { name: 'Solo Globe', params: { count: 1, size: 0.75, speed: 0.4, impact: 0.18, trail: 0.15, reach: 0.65 }, palette: 'mint' },
+    { name: 'Ricochet Trio', params: { count: 3, size: 0.45, speed: 0.75, impact: 0.26, trail: 0.4 }, palette: 'deco' },
+    { name: 'Long Exposure', params: { count: 2, size: 0.4, speed: 0.5, impact: 0.12, trail: 0.95 }, palette: 'rose' },
   ],
 };

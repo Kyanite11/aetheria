@@ -380,9 +380,9 @@ export const hallway: ArtworkDef = {
   roles: ['Background', 'Low notes', 'High notes', 'Stone', 'Far glow'],
   tint: 2,
   controls: [
-    { id: 'style', label: 'Architecture', hint: 'What the hall is built of', min: 0, max: 4, step: 1, default: 3, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
+    { id: 'style', label: 'Architecture', hint: 'What the hall is built of', min: 0, max: 3, step: 1, default: 3, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
     { id: 'speed', label: 'Walking pace', hint: 'How fast you move through the hall', min: 0, max: 1, step: 0.01, default: 0.4 },
-    { id: 'wave', label: 'Light speed', hint: 'How fast the music runs away down the hall', min: 0, max: 1, step: 0.01, default: 0.4, when: (p) => Math.round(p.style ?? 4) < 3 },
+    { id: 'wave', label: 'Light speed', hint: 'How fast the music runs away down the hall', min: 0, max: 1, step: 0.01, default: 0.4, when: (p) => Math.round(p.style ?? 3) < 3 },
     { id: 'haze', label: 'Haze', hint: 'Clear air or thick mist at the far end', min: 0, max: 1, step: 0.01, default: 0.4 },
     { id: 'reflect', label: 'Polish', hint: 'A worn floor or a perfect mirror', min: 0, max: 1, step: 0.01, default: 0.6 },
     { id: 'bays', label: 'Spacing', hint: 'Arches close together or far apart', min: 0, max: 1, step: 0.01, default: 0.5 },
@@ -396,7 +396,6 @@ export const hallway: ArtworkDef = {
   create: (ctx) => new Hallway(ctx),
   variants: [
     { name: 'Colonnade', params: { style: 3 }, palette: 'blue' },
-    { name: 'Doors', params: { style: 4 }, palette: 'blue' },
     { name: 'Nave', params: { style: 0 }, palette: 'amber' },
     { name: 'Light frames', params: { style: 1 }, palette: 'dusk' },
     { name: 'Moon gates', params: { style: 2 }, palette: 'rose' },

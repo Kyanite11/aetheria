@@ -365,7 +365,7 @@ class Phyllo implements ArtworkInstance {
 export const phyllo: ArtworkDef = {
   id: 'phyllo',
   name: 'Sunflower',
-  collection: 'Flow',
+  collection: 'Form',
   blurb: 'A flower head that never stops blooming. New seeds are born in the center and every note runs outward through them as a raised, lit wave, bass toward the bottom and treble toward the top.',
   palettes,
   roles: ['Background', 'Heart', 'Middle', 'Rim', 'Struck light'],
@@ -392,8 +392,6 @@ export const phyllo: ArtworkDef = {
     { name: 'Sunflower', params: { kind: 0, count: 900, rays: 62, dome: 0.4 }, palette: 'august' },
     { name: 'Dahlia', params: { kind: 2, count: 460, rays: 0, dome: 0.5, size: 1.08 }, palette: 'dahlia' },
     { name: 'Glass beads', params: { kind: 1, count: 760, rays: 0, dome: 0.3, size: 0.86 }, palette: 'lagoon' },
-    { name: 'Succulent', params: { kind: 3, count: 260, rays: 0, dome: 0.35, size: 1.1 }, palette: 'agave' },
-    { name: 'Cone', params: { kind: 4, count: 760, rays: 0, dome: 1.7, tilt: 0.72 }, palette: 'plum' },
     { name: 'Print', params: { kind: 5, count: 1000, rays: 0, dome: 0, tilt: 0, size: 0.9 }, palette: 'poster' },
   ],
 };

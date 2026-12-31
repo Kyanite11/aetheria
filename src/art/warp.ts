@@ -199,7 +199,10 @@ void main() {
   float dl = length(d); d = dl > 1e-7 ? d / dl : vec2(1.0, 0.0);
   float w = max(m.z * uFoc / max(a.w, 0.3) * 0.010, uPx * 0.8) * (uHalo > 0.5 ? 13.0 : 2.4);
   float u = clamp((z - n.z) / max(m.y, 0.01), 0.0, 1.0);
-  float light = pow(1.0 - u, 3.0) * smoothstep(0.0, 0.05, u);
+  // shaped like a comet: a round head, then thinner and thinner. Where it begins at the lens it narrows too, so no end is ever cut flat
+  float head = 1.0 - clamp(u / 0.09, 0.0, 1.0), cut = n.z < 0.16 ? smoothstep(0.0, 0.12, s) : 1.0;
+  w *= sqrt(max(1.0 - head * head, 0.0)) * (1.0 - 0.75 * u) * cut;
+  float light = pow(1.0 - u, 2.6) * smoothstep(0.0, 0.03, u) * cut;
   light *= n.w * step(a.w, 90.0) * smoothstep(0.1, 0.5, a.w) * step(0.01, z1 - z0);
   // close to the lens it goes soft instead of growing huge
   light /= 1.0 + 0.5 / max(a.w, 0.2);
@@ -289,22 +292,23 @@ void main() {
 // ---------------------------------------------------------------- scenes
 const palettes: Palette[] = [
   // space, low, middle, high, dust
+  { id: 'star', name: 'Starlight', colors: ['#05060b', '#ffbe85', '#f4ece0', '#8fb4ff', '#3f4f86'], dark: true },
   { id: 'deep', name: 'Deep space', colors: ['#04050d', '#ff8a4c', '#ffd9b0', '#7fb8ff', '#5a4a9c'], dark: true },
   { id: 'nebula', name: 'Rose nebula', colors: ['#08040d', '#ff4f78', '#ffb48a', '#8fd0ff', '#8a3a8c'], dark: true },
   { id: 'ion', name: 'Ion', colors: ['#020810', '#3f7dff', '#7fe6ee', '#e4f4ff', '#1f5a86'], dark: true },
   { id: 'gold', name: 'Gold dust', colors: ['#080504', '#ff7a2e', '#ffc873', '#fff0d2', '#7a4426'], dark: true },
   { id: 'jade', name: 'Jade', colors: ['#030a0a', '#ffb066', '#a8f0c4', '#4fd8c8', '#17605e'], dark: true },
-  { id: 'star', name: 'Starlight', colors: ['#05060b', '#ffbe85', '#f4ece0', '#8fb4ff', '#3f4f86'], dark: true },
 ];
 
 interface Scene { stars: number; speed: number; streak: number; cloud: number; open: number; steps: number; base: number; glow: number; note: [number, number]; noteSpeed: number; swirl: number; curve: number; room: number; dust: number }
 const SCENES: Scene[] = [
-  /* nebula  */ { stars: 3200, speed: 1.0, streak: 0.10, cloud: 0.86, open: 1.0, steps: 34, base: 0.8, glow: 1, note: [6, 1.0], noteSpeed: 9, swirl: 0, curve: 1, room: 2.6, dust: 1 },
+  /* nebula  */ { stars: 4600, speed: 1.0, streak: 0.10, cloud: 0.66, open: 1.25, steps: 34, base: 0.8, glow: 1, note: [6, 1.0], noteSpeed: 9, swirl: 0, curve: 1, room: 2.6, dust: 1 },
   /* drift   */ { stars: 5200, speed: 0.55, streak: 0.012, cloud: 0.66, open: 1.6, steps: 26, base: 1.5, glow: 1.1, note: [3.2, 0.7], noteSpeed: 6, swirl: 0, curve: 0.6, room: 3.2, dust: 0.7 },
   /* hyper   */ { stars: 5600, speed: 3.2, streak: 4.2, cloud: 0.45, open: 2.0, steps: 22, base: 0.9, glow: 1.5, note: [13, 0.9], noteSpeed: 17, swirl: 0, curve: 0.5, room: 2.2, dust: 0.7 },
   /* hole    */ { stars: 4200, speed: 0.7, streak: 0.06, cloud: 0.7, open: 0.7, steps: 30, base: 1.2, glow: 1, note: [4, 0.8], noteSpeed: 7, swirl: 0, curve: 0, room: 3, dust: 1.1 },
   /* gate    */ { stars: 1600, speed: 1.8, streak: 0.5, cloud: 0, open: 3, steps: 0, base: 0.8, glow: 0.8, note: [0, 0], noteSpeed: 10, swirl: 0, curve: 0.7, room: 2.4, dust: 0 },
   /* vortex  */ { stars: 5600, speed: 1.6, streak: 2.0, cloud: 0.25, open: 1.9, steps: 28, base: 0.8, glow: 1.4, note: [9, 1.0], noteSpeed: 11, swirl: 0.15, curve: 0.4, room: 2.2, dust: 0.9 },
+  /* field   */ { stars: 7200, speed: 1.15, streak: 0.22, cloud: 0.07, open: 1.4, steps: 16, base: 2.1, glow: 1.1, note: [5, 0.55], noteSpeed: 9, swirl: 0, curve: 0.25, room: 3.4, dust: 0.5 },
 ];
 
 class Warp implements ArtworkInstance {
@@ -375,7 +379,7 @@ class Warp implements ArtworkInstance {
     }
   }
   render(f: Frame, out: Target) {
-    const gl = this.ctx.gl, P = f.params, h = this.hear, id = Math.min(SCENES.length - 1, Math.max(0, Math.round(P.scene ?? 0))), S = SCENES[id];
+    const gl = this.ctx.gl, P = f.params, h = this.hear, id = Math.min(SCENES.length - 1, Math.max(0, Math.round(P.scene ?? 6))), S = SCENES[id];
     if (!this.noise) this.bake();
     h.update(f);
     const step = Math.min(0.2, h.travel - this.last) * f.motion; this.last = h.travel;
@@ -445,7 +449,7 @@ class Warp implements ArtworkInstance {
   }
 }
 
-const is = (...ids: number[]) => (p: Record<string, number>) => ids.includes(Math.round(p.scene ?? 0));
+const is = (...ids: number[]) => (p: Record<string, number>) => ids.includes(Math.round(p.scene ?? 6));
 export const warp: ArtworkDef = {
   id: 'warp',
   name: 'Warp',
@@ -455,12 +459,12 @@ export const warp: ArtworkDef = {
   roles: ['Space', 'Low', 'Middle', 'High', 'Dust'],
   tint: 3,
   controls: [
-    { id: 'scene', label: 'Flight', hint: 'Where you are flying', min: 0, max: 5, step: 1, default: 0, hidden: true, format: (v) => ['Nebula', 'Star drift', 'Hyperspace', 'Wormhole', 'Star gate', 'Vortex'][Math.round(v)] ?? '' },
+    { id: 'scene', label: 'Flight', hint: 'Where you are flying', min: 0, max: 6, step: 1, default: 6, hidden: true, format: (v) => ['Nebula', 'Star drift', 'Hyperspace', 'Wormhole', 'Star gate', 'Vortex', 'Starfield'][Math.round(v)] ?? '' },
     { id: 'speed', label: 'Speed', hint: 'How fast you travel', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'streak', label: 'Streaks', hint: 'From points of light to long lines', min: 0, max: 1, step: 0.01, default: 0.45 },
     { id: 'stars', label: 'Stars', hint: 'How many stars there are', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'clouds', label: 'Dust', hint: 'How thick the clouds are', min: 0, max: 1, step: 0.01, default: 0.5, when: is(0, 1, 2, 3, 5) },
-    { id: 'notes', label: 'Notes', hint: 'How bright the streak of a struck note is', min: 0, max: 1, step: 0.01, default: 0.6, when: is(0, 1, 2, 3, 5) },
+    { id: 'clouds', label: 'Dust', hint: 'How thick the clouds are', min: 0, max: 1, step: 0.01, default: 0.5, when: is(0, 1, 2, 3, 5, 6) },
+    { id: 'notes', label: 'Notes', hint: 'How bright the streak of a struck note is', min: 0, max: 1, step: 0.01, default: 0.6, when: is(0, 1, 2, 3, 5, 6) },
     { id: 'bend', label: 'Bend', hint: 'How much the bass bends space and the road curves', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'zoom', label: 'Zoom', hint: 'A wide view, or closer to the light ahead', min: 0, max: 1, step: 0.01, default: 0.4, group: 'camera' },
   ],
@@ -469,6 +473,7 @@ export const warp: ArtworkDef = {
   create: (ctx) => new Warp(ctx),
   draggable: true,
   variants: [
+    { name: 'Starfield', params: { scene: 6 }, palette: 'star' },
     { name: 'Nebula', params: { scene: 0 }, palette: 'nebula' },
     { name: 'Star Drift', params: { scene: 1 }, palette: 'deep' },
     { name: 'Hyperspace', params: { scene: 2 }, palette: 'ion' },
