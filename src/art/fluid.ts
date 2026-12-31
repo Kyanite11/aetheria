@@ -189,7 +189,7 @@ void main() {
   float silk = step(0.5, uLook), k = mix(0.2, 0.6, silk);
   float diff = 1.0 + k * (lit - 1.0);
   float spec = pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 1e-3), 24.0) * smoothstep(0.02, 0.2, lum(d));
-  vec3 base = uPaper > 0.5 ? uBg * exp(-d * 2.4 * mix(1.0, diff, 0.6)) + uSheen * spec * silk * 0.2
+  vec3 base = uPaper > 0.5 ? uBg * exp(-d * 2.4 * mix(1.0, diff, 0.6 * silk)) + uSheen * spec * silk * 0.2
                            : uBg + (d * diff) / (1.0 + max(d - 0.72, 0.0) * 0.85) + uSheen * spec * mix(0.05, 0.5, silk);
   fragColor = vec4(base, 1.0);
 }`;
@@ -292,7 +292,7 @@ class Fluid implements ArtworkInstance {
     // a new current starts in clear water
     if (mode !== this.lastMode) { if (this.lastMode >= 0) { this.dye.clear(); this.vel.clear(); } this.lastMode = mode; this.drops = []; this.blots = []; this.seeded = false; }
     // currents that fill the frame start filled
-    const hole = 0.05 + 0.3 * Math.max(0.5, f.params.ring ?? 0.7);
+    const hole = (0.05 + 0.3 * Math.max(0.5, f.params.ring ?? 0.7)) * Math.min(1, 0.4 + 0.6 * this.aspect);   // smaller on a phone, so the ring fits
     if (!this.seeded) {
       this.seeded = true;
       if (mode === 0 || mode === 2) {
@@ -309,10 +309,11 @@ class Fluid implements ArtworkInstance {
         // the note that was struck: low ones fall at the left, high ones at the right
         let kk = 0; for (let k = 1; k < SPEC_N; k++) if (hear.hit[k] > hear.hit[kk]) kk = k;
         const m = kk / SPEC_N;
-        this.drops.push({ x: 0.1 + 0.8 * m, y: 0.9, vx: (Math.random() - 0.5) * 0.15, vy: -(0.5 + 0.8 * a.onsetStrength), life: 0, m, s: 0.6 + 0.8 * Math.max(a.kick, a.onsetStrength) });
+        this.drops.push({ x: 0.1 + 0.8 * m, y: 0.99, vx: (Math.random() - 0.5) * 0.15, vy: -(0.5 + 0.8 * a.onsetStrength), life: 0, m, s: 0.6 + 0.8 * Math.max(a.kick, a.onsetStrength) });
         this.dropWait = 0.18;
       }
-      for (const d of this.drops) { d.life += dt; d.x += d.vx * dt * 0.1; d.y += d.vy * dt * 0.1; }
+      // each falls as a thread of ink that slows down and lets the water curl it
+      for (const d of this.drops) { d.life += dt; d.x += d.vx * dt * 0.3; d.y += d.vy * dt * 0.5; d.vy *= Math.exp(-dt * 1.1); }
       this.drops = this.drops.filter((d) => d.life < 1.6 && d.y > 0.05);
     }
     // inkblots: a beat presses a new blot (two at most at once)
@@ -411,7 +412,7 @@ class Fluid implements ArtworkInstance {
           m = d.m;
           v = d.s * Math.max(0, 1 - d.life / 1.2);
           vFloor = v;
-          rad = 0.24;
+          rad = 0.13;
         }
       } else if (mode === 8) {
         // 8: Galaxy: two spiral arms wind out from a bright core, bass at the heart, treble at the arm tips
@@ -479,7 +480,7 @@ class Fluid implements ArtworkInstance {
       // a struck note pushes its own current and pours a bright drop of its own color right there
       const st = on * (mode === 6 || mode === 9 ? 0 : struck(k0, mode === 4 ? 16 : 4)) * lively;
       if (mode === 0) { const r = Math.hypot((x - 0.5) * this.aspect, y - 0.5) || 1; vx += (x - 0.5) * this.aspect / r * 1.5 * st; vy += (y - 0.5) / r * 1.5 * st; }
-      const calm = [0.26, 0.75, 0.12, 0.4, 0.22, 0.26, 0.4, 0.05, 0.1, 0.5, 1, 0.35][mode] ?? 0.4;   // some currents are gentle water
+      const calm = [0.26, 0.75, 0.12, 0.4, 0.22, 0.26, 0.12, 0.05, 0.1, 0.5, 1, 0.35][mode] ?? 0.4;   // some currents are gentle water
       const force = (on * vFloor * vFloor * 28 * lively + st * 26) * calm;
       this.pv.set([x, y, 0.00055 * rad, on], i * 4);
       this.cv.set([vx * force * dt, vy * force * dt, 0, 0], i * 4);
@@ -493,7 +494,7 @@ class Fluid implements ArtworkInstance {
         ? [Math.max(0.08, 1 - col[0]) * 2.6, Math.max(0.08, 1 - col[1]) * 2.6, Math.max(0.08, 1 - col[2]) * 2.6]
         : col;
       const drop = st * dt * (paper ? 5 : 11) * (0.5 + inkParam);
-      const amt = on * (0.04 + v * v * 1.15) * dt * 10.5 * (0.65 + inkParam * 1.1) * (mode === 6 ? 2.2 : mode === 9 ? 0.16 : mode === 8 ? 0.45 : mode === 10 ? 1.3 : mode === 11 ? 0.9 : mode === 5 ? 1.6 : mode === 7 ? 0.05 : 1);
+      const amt = on * (0.04 + v * v * 1.15) * dt * 10.5 * (0.65 + inkParam * 1.1) * (mode === 6 ? 2.6 : mode === 9 ? 0.16 : mode === 8 ? 0.45 : mode === 10 ? 1.3 : mode === 11 ? 0.9 : mode === 5 ? 1.6 : mode === 7 ? 0.05 : 1);
       this.pd.set([x, y, (0.00032 + 0.00045 * v) * rad, on], i * 4);
       this.cd.set(dyeRgb.map((q) => q * amt + (paper ? q : q * 1.05 + 0.1) * drop).concat(drop), i * 4);
     }
@@ -508,7 +509,7 @@ class Fluid implements ArtworkInstance {
     this.pV.use().tex('uVel', this.vel.read.tex).tex('uCurl', this.curl.tex).f('uTexel', tx, ty).f('uDt', dt).f('uK', (0.6 + 6 * (f.params.swirl ?? 0.5)) * (mode === 4 || mode === 6 || mode === 1 ? 0.35 : 1));
     blit(gl, this.vel.write); this.vel.swap();
     // buoyancy: incense smoke rises, ink drops sink
-    const buoy = mode === 4 ? 0.8 : mode === 6 ? -0.45 : mode === 10 ? -0.9 : mode === 11 ? -0.35 : 0;
+    const buoy = mode === 4 ? 0.8 : mode === 6 ? -0.55 : mode === 10 ? -0.9 : mode === 11 ? -0.35 : 0;
     if (buoy) {
       this.pB.use().tex('uVel', this.vel.read.tex).tex('uDye', this.dye.read.tex).f('uDt', dt).f('uB', buoy * (paper > 0.5 ? 0.6 : 1));
       blit(gl, this.vel.write); this.vel.swap();

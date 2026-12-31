@@ -3,23 +3,20 @@
 // sphere so the incandescent accretion disk arches both over and under the
 // pitch-black event horizon, with relativistic Doppler beaming, turbulent
 // spectrum-sculpted plasma rings, tidal star stream, and optional polar jets.
+// A struck note is a bright arc that starts at the front of the disk, at the radius
+// of its pitch (bass inside, treble outside), and orbits the hole while it fades.
 
 import { PRELUDE, blit, type Program, type Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
-import { env, SPEC_N } from '../audio/features';
+import { env } from '../audio/features';
+import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
 
-const FRAG = PRELUDE + `
+const FRAG = PRELUDE + TRAIL_GLSL + `
 uniform float uAspect, uTime, uSpin, uTilt, uZoom, uRoll;
 uniform float uKick, uEnergy, uLively, uJet, uFeast;
-uniform float uSpec[${SPEC_N}];
 uniform vec3 uSpace, uHot, uWarm, uOuter, uStarCol;
 
-float spec(float x) {
-  float fx = clamp(x, 0.0, 1.0) * ${(SPEC_N - 1).toFixed(1)};
-  int i = min(int(fx), ${SPEC_N - 2});
-  float t = clamp(fx - float(i), 0.0, 1.0);
-  return mix(uSpec[i], uSpec[i + 1], t * t * (3.0 - 2.0 * t));
-}
+float spec(float x) { return 0.5 * (trail(x, 0.02).x + trail(x, 0.12).x); }
 
 // Smooth azimuthal disk plasma density & spectrum modulation
 vec3 sampleDisk(vec3 p, float r, float kick) {
@@ -43,7 +40,11 @@ vec3 sampleDisk(vec3 p, float r, float kick) {
 
   // Live spectrum drives radial plasma bands: bass inner edge, mids body, treble outer veil
   float sv = spec(pow(max(u, 1e-4), 0.88));
-  float dens = radialEnv * (0.28 + 1.35 * filaments) * (0.38 + 1.45 * sv * (0.5 + 0.5 * sv) * uLively + 0.32 * kick * (1.0 - u));
+  // the notes, orbiting: inner ones whip around, outer ones take their time
+  float from = mod(ang - 1.5707963 + 6.2831853, 6.2831853), ago = from * pow(max(r, 1.0), 0.85) * 0.34;
+  float hn = 0.4 * trail(0.03 + 0.95 * u, ago).y + 0.35 * trail(0.03 + 0.95 * u, ago + 0.05).y + 0.25 * trail(0.03 + 0.95 * u, ago + 0.11).y;
+  float arc = hn * hn * exp(-ago * 0.55) * smoothstep(0.0, 0.2, from) * uLively;
+  float dens = radialEnv * (0.28 + 1.35 * filaments) * (0.46 + 0.85 * sv * (0.5 + 0.5 * sv) * uLively + 0.1 * kick * (1.0 - u) + 2.4 * arc);
 
   // Relativistic Doppler beaming: approaching side (p.x < 0) glows hotter & brighter, receding side reddens
   float doppler = clamp(-p.x / max(r, 0.5), -1.0, 1.0);
@@ -54,6 +55,7 @@ vec3 sampleDisk(vec3 p, float r, float kick) {
   // Approaching shift pushes toward incandescent white-gold; receding deepens into amber/crimson
   baseCol = mix(baseCol * vec3(1.12, 0.72, 0.58), mix(baseCol, vec3(1.0, 0.98, 0.94), 0.48), doppler * 0.5 + 0.5);
 
+  baseCol = mix(baseCol, uHot, min(0.65, 1.2 * arc));
   return baseCol * dens * beam;
 }
 
@@ -100,22 +102,17 @@ void main() {
 
     vec3 pNext = p + v * h;
 
-    // 1. Equatorial accretion disk plane intersection (y = 0)
+    // the accretion disk: the crossing of its plane (y = 0), and a soft thickness around it
+    float ay = abs(p.y), w = 0.0;
+    vec3 at = p;
+    float ra = r;
+    if (ay < 0.42 && r > 1.5 && r < 5.2) w = exp(-ay * ay * (22.0 / (0.6 + 0.5 * uEnergy))) * h * 0.28;
     if (p.y * pNext.y <= 0.0) {
-      float frac = abs(p.y) / max(abs(p.y - pNext.y), 1e-5);
-      vec3 hit = mix(p, pNext, frac);
+      vec3 hit = mix(p, pNext, ay / max(abs(p.y - pNext.y), 1e-5));
       float rh = length(hit.xz);
-      if (rh > 1.45 && rh < 5.6) {
-        acc += sampleDisk(hit, rh, uKick) * 0.72;
-      }
+      if (rh > 1.45 && rh < 5.6) { at = hit; ra = rh; w += 0.72; }
     }
-
-    // 2. Volumetric vertical glow thickness near the disk plane
-    float ay = abs(p.y);
-    if (ay < 0.42 && r > 1.5 && r < 5.2) {
-      float thick = exp(-ay * ay * (22.0 / (0.6 + 0.5 * uEnergy)));
-      acc += sampleDisk(p, r, uKick) * thick * h * 0.28;
-    }
+    if (w > 0.0005) acc += sampleDisk(at, ra, uKick) * w;
 
     // 3. Companion star & luminous tidal plasma stream being pulled into the black hole
     if (uFeast > 0.05 && r > 1.3 && r < 7.2) {
@@ -164,10 +161,13 @@ void main() {
   if (!captured) {
     // Project final bent direction v onto spherical sky grid
     vec2 skyUv = vec2(atan(v.z, v.x), asin(clamp(v.y, -0.999, 0.999)));
+    // stars never fall between pixels, however hard the lens squeezes the sky
+    vec2 fw = min(fwidth(skyUv), vec2(0.02));
+    float foot = max(fw.x, fw.y) * 1.2;
     vec2 s1 = skyUv * 120.0;
     vec2 s2 = skyUv * 55.0 + 19.0;
-    float st1 = step(0.9965, hash12(floor(s1))) * (1.0 - smoothstep(0.05, 0.36, length(fract(s1) - 0.5)));
-    float st2 = step(0.9978, hash12(floor(s2))) * (1.0 - smoothstep(0.04, 0.32, length(fract(s2) - 0.5)));
+    float st1 = step(0.9965, hash12(floor(s1))) * (1.0 - smoothstep(0.05, max(0.36, foot * 120.0), length(fract(s1) - 0.5))) * smoothstep(0.012, 0.005, foot);
+    float st2 = step(0.9978, hash12(floor(s2))) * (1.0 - smoothstep(0.04, max(0.32, foot * 55.0), length(fract(s2) - 0.5))) * smoothstep(0.02, 0.009, foot);
     float band = exp(-pow(v.y * 2.8 + v.x * 0.7, 2.0));
     float neb = fbm(skyUv * 2.8 + 4.0, 3);
     col += mix(uOuter, uWarm, 0.35) * band * smoothstep(0.35, 0.78, neb) * 0.085;
@@ -194,18 +194,20 @@ const palettes: Palette[] = [
 
 class Singularity implements ArtworkInstance {
   private p: Program;
-  private sm = new Float32Array(SPEC_N);
+  private hear = new Hear(0.3, 0.32);
+  private trail: Trail;
   private spin = 0;
   private cam = 0;
   private kickEnv = 0;
   private pal = palettes[0];
-  constructor(private ctx: ArtContext) { this.p = ctx.program('singularity', FRAG); }
+  constructor(private ctx: ArtContext) { this.p = ctx.program('singularity', FRAG); this.trail = new Trail(ctx.gl, 512); }
   resize() {}
   setPalette(p: Palette) { this.pal = p; }
   render(f: Frame, out: Target) {
     const a = f.audio;
     const lively = 0.45 + f.shared.lively * 1.15;
-    for (let k = 0; k < SPEC_N; k++) this.sm[k] = env(this.sm[k], a.spectrum[k], f.realDt, 0.035, 0.2);
+    this.hear.update(f);
+    this.trail.push(this.hear, f.dt);
     this.kickEnv = env(this.kickEnv, a.kick * lively, f.realDt, 0.04, 0.32);
 
     const speed = 0.45 + (f.params.spin ?? 0.55) * 1.25;
@@ -227,18 +229,18 @@ class Singularity implements ArtworkInstance {
       .f('uTilt', tilt).f('uZoom', zoom).f('uRoll', roll)
       .f('uKick', this.kickEnv).f('uEnergy', a.energySlow * lively).f('uLively', lively)
       .f('uJet', f.params.jet ?? 0).f('uFeast', f.params.feast ?? 0.85)
-      .fv('uSpec', this.sm)
+      .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head)
       .v3('uSpace', c[0]).v3('uHot', c[1]).v3('uWarm', c[2]).v3('uOuter', c[3]).v3('uStarCol', c[4]);
     blit(this.ctx.gl, out);
   }
-  dispose() {}
+  dispose() { this.trail.dispose(); }
 }
 
 export const singularity: ArtworkDef = {
   id: 'singularity',
   name: 'Singularity',
   collection: 'Cosmos',
-  blurb: 'A gravitationally lensed black hole consuming a companion star: warped accretion halo, Doppler beaming, photon ring, and optional polar jets.',
+  blurb: 'A black hole bending the light of its own glowing disk while it pulls a stream off a companion star. Every note is a bright arc orbiting in the disk, low ones close to the hole, high ones far out.',
   palettes,
   roles: ['Space', 'Inner core', 'Accretion', 'Outer veil', 'Companion star'],
   tint: 2,
