@@ -17,7 +17,7 @@ const REACH = 8;
 const GEO = ROW_GLSL + `
 uniform sampler2D uLand, uBeam;
 uniform vec2 uLandHead, uBeamHead;
-uniform float uMode, uWide, uRelief, uCurve, uBirth, uLanes, uFar, uRoll, uClear;
+uniform float uMode, uWide, uRelief, uCurve, uBirth, uLanes, uFar, uClear, uCalm;
 uniform vec4 uPh, uPh2;   // where along the road we are, as phases (so hours of flight never lose precision)
 float depthOf(float v) { return 0.6 + 20.0 * v + (uFar - 20.6) * v * v * v * v; }
 vec2 bend(float z) {
@@ -41,7 +41,7 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
     pitch = 0.5 + sign(x) * max(k - uClear, 0.0) / 44.0;
     l = land(pitch, z, blur); m = l.x;
     float way = smoothstep(uClear * 0.7, uClear * 0.7 + 6.5, k), edge = 1.0 - smoothstep(24.0, 34.0, k);
-    y = (m * 9.0 * uRelief * settle * (0.05 + 0.95 * way) * edge + (0.42 + 0.35 * uRelief) * (0.5 + 0.5 * roll(x, z)) * way);
+    y = (m * 9.0 * uRelief * settle * (0.05 + 0.95 * way) * edge + (0.42 + 0.35 * uRelief) * (1.0 + 2.6 * uCalm) * (0.5 + 0.5 * roll(x, z)) * way);
     if (uMode > 4.5) y += (1.4 * way + 3.4 * smoothstep(5.0, 26.0, k)) * (0.75 + 0.25 * roll(x * 0.7 + 3.0, z * 0.8)) * behind * uRelief;
     inf = vec4(m * way, pitch, l.y, s);
     if (k < uClear) inf.y = 0.05;
@@ -91,7 +91,7 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
 
 const INK = `
 uniform vec3 uLow, uHigh, uGlow;
-uniform float uLight, uBeams, uSpeedT, uCalm;
+uniform float uLight, uBeams, uSpeedT;
 vec3 tone(float p) { vec3 m = uGlow * 1.3; return p < 0.5 ? mix(uLow, m, smoothstep(0.12, 0.62, p)) : mix(m, uHigh, smoothstep(0.38, 0.88, p)); }
 vec4 ink(vec2 uv, vec3 pos, vec4 inf, vec3 nrm, float dist, out float width) {
   float z = -pos.z, lane = floor(uv.x * uLanes), h1 = hash12(vec2(lane, 3.7)), h2 = hash12(vec2(lane, 9.1));
@@ -193,6 +193,7 @@ class Slipstream implements ArtworkInstance {
   private aspect = 1.6;
   private c = palettes[0].colors.map(lin);
   private bank = 0;
+  private calm = 0;
   constructor(private ctx: ArtContext) {
     this.w = new Wires(ctx, 'slipstream', { geometry: GEO, ink: INK, skin: SKIN, sky: SKY });
     this.land = new Trail(ctx.gl); this.beam = new Trail(ctx.gl);
@@ -206,6 +207,8 @@ class Slipstream implements ArtworkInstance {
   render(f: Frame, out: Target) {
     const P = f.params, h = this.relief, mode = Math.round(P.mode ?? 0), rest = f.rest ?? 0;
     h.update(f); h.shape(f.realDt);
+    // with the music gone, the land settles into slow rolling hills
+    this.calm = env(this.calm, rest, f.realDt, 3, 1.5);
     // the flight: faster with the phrase, never on a single beat
     const want = (3.2 + 15 * (P.speed ?? 0.5)) * (0.5 + 0.55 * h.energy + 0.25 * f.audio.energySlow) * (1 - 0.6 * rest);
     this.speed = env(this.speed, want, f.realDt, 0.9, 1.4);
@@ -239,7 +242,7 @@ class Slipstream implements ArtworkInstance {
       .f('uMode', mode).f('uWide', wide).f('uRelief', 0.35 + 1.1 * (P.height ?? 0.6)).f('uCurve', curve).f('uBirth', birth).f('uLanes', count).f('uFar', far)
       .f('uClear', mode === 5 ? 2.6 : 1.5)
       .f('uPh', ph(0.047), ph(0.083), ph(0.061, 1), 0).f('uPh2', ph(0.21), ph(0.13), 0, 0)
-      .f('uTime', f.time).f('uSpeedT', this.traffic).f('uLight', P.glow ?? 0.5).f('uBeams', P.beams ?? 0.7).f('uCalm', rest)
+      .f('uTime', f.time).f('uSpeedT', this.traffic).f('uLight', P.glow ?? 0.5).f('uBeams', P.beams ?? 0.7).f('uCalm', this.calm)
       .f('uDawn', mode === 5 ? 1 : 0).f('uBody', 1)
       .v3('uBg', c[0]).v3('uLow', c[1]).v3('uHigh', c[2]).v3('uGlow', c[3]) as unknown as void;
     this.w.begin(cam, set);

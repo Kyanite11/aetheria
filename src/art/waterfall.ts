@@ -61,7 +61,7 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
     // the print: straight lines, a tall middle, room at both sides
     x = s * 5.6 * uWide; z = j * 0.2;
     float mid = exp(-pow(k * 1.05, 4.0));
-    y = (m * 2.5 * uHeight * (0.9 + 0.1 * ro) + 0.035 * (1.0 + rough(s * 6.0, age))) * mid;
+    y = (m * 2.5 * uHeight * (0.9 + 0.1 * ro) + 0.014 * (1.0 + rough(s * 4.0, age))) * mid;
     keep *= 1.0 - smoothstep(1.02, 1.22, k);
   } else if (uScene < 2.5) {
     // a valley: the ground climbs to both sides, the notes stand on the slopes

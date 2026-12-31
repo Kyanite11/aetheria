@@ -219,7 +219,11 @@ export class Relief extends Hear {
   hit2 = new Float32Array(SPEC_N);
   private lead = new Float32Array(SPEC_N);
   constructor(public width = 2.2, public rise = 0.06, public fall = 0.5) { super(0.3, 0.4); }
+  private life = 0;
   shape(dt: number) {
+    // the first notes of a fresh picture rise gently instead of standing up as one wall
+    this.life = Math.min(1, this.life + dt / 2.5);
+    const open = this.life * this.life * (3 - 2 * this.life);
     const n = SPEC_N, s = this.spec, R = Math.ceil(this.width * 2.4);
     for (let k = 0; k < n; k++) {
       let sum = 0, w = 0, top = 0;
@@ -228,7 +232,7 @@ export class Relief extends Hear {
         sum += s[i] * g; w += g; top = Math.max(top, s[i] * g);
       }
       // two steps, so a peak starts and ends its rise softly
-      this.lead[k] = env(this.lead[k], Math.min(1.1, 0.62 * top + 0.75 * sum / w), dt, this.rise, this.fall);
+      this.lead[k] = env(this.lead[k], open * Math.min(1.1, 0.62 * top + 0.75 * sum / w), dt, this.rise, this.fall);
       this.spec2[k] = env(this.spec2[k], this.lead[k], dt, this.rise, this.rise * 2);
       this.hit2[k] = this.hit[k];
     }
