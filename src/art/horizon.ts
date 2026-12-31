@@ -416,11 +416,9 @@ export const horizon: ArtworkDef = {
   variants: [
     { name: 'Faded Print', palette: 'faded' },
     { name: 'Still Lake', palette: 'teal', params: { ground: 1 } },
-    { name: 'Red Mesas', palette: 'desert', params: { land: 1, ground: 1, clouds: 0.35, haze: 0.4 } },
+    { name: 'Mesas', palette: 'desert', params: { land: 1, ground: 1, clouds: 0.35, haze: 0.4 } },
     { name: 'Above the Clouds', palette: 'rose', params: { ground: 3, clouds: 0.3, haze: 0.75 } },
-    { name: 'Dunes', palette: 'rose', params: { land: 3, ground: 2, clouds: 0.25, sun: 0.6 } },
-    { name: 'City Lights', palette: 'night', params: { land: 2, ground: 1, clouds: 0.6 } },
-    { name: 'Two Moons', palette: 'mono', params: { ground: 1, moons: 1, clouds: 0.3, sun: 0.35, haze: 0.7 } },
-    { name: 'Outrun', palette: 'faded', params: { road: 1, grid: 0.75, sun: 0.9 } },
+    { name: 'Dunes', palette: 'faded', params: { land: 3, ground: 2, clouds: 0.25, sun: 0.6 } },
+    { name: 'Outrun', palette: 'night', params: { road: 1, grid: 0.75, sun: 0.9 } },
   ],
 };
