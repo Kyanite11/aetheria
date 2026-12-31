@@ -4,7 +4,7 @@
 // up, as the heddles of a real loom do. Row by row the weft ties in what was
 // played, so every note enters the cloth, becomes part of its pattern and
 // travels on with it. Plain weave: each thread goes over one, under one.
-// Strung (Harp, Hyperboloid, Links, Spiral): sculptures after Naum Gabo and
+// Strung (Harp, Hyperboloid, Links, Sail): sculptures after Naum Gabo and
 // Barbara Hepworth. Threads are stretched between pins on curved rods; a
 // struck note plucks them (they swing, drawn as the long exposure a vibrating
 // string looks like) and light runs from pin to pin and back.
@@ -12,7 +12,7 @@
 import { type Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
-import { Framer, LightLines, Table, setM3, smooth, turn } from './lib/lightlines';
+import { Framer, LightLines, Table, setM3, turn } from './lib/lightlines';
 import { env } from '../audio/features';
 
 const MAXN = 420, RODS = 6, RPTS = 129, DIST = 6;
@@ -162,7 +162,7 @@ const palettes: Palette[] = [
   { id: 'plum', name: 'Plum', colors: ['#0c060c', '#8a3a9a', '#e88ab0', '#ffcf9a', '#6a3e62', '#fff0ee'], dark: true },
 ];
 
-const FORMS = ['Linear', 'Harp', 'Hyperboloid', 'Cardioid', 'Spiral', 'Crystal', 'Links', 'Sail', 'Cloth', 'Hoop', 'Sash', 'Tube'];
+const FORMS = ['Cloth', 'Hoop', 'Sash', 'Tube', 'Harp', 'Hyperboloid', 'Links', 'Sail'];
 const TAU = Math.PI * 2;
 type P3 = [number, number, number];
 const mirror = (u: number) => { const x = u - Math.floor(u); return x < 0.5 ? x * 2 : 2 - x * 2; };
@@ -205,14 +205,7 @@ class Loom implements ArtworkInstance {
   private build(form: number, n: number, w: number) {
     const { sin, cos } = Math;
     this.n = 0; this.rodN = 0;
-    if (form === 0) {
-      // one closed rod, bent like the seam of a tennis ball, threaded to itself further round
-      const seam = (u: number, s = 1): P3 => { const t = u * TAU; return [s * (0.86 * cos(t) + 0.26 * cos(3 * t)), s * (0.86 * sin(t) - 0.26 * sin(3 * t)), s * 0.8 * sin(2 * t)]; };
-      const shift = 0.24 + 0.2 * w, m = Math.round(n * 0.62);
-      for (let i = 0; i < m; i++) { const u = i / m; this.thread(seam(u), seam(u + shift), mirror(u)); }
-      for (let i = 0; i < n - m; i++) { const u = i / (n - m); this.thread(seam(u, 0.62), seam(u + shift * 0.8 + 0.06, 0.62), mirror(u), 0.75); }
-      this.rod((u) => seam(u), mirror); this.rod((u) => seam(u, 0.62), mirror);
-    } else if (form === 1) {
+    if (form === 4) {
       // a harp: a curving neck above, a sounding board below, long bass strings to short treble ones
       const neck = (u: number): P3 => [-0.95 + 1.9 * u, 0.86 - 0.95 * u * u + 0.3 * sin(u * TAU) * (0.5 + u), 0.5 * sin(u * Math.PI * 1.5 + 0.4)];
       const board = (u: number): P3 => [-0.8 + 1.75 * u, -0.98 + 0.62 * u, -0.5 * cos(u * Math.PI * (0.8 + 0.5 * w))];
@@ -221,7 +214,7 @@ class Loom implements ArtworkInstance {
       for (let i = 0; i < n - m; i++) { const u = i / (n - m - 1); this.thread(neck(u), board(Math.min(1, Math.max(0, u + cross * sin(u * Math.PI)))), u, 0.6); }
       this.rod(neck, (u) => u); this.rod(board, (u) => u);
       this.rod((u) => mixP(neck(0), board(0), u), () => -1);
-    } else if (form === 2) {
+    } else if (form === 5) {
       // two rings, twisted against each other
       const ring = (u: number, y: number, r: number): P3 => [r * cos(u * TAU), y, r * sin(u * TAU)];
       const tw = 0.2 + 0.24 * w, m = Math.round(n / 3);
@@ -229,24 +222,6 @@ class Loom implements ArtworkInstance {
       for (let i = 0; i < m; i++) { const u = (i + 0.5) / m; this.thread(ring(u, 1, 0.82), ring(u - tw, -1, 0.82), mirror(u), 0.8); }
       for (let i = 0; i < n - 2 * m; i++) { const u = i / (n - 2 * m); this.thread(ring(u, 1, 0.82), ring(u + tw * 0.5 + 0.25, -1, 0.34), mirror(u), 0.6); }
       this.rod((u) => ring(u, 1, 0.82), mirror); this.rod((u) => ring(u, -1, 0.82), mirror); this.rod((u) => ring(u, -1, 0.34), mirror);
-    } else if (form === 3) {
-      // the times table: every pin on one ring is tied to the pin k times as far round the other
-      const k = 2 + 3 * w, ring = (t: number, z: number): P3 => [cos(t), sin(t), z];
-      for (let i = 0; i < n; i++) { const u = (i + 0.5) / n, t = (u - 0.5) * TAU; this.thread(ring(t - Math.PI / 2, 0.42), ring(t * k - Math.PI / 2 + (k - 1) * Math.PI, -0.42), 1 - mirror(u)); }
-      this.rod((u) => ring((u - 0.5) * TAU - Math.PI / 2, 0.42), (u) => 1 - mirror(u)); this.rod((u) => ring(u * TAU, -0.42), () => -1);
-    } else if (form === 4) {
-      // a winding stair that narrows: threads from an axis to a rising spiral
-      const turns = 1.6 + 1.3 * w, r = (u: number) => 0.95 * Math.pow(1 - 0.86 * u, 1.2);
-      const stair = (u: number): P3 => [r(u) * cos(u * turns * TAU), -0.95 + 1.9 * u, r(u) * sin(u * turns * TAU)];
-      const axis = (u: number): P3 => [0.05 * cos(u * turns * TAU + 2), -0.75 + 1.85 * u, 0.05 * sin(u * turns * TAU + 2)];
-      for (let i = 0; i < n; i++) { const u = i / (n - 1); this.thread(stair(u), axis(u * 0.92 + 0.08 * u * u), u); }
-      this.rod(stair, (u) => u); this.rod(axis, (u) => u);
-    } else if (form === 5) {
-      // a pyramid of six straight rods; threads join the opposite ones, and every sheet is a saddle
-      const v: P3[] = [[0, 1.0, 0], [0.94, -0.34, 0], [-0.47, -0.34, 0.82], [-0.47, -0.34, -0.82]];
-      const pairs = [[0, 1, 2, 3], [0, 2, 3, 1], [0, 3, 1, 2]], m = Math.floor(n / 3), e = 0.04 + 0.2 * w;
-      pairs.forEach(([a, b, c, d]) => { for (let i = 0; i < m; i++) { const u = i / (m - 1), s = u + e * sin(u * TAU); this.thread(mixP(v[a], v[b], u), mixP(v[c], v[d], s), 1 - u); } });
-      for (const [a, b] of [[0, 1], [0, 2], [0, 3], [1, 2], [2, 3], [3, 1]]) this.rod((u) => mixP(v[a], v[b], u), a === 0 ? (u) => 1 - u : () => -1);
     } else if (form === 6) {
       // two rings linked like a chain, threaded to each other
       const a = (u: number): P3 => [-0.42 + 0.78 * cos(u * TAU), 0.78 * sin(u * TAU), 0], b = (u: number): P3 => [0.42 - 0.78 * cos(u * TAU), 0, 0.78 * sin(u * TAU)];
@@ -297,16 +272,14 @@ class Loom implements ArtworkInstance {
     const pace = f.dt * (1 - 0.5 * rest);
     this.trail.push(hear, pace);
     this.woven += pace;
-    const form = Math.round(P.form ?? 8), live = hear.energy;
+    const form = Math.round(P.form ?? 0), live = hear.energy;
     if (form !== this.form) { this.form = form; framer.scale = 0; this.swing.fill(0); this.alive.fill(0); }
     this.clock += f.dt * (0.35 + 1.1 * live) * (P.morph ?? 0.5) * 2 * f.motion;
     this.clockC += f.dt * (0.4 + 0.7 * live) * f.motion;
     this.spin += f.dt * (0.045 + 0.05 * live) * f.motion;
-    if (form > 7) { this.cloth(f, form - 8, out); return; }
+    if (form < 4) { this.cloth(f, form, out); return; }
     // the pins wander around where Twist puts them
-    const tw = P.twist ?? 0.5, wander = 0.5 + 0.5 * Math.sin(this.clock * 0.13), w = form === 3
-      ? (smooth((wander - 0.5) * 2.4 + 0.5) * 0.667 + tw) / 1.667
-      : Math.min(1, Math.max(0, tw + (wander - 0.5) * 0.7));
+    const tw = P.twist ?? 0.5, wander = 0.5 + 0.5 * Math.sin(this.clock * 0.13), w = Math.min(1, Math.max(0, tw + (wander - 0.5) * 0.7));
     const N = Math.min(ctx.preview ? 130 : [160, 240, MAXN, MAXN][ctx.tier], Math.round(P.threads ?? 240));
     this.build(form, N, w);
 
@@ -322,8 +295,8 @@ class Loom implements ArtworkInstance {
     }
     threads.upload(this.n); rods.upload(this.rodN);
 
-    const yaw = [this.spin, 0.45 * Math.sin(this.spin * 1.2) - 0.25, this.spin, 0.5 * Math.sin(this.spin), this.spin, this.spin, this.spin, 0.7 * Math.sin(this.spin) + 0.3][form];
-    const pitch = [0.12, 0.1, 0.42, 0.22, 0.3, 0.2, 0.42, 0.18][form] + 0.08 * Math.sin(this.spin * 1.7) + ((P.tilt ?? 0.5) - 0.5) * 1.5;
+    const yaw = [0.45 * Math.sin(this.spin * 1.2) - 0.25, this.spin, this.spin, 0.7 * Math.sin(this.spin) + 0.3][form - 4];
+    const pitch = [0.1, 0.42, 0.42, 0.18][form - 4] + 0.08 * Math.sin(this.spin * 1.7) + ((P.tilt ?? 0.5) - 0.5) * 1.5;
     const view = turn(yaw + f.orbit.yaw, pitch + f.orbit.pitch);
     framer.start();
     for (let i = 0; i < this.n; i += 3) { const o = i * 12; framer.add(view, d[o], d[o + 1], d[o + 2]); framer.add(view, d[o + 4], d[o + 5], d[o + 6]); }
@@ -355,11 +328,11 @@ export const loom: ArtworkDef = {
   roles: ['Background', 'Low threads', 'Middle threads', 'High threads', 'Rods', 'Plucked'],
   tint: 2,
   controls: [
-    { id: 'form', label: 'Loom', hint: 'How the threads are set up', min: 0, max: 11, step: 1, default: 8, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
+    { id: 'form', label: 'Loom', hint: 'How the threads are set up', min: 0, max: 7, step: 1, default: 0, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
     { id: 'threads', label: 'Threads', hint: 'How many threads are stretched', min: 80, max: 420, step: 1, default: 240, format: (v) => String(Math.round(v)) },
-    { id: 'twist', label: 'Twist', hint: 'How far the pins are shifted against each other', min: 0, max: 1, step: 0.01, default: 0.5, when: (p) => p.form < 7.5 },
-    { id: 'morph', label: 'Morph', hint: 'How quickly the pins wander and the shape changes', min: 0, max: 1, step: 0.01, default: 0.5, when: (p) => p.form < 7.5 },
-    { id: 'folds', label: 'Folds', hint: 'Cloth pulled tight, or hanging in soft folds', min: 0, max: 1, step: 0.01, default: 0.5, when: (p) => p.form > 7.5 },
+    { id: 'twist', label: 'Twist', hint: 'How far the pins are shifted against each other', min: 0, max: 1, step: 0.01, default: 0.5, when: (p) => p.form > 3.5 },
+    { id: 'morph', label: 'Morph', hint: 'How quickly the pins wander and the shape changes', min: 0, max: 1, step: 0.01, default: 0.5, when: (p) => p.form > 3.5 },
+    { id: 'folds', label: 'Folds', hint: 'Cloth pulled tight, or hanging in soft folds', min: 0, max: 1, step: 0.01, default: 0.5, when: (p) => p.form < 3.5 },
     { id: 'pluck', label: 'Pluck', hint: 'How far a note lifts or swings its threads', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'weight', label: 'Weight', hint: 'Thickness of threads and rods', min: 0, max: 1, step: 0.01, default: 0.35 },
     { id: 'zoom', label: 'Zoom', hint: 'The whole sculpture, or close to the threads', min: 0, max: 1, step: 0.01, default: 0.4, group: 'camera' },
@@ -372,12 +345,12 @@ export const loom: ArtworkDef = {
   draggable: true,
   drift: 0.4,
   variants: [
-    { name: 'Cloth', params: { form: 8 }, palette: 'linen' },
-    { name: 'Hoop', params: { form: 9 }, palette: 'plum' },
-    { name: 'Sash', params: { form: 10 }, palette: 'jade' },
-    { name: 'Tube', params: { form: 11 }, palette: 'indigo' },
-    { name: 'Harp', params: { form: 1, threads: 180 }, palette: 'ember' },
-    { name: 'Hyperboloid', params: { form: 2, threads: 270 }, palette: 'silver' },
+    { name: 'Cloth', params: { form: 0 }, palette: 'linen' },
+    { name: 'Hoop', params: { form: 1 }, palette: 'plum' },
+    { name: 'Sash', params: { form: 2 }, palette: 'jade' },
+    { name: 'Tube', params: { form: 3 }, palette: 'indigo' },
+    { name: 'Harp', params: { form: 4, threads: 180 }, palette: 'ember' },
+    { name: 'Hyperboloid', params: { form: 5, threads: 270 }, palette: 'silver' },
     { name: 'Links', params: { form: 6 }, palette: 'ember' },
     { name: 'Sail', params: { form: 7 }, palette: 'linen' },
   ],
