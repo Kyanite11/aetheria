@@ -86,18 +86,18 @@ void main() {
     float zz = max(p.z, 0.0);
     p.xy -= uCurve * zz * zz * 0.01;
     float r = length(p.xy), a = atan(p.x, p.y);
-    vec3 q = vec3(p.xy, p.z + uZ);
+    vec3 q = vec3(p.xy + vec2(0.06, 0.035) * uZ, p.z + uZ);   // drifting sideways a little, so no side stays full of clouds
     vec2 n = textureLod(uNoise, q * 0.045, 0.0).xy;
     vec3 w = q * 0.13 + (n.yxy - 0.47) * 0.55;
     vec2 m = textureLod(uNoise, w, 0.0).xy;
     float fine = textureLod(uNoise, q * vec3(0.43, 0.43, 0.30) + n.xyx * 0.4, 0.0).x;
-    float shape = n.x * 0.60 + m.x * 0.40 + (fine - 0.47) * 0.30;
-    float th = 0.585 - 0.068 * uCloud;
-    float d = smoothstep(th, th + 0.15, shape) * smoothstep(0.8, 5.0, t) * smoothstep(uOpen * 0.35, uOpen * 1.9, r) * smoothstep(${FAR}.0, 9.0, t);
+    float shape = n.x * 0.60 + m.x * 0.40 + (fine - 0.47) * 0.13;
+    float th = 0.645 - 0.125 * uCloud;
+    float d = smoothstep(th, th + 0.17, shape) * smoothstep(2.0, 10.0, t) * smoothstep(uOpen * 0.35, uOpen * 1.9, r) * smoothstep(${FAR}.0, 14.0, t);
     if (d > 0.002) {
       // lit from the far end of the road: the side of a cloud that faces it glows, the other stays dark
       float back = textureLod(uNoise, w + vec3(-p.xy * 0.035 / max(r, 0.3), 0.05), 0.0).x;
-      float lit = clamp(0.22 + (m.x - back) * 9.0 + (fine - 0.47) * 1.1, 0.02, 2.2);
+      float lit = clamp(0.22 + (m.x - back) * 9.0 + (fine - 0.47) * 0.7, 0.02, 2.2);
       float pitch = pitchAt(a - uSwirl * p.z);
       vec2 now = trail(pitch, max(${(FAR * 0.5).toFixed(1)} - p.z, 0.0) * 0.12);
       vec3 own = mix(uDust, uLow, smoothstep(0.42, 0.62, m.y) * 0.75);
@@ -230,15 +230,16 @@ void main() {
   float n1 = vnoise(vec2(x * 3.0 + 40.0 * up, (z + uZ) * 0.05)), n2 = vnoise(vec2(x * 13.0 + 9.0 * up, (z + uZ) * 0.09)), n3 = vnoise(vec2(x * 46.0, (z + uZ) * 0.16 + 3.0));
   n2 = mix(n2, 0.5, smoothstep(0.02, 0.08, pxw)); n3 = mix(n3, 0.5, smoothstep(0.004, 0.022, pxw));
   float thread = n1 * (0.35 + 0.8 * n2) * (0.45 + 1.1 * n3);
-  float I = thread * (0.10 + uGlow * (1.7 * m.r + 1.5 * m.g));
+  float I = thread * (0.10 + uGlow * (0.4 * m.r + 1.9 * m.r * m.r + 1.7 * m.g));
   I *= smoothstep(1.25, 0.55, across) * smoothstep(0.9, 2.2, z) * exp(-z * 0.035) * mix(1.0, 0.65, smoothstep(6.0, 20.0, z));
   vec3 c = mix(hue(pitch), uDust * 1.6, 0.35 * (1.0 - n1));
   c = mix(c, vec3(1.0, 0.96, 0.9), 0.35 * smoothstep(0.35, 1.0, I));
   // the horizon, where the light is born
   float hor = exp(-abs(rd.y) * 26.0) * exp(-rd.x * rd.x * 5.0);
-  vec2 h = trail(clamp(abs(rd.x) * 1.7, 0.0, 1.0), 0.0);
+  float hx = clamp(abs(rd.x) * 1.7, 0.0, 1.0);
+  float hr = (trail(hx, 0.0).r + trail(abs(hx - 0.06), 0.0).r + trail(hx + 0.06, 0.0).r + trail(abs(hx - 0.12), 0.0).r + trail(hx + 0.12, 0.0).r) * 0.2;
   I = I / (1.0 + 0.45 * I);
-  vec3 col = c * I * 1.2 + mix(uMid, vec3(1.0, 0.95, 0.88), 0.4) * hor * (0.10 + 0.75 * h.r * uGlow);
+  vec3 col = c * I * 1.2 + mix(uMid, vec3(1.0, 0.95, 0.88), 0.4) * hor * (0.10 + 0.5 * hr * uGlow);
   fragColor = vec4(col, 1.0);
 }`;
 
@@ -292,18 +293,18 @@ const palettes: Palette[] = [
   { id: 'nebula', name: 'Rose nebula', colors: ['#08040d', '#ff4f78', '#ffb48a', '#8fd0ff', '#8a3a8c'], dark: true },
   { id: 'ion', name: 'Ion', colors: ['#020810', '#3f7dff', '#7fe6ee', '#e4f4ff', '#1f5a86'], dark: true },
   { id: 'gold', name: 'Gold dust', colors: ['#080504', '#ff7a2e', '#ffc873', '#fff0d2', '#7a4426'], dark: true },
-  { id: 'jade', name: 'Jade', colors: ['#030a0a', '#ffb066', '#a8f0c4', '#4fd8c8', '#1f6a62'], dark: true },
-  { id: 'star', name: 'Starlight', colors: ['#050608', '#e8c9a0', '#f4efe6', '#a9c4f2', '#46506a'], dark: true },
+  { id: 'jade', name: 'Jade', colors: ['#030a0a', '#ffb066', '#a8f0c4', '#4fd8c8', '#17605e'], dark: true },
+  { id: 'star', name: 'Starlight', colors: ['#05060b', '#ffbe85', '#f4ece0', '#8fb4ff', '#3f4f86'], dark: true },
 ];
 
 interface Scene { stars: number; speed: number; streak: number; cloud: number; open: number; steps: number; base: number; glow: number; note: [number, number]; noteSpeed: number; swirl: number; curve: number; room: number; dust: number }
 const SCENES: Scene[] = [
-  /* nebula  */ { stars: 3200, speed: 1.0, streak: 0.10, cloud: 1.0, open: 1.0, steps: 34, base: 0.8, glow: 1, note: [6, 1.0], noteSpeed: 9, swirl: 0, curve: 1, room: 2.6, dust: 1 },
-  /* drift   */ { stars: 5200, speed: 0.55, streak: 0.012, cloud: 0.7, open: 1.6, steps: 26, base: 1.5, glow: 1.1, note: [3.2, 0.7], noteSpeed: 6, swirl: 0, curve: 0.6, room: 3.2, dust: 0.7 },
-  /* hyper   */ { stars: 5600, speed: 3.2, streak: 4.2, cloud: 0.6, open: 2.0, steps: 22, base: 0.9, glow: 1.5, note: [13, 0.9], noteSpeed: 17, swirl: 0, curve: 0.5, room: 2.2, dust: 0.7 },
-  /* hole    */ { stars: 4200, speed: 0.7, streak: 0.06, cloud: 0.8, open: 0.7, steps: 30, base: 1.2, glow: 1, note: [4, 0.8], noteSpeed: 7, swirl: 0, curve: 0, room: 3, dust: 1.1 },
+  /* nebula  */ { stars: 3200, speed: 1.0, streak: 0.10, cloud: 0.86, open: 1.0, steps: 34, base: 0.8, glow: 1, note: [6, 1.0], noteSpeed: 9, swirl: 0, curve: 1, room: 2.6, dust: 1 },
+  /* drift   */ { stars: 5200, speed: 0.55, streak: 0.012, cloud: 0.66, open: 1.6, steps: 26, base: 1.5, glow: 1.1, note: [3.2, 0.7], noteSpeed: 6, swirl: 0, curve: 0.6, room: 3.2, dust: 0.7 },
+  /* hyper   */ { stars: 5600, speed: 3.2, streak: 4.2, cloud: 0.45, open: 2.0, steps: 22, base: 0.9, glow: 1.5, note: [13, 0.9], noteSpeed: 17, swirl: 0, curve: 0.5, room: 2.2, dust: 0.7 },
+  /* hole    */ { stars: 4200, speed: 0.7, streak: 0.06, cloud: 0.7, open: 0.7, steps: 30, base: 1.2, glow: 1, note: [4, 0.8], noteSpeed: 7, swirl: 0, curve: 0, room: 3, dust: 1.1 },
   /* gate    */ { stars: 1600, speed: 1.8, streak: 0.5, cloud: 0, open: 3, steps: 0, base: 0.8, glow: 0.8, note: [0, 0], noteSpeed: 10, swirl: 0, curve: 0.7, room: 2.4, dust: 0 },
-  /* vortex  */ { stars: 5600, speed: 1.6, streak: 1.3, cloud: 0.7, open: 1.3, steps: 28, base: 0.8, glow: 1.4, note: [9, 1.0], noteSpeed: 11, swirl: 0.11, curve: 0.4, room: 2.2, dust: 0.9 },
+  /* vortex  */ { stars: 5600, speed: 1.6, streak: 2.0, cloud: 0.25, open: 1.9, steps: 28, base: 0.8, glow: 1.4, note: [9, 1.0], noteSpeed: 11, swirl: 0.15, curve: 0.4, room: 2.2, dust: 0.9 },
 ];
 
 class Warp implements ArtworkInstance {
@@ -333,7 +334,7 @@ class Warp implements ArtworkInstance {
   }
   private size = 0;
   resize(w: number, h: number) {
-    const gl = this.ctx.gl, s = Math.min(1, (this.ctx.preview ? 200 : this.ctx.tier > 1 ? 560 : 320) / Math.min(w, h)), a = Math.max(8, Math.round(w * s)), b = Math.max(8, Math.round(h * s));
+    const gl = this.ctx.gl, s = Math.min(1, (this.ctx.preview ? 200 : this.ctx.tier > 2 ? 460 : this.ctx.tier > 1 ? 380 : 280) / Math.min(w, h)), a = Math.max(8, Math.round(w * s)), b = Math.max(8, Math.round(h * s));
     if (this.lowA?.w !== a || this.lowA?.h !== b) {
       this.lowA?.dispose(); this.lowB?.dispose();
       this.lowA = new Target(gl, a, b, this.ctx.caps.floatRT); this.lowB = new Target(gl, a, b, this.ctx.caps.floatRT);
@@ -473,6 +474,6 @@ export const warp: ArtworkDef = {
     { name: 'Hyperspace', params: { scene: 2 }, palette: 'ion' },
     { name: 'Wormhole', params: { scene: 3 }, palette: 'deep' },
     { name: 'Star Gate', params: { scene: 4 }, palette: 'gold' },
-    { name: 'Vortex', params: { scene: 5 }, palette: 'jade' },
+    { name: 'Vortex', params: { scene: 5 }, palette: 'star' },
   ],
 };
