@@ -110,7 +110,7 @@ void main() {
   float want = uPx * p.z * uThin, w = max(want, uPx * 0.62);
   float reachPx = w * uHalo + uPx * 2.0, s = strandSide();
   vL = vec4(s * reachPx / w, t, p.w * want / w, uHalo);
-  vS = vec4(aA.y, aB.x, aB.y, 0.0);
+  vS = vec4(aA.y, aB.x, aB.y, aB.w);
   vec2 q = p.xy + n * s * reachPx;
   gl_Position = vec4(q.x / uA * 2.0 - 1.0, q.y * 2.0 - 1.0, 0.0, 1.0);
 }`;
@@ -124,14 +124,17 @@ void main() {
   float hw = x / vL.w;
   float halo = exp(-hw * hw * 4.5) * smoothstep(1.0, 0.7, hw);
   // how long ago the light at this height left the source
-  float ago = uSecs * pow(max(t, 0.0), uCurve) + uDelay * vS.y;
-  vec2 m = trail(vS.x, ago);
+  // (the outer threads carry it a little slower and no two run quite alike, so a chord falls as a soft
+  // arrow of drops instead of a ruled line)
+  float ago = uSecs * pow(max(t, 0.0), uCurve) * (1.0 + 0.32 * vS.w * vS.w + 0.2 * (vS.y - 0.5)) + uDelay * vS.y;
+  vec2 m = 0.4 * trail(vS.x, ago - 0.01) + 0.3 * trail(vS.x, ago + 0.03) + 0.2 * trail(vS.x, ago + 0.07) + 0.1 * trail(vS.x, ago + 0.11);
   float still = 0.5 + 0.5 * sin(t * 7.0 - uFlowT * 1.1 + vS.x * 9.0 + sin(vS.x * 21.0) * 1.6);
-  float glow = uBase * (0.75 + 0.5 * still + 0.9 * uRest * still) + 0.62 * m.x * m.x + 0.08 * m.x;
+  float own = 0.45 + 1.1 * fract(vS.y * 17.3);   // every thread has its own weight
+  float glow = uBase * own * (0.75 + 0.5 * still + 0.9 * uRest * still) + (0.72 * m.x * m.x + 0.1 * m.x) * (0.6 + 0.4 * own);
   float drop = m.y * m.y;
   vec3 c = mix(uC1, uC2, vS.z);
-  vec3 col = c * (glow + 0.55 * drop) + uC3 * drop * 0.42;
-  float a = core + halo * (0.075 + 0.12 * drop);
+  vec3 col = c * (glow + 0.8 * drop) + uC3 * drop * (0.25 + 0.4 * own);
+  float a = core + halo * (0.1 + 0.1 * drop);
   fragColor = vec4(col * a * vL.z * uGain, 1.0);
 }`;
 
@@ -200,9 +203,9 @@ class LightFall implements ArtworkInstance {
       if (form === 1) { const l = (u * 2) % 1; m = side < 0 ? 1 - l : l; }   // bass toward the valley
       else if (form === 3 || form === 4) { m = u; side = i % 2 ? 1 : -1; }
       else if (form >= 5) m = Math.abs(((u + 0.25) % 1) - 0.5) * 2;           // around the axis, bass in front
-      const pitch = Math.pow(m, 1.1);
-      d[o] = u; d[o + 1] = pitch; d[o + 2] = side * at(this.q, pitch); d[o + 3] = at(this.reach, pitch);
-      d[o + 4] = seed; d[o + 5] = m; d[o + 6] = side; d[o + 7] = 0;
+      const pitch = 0.03 + 0.97 * Math.pow(m, 1.1);
+      d[o] = u; d[o + 1] = pitch; d[o + 2] = side * at(this.q, pitch) * (form < 3 ? Math.min(1, m * 5) : 1);   // the middle threads stay together d[o + 3] = at(this.reach, pitch);
+      d[o + 4] = seed; d[o + 5] = m; d[o + 6] = side; d[o + 7] = form === 3 || form === 4 ? 0 : m;
     }
     const c = this.pal.colors.map(lin), px = 1 / out.h;
     const thin = Math.min(2.2, Math.sqrt(80 / n)) * out.h / 1000 * (form === 4 ? 1.1 : 1);
@@ -212,7 +215,7 @@ class LightFall implements ArtworkInstance {
       .f('uHalo', 11).f('uThin', Math.max(0.8, thin)).i('uForm', form)
       .f('uSecs', (form === 2 || form === 5 ? 3.4 : form === 4 ? 2.0 : 2.7) / (0.45 + 1.1 * (P.speed ?? 0.5))).f('uCurve', form === 2 || form === 5 ? 1 : 0.78)
       .f('uDelay', form === 4 ? 1.4 : 0)
-      .f('uRest', f.rest ?? 0).f('uGain', 1.15).f('uBase', form === 4 ? 0.05 : 0.13)
+      .f('uRest', f.rest ?? 0).f('uGain', 1.55).f('uBase', form === 4 ? 0.05 : 0.2)
       .v3('uC1', c[1]).v3('uC2', c[2]).v3('uC3', c[3])
       .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
     this.strands.draw(n);
