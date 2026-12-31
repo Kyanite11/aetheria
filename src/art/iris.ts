@@ -13,7 +13,7 @@ import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
 import { SPEC_N, env } from '../audio/features';
 
 const LUT_N = 1024, PATH_MAX = 1.6; // thickness in micrometers covered by the table
-const NOTES = 8, RIPPLES = 14, MODES = 12, MAXB = 12;
+const NOTES = 8, RIPPLES = 14, MAXB = 12;
 
 // ---------------------------------------------------------------- the film (simulation)
 const TILE = `
@@ -113,18 +113,16 @@ void main() {
   if (uReset > 0.5) { h = rest + 0.10 * (fbm(p * 2.0 + L.z * 3.7, 3) - 0.45); fresh = 0.0; }
   fragColor = vec4(clamp(h, 0.004, 1.5), min(fresh, 1.2), 0.0, 1.0);
 }`;
-// the shape of the surface: ripples that run out from struck notes, and the modes of a drumhead. (lift, slope x, slope y, crest of a running ring)
+// the shape of the surface: where the music lifts the film, and ripples that run out from struck notes. (lift, slope x, slope y, crest of a running ring)
 const WAVE = PRELUDE + TILE + TRAIL_GLSL + `
-uniform sampler2D uBes;
 uniform vec4 uRip[${RIPPLES}];   // x, y, age, strength
 uniform vec2 uRipT[${RIPPLES}];  // tile, width
-uniform vec4 uMode[${MODES}];    // spokes, row in the table, amount, turn
-uniform int uRips, uModes;
-uniform float uRound, uLift;
+uniform int uRips;
+uniform float uRound, uLift, uSoft;
 // how loud a stretch of pitches was, as one soft hill
 float hill(float x, float ago) {
   float s = 0.0, w = 0.0;
-  for (int i = -4; i < 5 + uZero_; i++) { float k = float(i) * 0.5, g = exp(-k * k * 0.7); s += g * trail(x + k * 0.036, ago).x; w += g; }
+  for (int i = -4; i < 5 + uZero_; i++) { float k = float(i) * 0.5, g = exp(-k * k * 0.7); s += g * trail(x + k * 0.036 * uSoft, ago).x; w += g; }
   return s / w;
 }
 void main() {
@@ -140,23 +138,13 @@ void main() {
     o.w += a * g;
     o.yz += a * g * -x * d / max(l, 0.02) * smoothstep(0.0, 0.5 * w, l);
   }
-  if (uModes == 0) {
+  {
     // pitch runs from left to right: where the music sounds the film thickens, so every band of colour rises there.
     // The lift starts below and climbs, a little later the higher it gets
     float n = uTiles.x * uTiles.y, e = 0.02, pitch = (L.z + clamp(0.5 + 0.5 * p.x / (uHalf.x * 0.80), 0.0, 1.0)) / n;
     float up = p.y / uHalf.y * 0.5 + 0.5, ago = up * 0.55, tall = uLift * smoothstep(1.02, 0.45, up) * smoothstep(-0.05, 0.2, up);
     float a = hill(pitch, ago), b = hill(pitch + e / n, ago), c = hill(pitch, ago + e);
     o.x = a * tall; o.yz += vec2((b - a) / (e * uHalf.x * 1.6), (c - a) / (e * 1.1)) * tall * 0.10;
-  }
-  if (uModes > 0) {
-    float th = atan(p.y, p.x), rr = min(r, 0.995);
-    vec2 er = p / max(r, 1e-3), et = vec2(-er.y, er.x);
-    for (int i = 0; i < uModes + uZero_; i++) {
-      vec2 j = textureLod(uBes, vec2((rr * 255.0 + 0.5) / 256.0, (uMode[i].y + 0.5) / ${MODES}.0), 0.0).rg;
-      float a = uMode[i].x * th + uMode[i].w;
-      o.x += uMode[i].z * j.x * cos(a);
-      o.yz += uMode[i].z * (er * j.y * cos(a) - et * j.x * uMode[i].x / max(rr, 0.04) * sin(a));
-    }
   }
   fragColor = o;
 }`;
@@ -255,35 +243,9 @@ void main() {
 }`;
 
 const FLAT = PRELUDE + TILE + LIGHT + `
-uniform float uAspect, uPx, uTilt, uScale, uRing, uRoll;
+uniform float uAspect, uScale;
 void main() {
   vec2 s = (vUv - 0.5) * vec2(uAspect, 1.0);
-  if (uRing > 0.5) {
-    // a flat film held in a thin wire ring, seen at an angle
-    vec2 q = s / uScale; float cr = cos(uRoll), sr = sin(uRoll); q = vec2(q.x * cr + q.y * sr, q.y * cr - q.x * sr);
-    float ct = cos(uTilt), st = sin(uTilt);
-    vec2 p = vec2(q.x, q.y / ct);
-    float r1 = length(p);
-    // where the line of sight meets the moving surface
-    if (r1 < 1.1) for (int i = 0; i < 2 + uZero_; i++) p.y = (q.y - textureLod(uWave, tileUv(p, 0.0), 0.0).x * st * 0.6) / ct;
-    float r = length(p), px = uPx / uScale;
-    vec4 fm = smoothTex(uFilm, tileUv(p, 0.0), uFilmPx), wv = smoothTex(uWave, tileUv(p, 0.0), uWavePx);
-    vec3 n = normalize(vec3(-wv.yz * 0.22, 1.0)); n = vec3(n.x, n.y * ct + n.z * st, n.z * ct - n.y * st);
-    n.z = max(n.z, 0.05);
-    float h = max(fm.r + 0.52 * wv.x, 0.0) + 0.02 + 0.08 * wv.w;
-    float cover = clamp((1.0 - r1) / px * ct + 0.5, 0.0, 1.0);
-    vec3 col = wall(n, max(h, 0.0), 0.6 * fm.g + 0.3 * wv.w) * 1.8;
-    // liquid gathers where the film meets the wire
-    float men = exp(-(1.0 - min(r1, 1.0)) / 0.02); col = mix(col, (uKey + uFill) * 0.16 * (0.6 + 0.5 * p.y), men * 0.7);
-    float d = (length(vec2(q.x, q.y / ct)) - 1.012), g = ct / length(vec2(ct * p.x, p.y) / max(r1, 1e-3));
-    float w = 0.013, x = d / w * mix(ct, 1.0, abs(p.x) / max(r1, 1e-3));
-    float wire = clamp((w - abs(d)) / px * 0.7 + 0.5, 0.0, 1.0);
-    vec3 wn = normalize(vec3(p / max(r1, 1e-3) * clamp(x, -1.0, 1.0), sqrt(max(1.0 - x * x, 0.02))));
-    vec3 metal = room(vec3(2.0 * wn.z * wn.xy, 2.0 * wn.z * wn.z - 1.0)) * 0.55 + uBg * 1.5;
-    vec4 o = vec4(col * cover, cover * 0.6);
-    o = vec4(mix(o.rgb, metal, wire), max(o.a, wire));
-    fragColor = o; return;
-  }
   // close up: nothing but film, lit by a broad soft light
   vec2 p = s * 2.0 * uScale;
   vec4 fm = smoothTex(uFilm, tileUv(p, 0.0), uFilmPx), wv = smoothTex(uWave, tileUv(p, 0.0), uWavePx);
@@ -391,18 +353,14 @@ function fromLab(q: number[]) {
   return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
 }
 
-interface Look { kind: 'bubble' | 'ring' | 'macro' | 'cluster' | 'drift'; tiles: [number, number]; film: number }
+interface Look { kind: 'bubble' | 'macro' | 'cluster' | 'drift'; tiles: [number, number]; film: number }
 const LOOKS: Look[] = [
   { kind: 'bubble', tiles: [1, 1], film: 640 },
-  { kind: 'ring', tiles: [1, 1], film: 640 },
-  { kind: 'cluster', tiles: [2, 2], film: 400 },
-  { kind: 'drift', tiles: [4, 3], film: 220 },
   { kind: 'macro', tiles: [1, 1], film: 640 },
   { kind: 'cluster', tiles: [2, 1], film: 480 },
+  { kind: 'cluster', tiles: [2, 2], film: 400 },
+  { kind: 'drift', tiles: [4, 3], film: 220 },
 ];
-// the first tones of a drumhead: spokes, and where the Bessel function crosses zero
-const DRUM: [number, number][] = [[0, 2.405], [1, 3.832], [2, 5.136], [0, 5.52], [3, 6.38], [1, 7.016], [4, 7.588], [2, 8.417], [5, 8.771], [3, 9.761], [6, 9.936], [4, 11.065]];
-
 const palettes: Palette[] = [
   // background, three bands, window light, side light
   { id: 'soap', name: 'Soap', colors: ['#070914', '#ffb648', '#e03c98', '#2a78e0', '#fff0dc', '#94b8ff'], dark: true },
@@ -420,7 +378,7 @@ class SoapFilm implements ArtworkInstance {
   private pBubble: Program; private pFlat: Program; private pCluster: Program; private pBack: Program;
   private hear = new Hear(0.3, 0.45);
   private vel: PingPong | null = null; private prs: PingPong | null = null; private film: PingPong | null = null; private wave: Target | null = null;
-  private lut: WebGLTexture; private bes: WebGLTexture; private vao: WebGLVertexArrayObject;
+  private lut: WebGLTexture; private vao: WebGLVertexArrayObject;
   private look = -1; private fresh = true; private macroW = 0;
   private col: [number, number, number][] = [];
   private t: number;
@@ -429,7 +387,6 @@ class SoapFilm implements ArtworkInstance {
   private trail: Trail;
   private note = new Float32Array(NOTES * 4); private noteT = new Float32Array(NOTES * 2); private notes = 0;
   private ripA = new Float32Array(RIPPLES * 4); private ripT = new Float32Array(RIPPLES * 2);
-  private modeA = new Float32Array(MODES * 4); private modeAmp = new Float32Array(MODES); private modePh = new Float32Array(MODES);
   private bend = new Float32Array(MAXB * 8); private bendV = new Float32Array(MAXB * 8);
   private bub = new Float32Array(MAXB * 4); private bubX = new Float32Array(MAXB * 4); private size = new Float32Array(MAXB); private sizeV = new Float32Array(MAXB);
   private yaw = 0; private lit = new Float32Array(MAXB);
@@ -439,16 +396,8 @@ class SoapFilm implements ArtworkInstance {
     this.pDrain = ctx.program('iris.drain', DRAIN); this.pWave = ctx.program('iris.wave', WAVE);
     this.pBubble = ctx.program('iris.bubble', BUBBLE, BUBBLE_VERT); this.pFlat = ctx.program('iris.flat', FLAT); this.pCluster = ctx.program('iris.cluster', CLUSTER);
     this.pBack = ctx.program('iris.back', BACK);
-    this.lut = this.table(); this.bes = this.table(); this.vao = gl.createVertexArray()!; this.trail = new Trail(gl, 128);
+    this.lut = this.table(); this.vao = gl.createVertexArray()!; this.trail = new Trail(gl, 128);
     this.t = (ctx.seed % 1000) * 0.17;
-    // drumhead shapes: value and slope along the radius
-    const b = new Float32Array(256 * MODES * 2);
-    const J = (m: number, x: number) => { let s = 0; for (let i = 0; i < 48; i++) { const a = (i + 0.5) / 48 * Math.PI; s += Math.cos(m * a - x * Math.sin(a)); } return s / 48; };
-    DRUM.forEach(([m, z], r) => {
-      let top = 0; const v = new Float32Array(257); for (let i = 0; i <= 256; i++) { v[i] = J(m, z * i / 255); top = Math.max(top, Math.abs(v[i])); }
-      for (let i = 0; i < 256; i++) { b[(r * 256 + i) * 2] = v[i] / top; b[(r * 256 + i) * 2 + 1] = (v[i + 1] - v[Math.max(0, i - 1)]) / top * 255 / (i ? 2 : 1); }
-    });
-    gl.bindTexture(gl.TEXTURE_2D, this.bes); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, 256, MODES, 0, gl.RG, gl.FLOAT, b);
     this.setPalette(palettes[0]);
   }
   private table() {
@@ -515,7 +464,7 @@ class SoapFilm implements ArtworkInstance {
     this.setLook(half0, f.aspect);
     const L = LOOKS[this.look], half = this.half(f.aspect), dt = Math.min(0.04, f.dt), rdt = Math.min(0.04, f.realDt);
     this.t += dt;
-    const react = (P.react ?? 0.6) * 1.6;
+    const react = 0.24 + (P.react ?? 0.6) * 1.2;
     // ------------------------------------------------ the music
     this.notes = 0; this.gap -= rdt;
     for (let k = 0; k < SPEC_N; k++) {
@@ -533,7 +482,7 @@ class SoapFilm implements ArtworkInstance {
     this.rip.forEach((r, i) => { this.ripA.set([r.x, r.y, r.age, r.a], i * 4); this.ripT.set([r.tile, r.w], i * 2); });
     this.wobble(f, L, react, dt);
     // ------------------------------------------------ the film
-    const film = this.film!, vel = this.vel!, prs = this.prs!, thick = 0.35 + 0.85 * (P.film ?? 0.5), stir = 0.08 + 1.0 * (P.swirl ?? 0.4) * (1 - 0.5 * rest) * (L.kind === 'ring' ? 0.35 : 1);
+    const film = this.film!, vel = this.vel!, prs = this.prs!, thick = 0.35 + 0.85 * (P.film ?? 0.5), stir = 0.08 + 1.0 * (P.swirl ?? 0.4) * (1 - 0.5 * rest);
     const tile = (p: Program) => p.f('uTiles', L.tiles[0], L.tiles[1]).f('uHalf', half[0], half[1]);
     const notes = (p: Program) => { p.i('uNotes', this.notes); gl.uniform4fv(p.loc('uNote[0]'), this.note); gl.uniform2fv(p.loc('uNoteT[0]'), this.noteT); };
     let p = tile(this.pFlow.use().tex('uVel', vel.read.tex).tex('uFilm', film.read.tex)).f('uDt', dt).f('uStir', stir).f('uThick', thick).f('uT', this.t).f('uWall', L.kind === 'macro' ? 0 : 1);
@@ -543,14 +492,14 @@ class SoapFilm implements ArtworkInstance {
     this.pProj.use().tex('uVel', vel.read.tex).tex('uP', prs.read.tex).f('uTexel', tx, ty).f('uCell', cell, cell); blit(gl, vel.write); vel.swap();
     p = tile(this.pDrain.use().tex('uVel', vel.read.tex).tex('uFilm', film.read.tex)).f('uDt', dt).f('uDrain', 0.06 + 0.7 * Math.pow(P.drain ?? 0.5, 2)).f('uThick', thick).f('uT', this.t).f('uFilmPx', film.w, film.h).f('uReset', this.fresh ? 1 : 0);
     notes(p); blit(gl, film.write); film.swap(); this.fresh = false;
-    p = tile(this.pWave.use().tex('uBes', this.bes)).i('uRips', this.rip.length).i('uModes', L.kind === 'ring' ? MODES : 0).tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head).f('uLift', 0.46 * react * (0.6 + 0.5 * f.shared.lively)).f('uRound', L.kind === 'ring' || L.kind === 'macro' ? 0 : 1);
-    gl.uniform4fv(p.loc('uRip[0]'), this.ripA); gl.uniform2fv(p.loc('uRipT[0]'), this.ripT); gl.uniform4fv(p.loc('uMode[0]'), this.modeA);
+    p = tile(this.pWave.use()).i('uRips', this.rip.length).tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head).f('uLift', 0.46 * react * (0.6 + 0.5 * f.shared.lively)).f('uRound', L.kind === 'macro' ? 0 : 1).f('uSoft', L.kind === 'macro' ? 1 / Math.min(1, Math.max(0.45, f.aspect)) : 1);
+    gl.uniform4fv(p.loc('uRip[0]'), this.ripA); gl.uniform2fv(p.loc('uRipT[0]'), this.ripT);
     blit(gl, this.wave);
     // ------------------------------------------------ the picture
     const c = this.col, px = 1 / f.height, zoom = (P.zoom ?? 1) * (f.orbit.zoom ?? 1), fit = Math.min(1, f.aspect / 1.05);
     this.pBack.use().v3('uBg', c[0]).v3('uKey', c[4]).v3('uFill', c[5]).f('uAspect', f.aspect); blit(gl, out);
     const light = (p: Program) => tile(p.tex('uLut', this.lut).tex('uFilm', film.read.tex).tex('uWave', this.wave!.tex)).f('uFilmPx', film.w, film.h).f('uWavePx', this.wave!.w, this.wave!.h)
-      .v3('uKey', c[4]).v3('uFill', c[5]).v3('uBg', c[0]).f('uGloss', (0.15 + 1.7 * (P.gloss ?? 0.5)) * (L.kind === 'ring' ? 0.3 : L.kind === 'macro' ? 0 : 1)).f('uBase', L.kind === 'ring' ? 0.42 : L.kind === 'macro' ? 0.55 : 0.28).f('uTurn', 0.8 * Math.sin(f.orbit.yaw)).f('uPx', px).f('uAspect', f.aspect);
+      .v3('uKey', c[4]).v3('uFill', c[5]).v3('uBg', c[0]).f('uGloss', (0.15 + 1.7 * (P.gloss ?? 0.5)) * (L.kind === 'macro' ? 0 : 1)).f('uBase', L.kind === 'macro' ? 0.55 : 0.28).f('uTurn', 0.8 * Math.sin(f.orbit.yaw)).f('uPx', px).f('uAspect', f.aspect);
     out.bind(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (L.kind === 'bubble' || L.kind === 'drift') {
       const n = this.place(f, L, zoom, fit);
@@ -563,32 +512,25 @@ class SoapFilm implements ArtworkInstance {
       const p = light(this.pCluster.use()).i('uN', L.tiles[0] * L.tiles[1]); gl.uniform4fv(p.loc('uS[0]'), this.bub);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else {
-      light(this.pFlat.use()).f('uRing', L.kind === 'ring' ? 1 : 0).f('uTilt', Math.max(0.05, Math.min(1.2, 0.52 + ((P.tilt ?? 0.5) - 0.5) + f.orbit.pitch + 0.05 * Math.sin(this.t * 0.21))))
-        .f('uScale', L.kind === 'ring' ? 0.43 * zoom * Math.min(1, f.aspect / 0.98) : 1 / Math.max(1, zoom)).f('uRoll', 0.14 * Math.sin(this.t * 0.13) + 0.3 * Math.sin(f.orbit.yaw));
+      light(this.pFlat.use()).f('uScale', 1 / Math.max(1, zoom));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
-  /** Springs: bass bends the bubble slowly, the middle makes it three and four sided; drumhead tones for the ring. */
+  /** Springs: bass bends the bubble slowly, the middle makes it three and four sided. */
   private wobble(f: Frame, L: Look, react: number, dt: number) {
     const h = this.hear, quiet = 1 - (f.rest ?? 0);
     if (L.kind === 'bubble') {
-      const b = this.bendV, lo = h.low * react, t = this.t;
+      const b = this.bendV, t = this.t;
       const push = (h.hitAt(0.06) + h.hitAt(0.16)) * react * dt * quiet;
       b[0] -= push * 2.6; b[1] += push * 2.0 * Math.sin(t * 0.9); b[2] += push * 1.6 * Math.cos(t * 0.7); b[3] += push * 1.2 * Math.sin(t * 0.5);
       const m = (h.hitAt(0.32) + h.hitAt(0.45)) * react * dt * quiet;
       b[4] += m * 2.0 * Math.sin(t * 1.3); b[5] += m * 2.0 * Math.cos(t * 1.1); b[6] += m * 1.8 * Math.sin(t * 0.8 + 1); b[7] += m * 1.5 * Math.cos(t * 0.6);
-      void lo;
     }
     const n = L.kind === 'drift' ? 12 : L.kind === 'cluster' ? 4 : 1, W = [4.6, 4.1, 4.9, 3.8, 7.6, 8.3, 11, 10];
     for (let i = 0; i < n; i++) for (let j = 0; j < 8; j++) {
       const o = i * 8 + j, w = W[j] * (1 + 0.06 * i), idle = 0.012 * Math.sin(this.t * (0.5 + 0.13 * j) + i * 1.7 + j * 2.1) * (j < 4 ? 1 : 0.4);
       for (let s = 0; s < 2; s++) { const q = dt / 2; this.bendV[o] += (w * w * (idle - this.bend[o]) - 2 * 0.16 * w * this.bendV[o]) * q; this.bend[o] += this.bendV[o] * q; }
-    }
-    if (L.kind === 'ring') for (let i = 0; i < MODES; i++) {
-      const x = (i + 0.5) / MODES, a = Math.max(h.at(x), h.at(x - 0.03), h.at(x + 0.03));
-      this.modeAmp[i] = env(this.modeAmp[i], a * a * react * quiet, f.realDt, 0.09, 0.7); this.modePh[i] += dt * (1.6 + 0.42 * i);
-      this.modeA.set([DRUM[i][0], i, (0.03 * (i < 3 ? 1 : 0) + 0.30 * this.modeAmp[i] * (1 - 0.03 * i)) * Math.cos(this.modePh[i]), this.t * 0.05 * (i % 2 ? 1 : -1) + i], i * 4);
     }
   }
   private place(f: Frame, L: Look, zoom: number, fit: number) {
@@ -622,11 +564,11 @@ class SoapFilm implements ArtworkInstance {
     };
     if (n > 3) C[3] = sit(0, 1, 2, 3, 1);
     this.yaw += dt * 0.07;
-    const ya = (n === 2 ? 0.35 + 0.55 * Math.sin(this.yaw * 1.6) : this.yaw) + f.orbit.yaw, pi = 0.35 + 0.12 * Math.sin(this.t * 0.11) + f.orbit.pitch, cy = Math.cos(ya), sy = Math.sin(ya), cp = Math.cos(pi), sp = Math.sin(pi), k = (n === 2 ? 0.285 : 0.30) * zoom * fit;
+    const ya = (n === 2 ? 0.35 + 0.55 * Math.sin(this.yaw * 1.6) : this.yaw) + f.orbit.yaw, pi = 0.35 + 0.12 * Math.sin(this.t * 0.11) + f.orbit.pitch, cy = Math.cos(ya), sy = Math.sin(ya), cp = Math.cos(pi), sp = Math.sin(pi), k = (n === 2 ? 0.335 : 0.30) * zoom * fit;
     let m: V = [0, 0, 0], w = 0; C.forEach((c, i) => { const q = R[i] ** 3; w += q; m = [m[0] + c[0] * q, m[1] + c[1] * q, m[2] + c[2] * q]; });
     C.forEach((c, i) => { const x = c[0] - m[0] / w, y = c[1] - m[1] / w, z = c[2] - m[2] / w, x1 = x * cy + z * sy, z1 = z * cy - x * sy; this.bub.set([x1 * k, (y * cp - z1 * sp) * k, (y * sp + z1 * cp) * k, r[i] * k], i * 4); });
   }
-  dispose() { const gl = this.gl; this.drop(); this.trail.dispose(); gl.deleteTexture(this.lut); gl.deleteTexture(this.bes); gl.deleteVertexArray(this.vao); }
+  dispose() { const gl = this.gl; this.drop(); this.trail.dispose(); gl.deleteTexture(this.lut); gl.deleteVertexArray(this.vao); }
 }
 type V = [number, number, number];
 const sb = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dt3 = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a: V) => Math.sqrt(dt3(a, a)), nrm = (a: V): V => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
@@ -641,14 +583,13 @@ export const iris: ArtworkDef = {
   roles: ['Background', 'First band', 'Second band', 'Third band', 'Window light', 'Side light'],
   tint: 2,
   controls: [
-    { id: 'form', label: 'Form', hint: 'What the film is stretched over', min: 0, max: 5, step: 1, default: 0, hidden: true },
+    { id: 'form', label: 'Form', hint: 'What the film is stretched over', min: 0, max: 4, step: 1, default: 0, hidden: true },
     { id: 'react', label: 'Touch', hint: 'How strongly notes strike the film', min: 0, max: 1, step: 0.01, default: 0.6 },
     { id: 'film', label: 'Thickness', hint: 'Thin film is silver and gold, thick film has many bands of color', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'swirl', label: 'Swirl', hint: 'How much the film is stirred', min: 0, max: 1, step: 0.01, default: 0.4 },
     { id: 'drain', label: 'Drain', hint: 'How quickly color sinks back into level bands', min: 0, max: 1, step: 0.01, default: 0.55 },
     { id: 'gloss', label: 'Window', hint: 'How bright the window is that the film mirrors', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'zoom', label: 'Zoom', hint: 'Closer or farther', min: 0.7, max: 1.6, step: 0.01, default: 1, group: 'camera' },
-    { id: 'tilt', label: 'Tilt', hint: 'Look at the ring from the front or along the film', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera', when: (p) => Math.round(p.form ?? 0) === 1 },
   ],
   finish: { grain: 0.04, bloom: 0.09, vignette: 0.2, lift: [0.003, 0.003, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
   ambientFps: 30,
@@ -656,10 +597,10 @@ export const iris: ArtworkDef = {
   draggable: true,
   variants: [
     { name: 'Bubble', params: { form: 0 }, palette: 'soap' },
-    { name: 'Close up', params: { form: 4, swirl: 0.55 }, palette: 'soap' },
-    { name: 'Pair', params: { form: 5 }, palette: 'dusk' },
-    { name: 'Foam', params: { form: 2 }, palette: 'soap' },
-    { name: 'Ring', params: { form: 1 }, palette: 'peacock' },
-    { name: 'Drifting', params: { form: 3 }, palette: 'petrol' },
+    { name: 'Close up', params: { form: 1, swirl: 0.55 }, palette: 'soap' },
+    { name: 'Pair', params: { form: 2 }, palette: 'dusk' },
+    { name: 'Foam', params: { form: 3 }, palette: 'soap' },
+    { name: 'Marbled', params: { form: 0, film: 1, drain: 0.1, swirl: 0.9, zoom: 1.08 }, palette: 'soap' },
+    { name: 'Drifting', params: { form: 4 }, palette: 'petrol' },
   ],
 };
