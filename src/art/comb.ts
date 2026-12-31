@@ -129,8 +129,12 @@ void main() {
   q /= vec2(uGrid);
   vec2 e = vec2(0.004, 0.0);
   vec2 qq = vec2(q.x, clamp(q.y, 0.006, 0.994));
-  vec3 p = at(q);
-  vec3 dx = at(qq + e.xy) - at(qq - e.xy), dy = at(qq + e.yx) - at(qq - e.yx);
+  vec3 p = vec3(0.0), dx = vec3(0.0), dy = vec3(0.0);
+  for (int i = 0; i < 5 + uZero_; i++) {
+    vec3 a = at(i == 0 ? q : qq + (i < 3 ? e.xy : e.yx) * (i % 2 == 1 ? 1.0 : -1.0));
+    float s = i % 2 == 1 ? 1.0 : -1.0;
+    if (i == 0) p = a; else if (i < 3) dx += a * s; else dy += a * s;
+  }
   vec3 n = cross(dy, dx);
   vNor = mat3(uVM) * (n / max(length(n), 1e-7));
   vec4 vp = uVM * vec4(p, 1.0);
@@ -282,9 +286,13 @@ void main() {
   q /= vec2(6.0, 4.0);
   float x = q.x * 2.0 - 1.0, u = (float(j) + 0.5) / float(uPer);
   float e = 0.006;
-  vec3 p = rowAt(row, u, 0.0);
-  vec3 T = dirOf(rowAt(row, min(u + e, 1.0), 0.0) - rowAt(row, max(u - e, 0.0), 0.0));
-  vec3 B, N;
+  vec3 p = vec3(0.0), T = vec3(0.0), B = vec3(0.0), N;
+  for (int i = 0; i < 5 + uZero_; i++) {
+    float s = i % 2 == 1 ? 1.0 : -1.0;
+    vec3 a = rowAt(row, i == 1 ? min(u + e, 1.0) : i == 2 ? max(u - e, 0.0) : u, i > 2 ? 0.02 * s : 0.0);
+    if (i == 0) p = a; else if (i < 3) T += a * s; else B += a * s;
+  }
+  T = dirOf(T);
   if (uForm == 3) {
     float s = (row % 2 == 0 ? 1.0 : -1.0) * (0.02 + 0.95 * u);
     vec3 mid = girdleAt(s, 0.0);
@@ -295,7 +303,6 @@ void main() {
     p += F * lane * 0.016;
     B = dirOf(cross(N, T));
   } else {
-    B = rowAt(row, u, 0.02) - rowAt(row, u, -0.02);
     B = dirOf(B - T * dot(B, T));
     N = dirOf(cross(B, T));
     if (dot(N, vec3(p.x, 0.0, p.z)) < 0.0) N = -N;
