@@ -107,9 +107,7 @@ void main() {
   fragColor = photo(col);
 }`;
 
-const SOLID = HEAD + MATERIAL_GLSL + TRAIL_GLSL + `
-uniform float uStrobe, uDrift, uLampA, uIsArm;
-uniform vec3 uAccent;
+const METER = HEAD + `
 uniform vec3 uVu[2];                             // the two meters: centre x, z and needle 0..1
 // a meter face lit from behind: scale, red end, needle and its shadow
 vec3 meter(vec2 p, float v, vec3 lamp) {
@@ -132,15 +130,20 @@ vec3 meter(vec2 p, float v, vec3 lamp) {
   return mix(c, ink * 0.6, (1.0 - smoothstep(0.0, px * 1.4, dn - 0.0013)) * tip);
 }
 void main() {
+  vec3 V = normalize(uEye - vP);
+  int m = distance(vP.xz, uVu[0].xy) < distance(vP.xz, uVu[1].xy) ? 0 : 1;
+  vec3 k = uKey[3] * (dot(uBg, vec3(1.0)) > 1.0 ? 0.62 : 0.42);
+  vec3 f = meter(vP.xz - uVu[m].xy, uVu[m].z, k);
+  fragColor = photo(f + uKey[3] * 0.03 * softRect(vP, reflect(-V, vec3(0.0, 1.0, 0.0)), uKey[0], uKey[1], uKey[2], 0.08));
+}`;
+
+const SOLID = HEAD + MATERIAL_GLSL + TRAIL_GLSL + `
+uniform float uStrobe, uDrift, uLampA, uIsArm;
+uniform vec3 uAccent;
+void main() {
   vec3 V = normalize(uEye - vP), N = normalize(vN);
   if (dot(N, V) < 0.0) N = -N;
   int id = int(vU.z + 0.5);
-  if (id > 7) {
-    int m = distance(vP.xz, uVu[0].xy) < distance(vP.xz, uVu[1].xy) ? 0 : 1;
-    vec3 f = meter(vP.xz - uVu[m].xy, uVu[m].z, uKey[3] * 0.42);
-    fragColor = photo(f + reflected(vP, reflect(-V, N), 0.08) * 0.035);
-    return;
-  }
   vec4 A = uMatA[id]; vec2 B = uMatB[id];
   float sh = 1.0;
   float r = length(vP.xz);
@@ -273,14 +276,14 @@ const VIEWS: Setup[] = [
 ];
 
 class Vinyl implements ArtworkInstance {
-  private pRec: Program; private pSolid: Program; private pWood: Program; private pPost: Program;
+  private pRec: Program; private pSolid: Program; private pWood: Program; private pMeter: Program; private pPost: Program;
   private hear = new Hear(0.22, 0.4);
   private trail: Trail;
   private tgt: SmoothTarget | null = null; private mid: Target | null = null;
   private w = 1; private h = 1;
   private pal = palettes[0];
   private machine = -1;
-  private meshes: { record?: Mesh; deck?: Mesh; arm?: Mesh; body?: Mesh; table?: Mesh } = {};
+  private meshes: { record?: Mesh; deck?: Mesh; arm?: Mesh; vu?: Mesh; body?: Mesh; table?: Mesh } = {};
   private label: WebGLTexture; private labelFor = '';
   private rot = 0; private strobe = 0; private spin = 1; private age = 0;
   private segA = new Float32Array(SEGS * 4); private segB = new Float32Array(SEGS * 4);
@@ -292,6 +295,7 @@ class Vinyl implements ArtworkInstance {
     this.pRec = ctx.program('vinyl.record', RECORD, GEO_VERT);
     this.pSolid = ctx.program('vinyl.solid', SOLID, GEO_VERT);
     this.pWood = ctx.program('vinyl.body', WOOD, GEO_VERT);
+    this.pMeter = ctx.program('vinyl.meter', METER, GEO_VERT);
     this.pPost = ctx.program('vinyl.lens', POST);
     this.trail = new Trail(ctx.gl, 2400);
     this.label = ctx.gl.createTexture()!;
@@ -401,9 +405,10 @@ class Vinyl implements ArtworkInstance {
     this.vu.set(machine === 2 ? [mx, 0.76, 0, mx, 1.0, 0] : [mx - gap, mz, 0, mx + gap, mz, 0]);
     if (machine === 2) g.box(0.36, 0.010, 0.49, 0.016, 0.004, 3, place([mx, DECK + 0.011, 0.88]));
     else g.box(0.69, 0.010, 0.25, 0.016, 0.004, 3, place([mx, DECK, mz]));
-    for (let i = 0; i < 2; i++) g.box(0.31, 0.003, 0.205, 0.008, 0.0008, 8, place([this.vu[i * 3], DECK + (machine === 2 ? 0.0205 : 0.0095), this.vu[i * 3 + 1]]));
+    const face = new Geo();
+    for (let i = 0; i < 2; i++) face.box(0.31, 0.003, 0.205, 0.008, 0.0008, 0, place([this.vu[i * 3], DECK + (machine === 2 ? 0.0205 : 0.0095), this.vu[i * 3 + 1]]));
     this.armPath = path.slice(0, SEGS);
-    this.meshes = { record: mk(rec), deck: mk(g), arm: mk(arm), body: mk(body), table: mk(tb) };
+    this.meshes = { record: mk(rec), deck: mk(g), arm: mk(arm), vu: mk(face), body: mk(body), table: mk(tb) };
   }
 
   /** The paper label, set like a small poster. */
@@ -521,9 +526,10 @@ class Vinyl implements ArtworkInstance {
     set(1, scale(c[2], 1.05), 0.10, 1, 1); set(2, scale(c[2], 0.72), 0.34, 0.92, 1); set(3, black, 0.36, 0, 1);
     set(4, c[5], 0.32, 0, 1); set(5, c[5], 0.4, 0, 1); set(6, c[2], 0.4, 1, 1); set(7, dark ? scale(c[2], 0.8) : mix(c[1], c[2], 0.5), 0.4, 0, 0.8);
     const s = common(this.pSolid, I).tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head).v4('uMatA', this.matA).f('uStrobe', machine === 0 ? 1 : 0).f('uDrift', this.strobe).f('uLampA', 2.55).f('uIsArm', 0);
-    gl.uniform2fv(s.loc('uMatB'), this.matB); s.v3('uVu', this.vu);
+    gl.uniform2fv(s.loc('uMatB'), this.matB);
     this.meshes.deck!.draw();
     setM4(gl, s.loc('uM'), M); s.f('uIsArm', 1); this.meshes.arm!.draw();
+    common(this.pMeter, I).v3('uVu', this.vu); this.meshes.vu!.draw();
     // the record
     common(this.pRec, I).tex('uTrail', this.trail.tex).tex('uLabel', this.label).f('uTrailHead', ...this.trail.head)
       .v3('uRec', c[3]).v3('uMetal', c[2]).v3('uWarm', mix(c[5], c[4], 0.35)).v3('uCool', mix(c[4], c[2], 0.35))
