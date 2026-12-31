@@ -137,7 +137,7 @@ void main() {
 
 interface W {
   ox: number; oy: number; oz: number; vx: number; vy: number;
-  seed: number; swoop: number; spread: number; twist: number; was: number;
+  seed: number; swoop: number; spread: number; twist: number; was: number; loud: number;
   rec: Float64Array;   // newest first
   zLast: number;       // z of the newest kept point
 }
@@ -196,7 +196,7 @@ class Wisp implements ArtworkInstance {
   private ensure(n: number) {
     while (this.ws.length < n) {
       const i = this.ws.length, ang = i * 2.39996, rad = 0.3 + 0.1 * (i % 3);
-      const w: W = { ox: Math.cos(ang) * rad, oy: Math.sin(ang) * rad, oz: 0, vx: 0, vy: 0, seed: i * 13.7 + 1, swoop: 0, spread: 0.12, twist: i * 1.3, was: 0, rec: new Float64Array(CAP * REC), zLast: 0 };
+      const w: W = { ox: Math.cos(ang) * rad, oy: Math.sin(ang) * rad, oz: 0, vx: 0, vy: 0, seed: i * 13.7 + 1, swoop: 0, spread: 0.12, twist: i * 1.3, was: 0, loud: 0, rec: new Float64Array(CAP * REC), zLast: 0 };
       // a new ribbon arrives with a path behind it
       for (let k = CAP - 1; k >= 0; k--) {
         const z = this.zHead - k * GAP, [px, py] = this.pathAt(z);
@@ -225,7 +225,7 @@ class Wisp implements ArtworkInstance {
       const k0 = Math.floor(i / count * SPEC_N), k1 = Math.max(k0 + 1, Math.floor((i + 1) / count * SPEC_N));
       let loud = 0, hit = 0, sum = 0;
       for (let k = k0; k < k1; k++) { loud = Math.max(loud, h.spec[k]); hit = Math.max(hit, h.hit[k]); sum += h.spec[k]; }
-      loud = Math.min(1, 0.55 * loud + 1.6 * sum / (k1 - k0));
+      loud = w.loud = env(w.loud, Math.min(1, 0.55 * loud + 1.6 * sum / (k1 - k0)), rdt, 0.06, 0.16);   // smooth, so the ribbon's edge never ripples
       if (hit > w.was + 0.25) w.swoop = Math.min(1, w.swoop + 0.7 * (hit - w.was));
       w.was = Math.max(hit, w.was - rdt * 2);
       w.swoop *= Math.exp(-dt / 0.55);
