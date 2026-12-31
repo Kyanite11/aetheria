@@ -181,14 +181,14 @@ void main() {
   float haze = smoothstep(0.35, 0.8, cl);
   col = mix(col, uShade * 1.7 + uLight * 0.012, 0.4 * haze);
   vec2 q = (p - uMoonAt.xy) / uMoonAt.z;
-  float maria = smoothstep(0.36, 0.62, fbm(q * 1.5 + 4.2, 5)), rays = fbm(q * 6.0, 5);
-  vec3 moon = uLight * (1.0 - 0.42 * maria) * (0.86 + 0.24 * rays) * (0.72 + 0.28 * sqrt(max(0.0, 1.0 - r * r)));
+  float maria = smoothstep(0.40, 0.60, fbm(q * 1.25 + 2.6 + 0.35 * fbm(q * 3.0, 4), 5)), rays = fbm(q * 9.0, 5);
+  vec3 moon = uLight * (1.0 - 0.55 * maria) * (0.62 + 0.72 * rays) * (0.6 + 0.4 * sqrt(max(0.0, 1.0 - r * r)));
   col = mix(col, moon, 1.0 - smoothstep(1.0 - px * 3.0, 1.0 + px * 3.0, r));
   fragColor = vec4(mix(day, col, uNight), 1.0);
 }`;
 
 // ------------------------------------------------------------- the surface
-// slope map: xy = slope of the surface, z = height, w = light carried by rings
+// slope map: xy = slope of the surface, z = the dark lines beside each ring's crest, w = the light on it
 const SWELL = PRELUDE + `
 uniform vec2 uView;
 uniform float uTime, uAmp, uScale;
@@ -196,15 +196,15 @@ void main() {
   // a breath of wind: long waves from all around, bent by a slow warp so no pattern shows
   vec2 p = (vUv * 2.0 - 1.0) * uView * uScale;
   p += 0.035 * vec2(sin(p.y * 7.3 + uTime * 0.21) + sin(p.x * 4.1 - uTime * 0.17), sin(p.x * 6.7 - uTime * 0.19) + sin(p.y * 5.3 + uTime * 0.13));
-  vec2 g = vec2(0.0); float h = 0.0;
+  vec2 g = vec2(0.0);
   for (int i = 0; i < 9 + uZero_; i++) {
     float fi = float(i), ang = fi * 2.39996 + 0.4;
     float k = 24.0 + fi * 5.6, c = 1.0 / (k * k);
     vec2 d = vec2(cos(ang), sin(ang));
     float ph = dot(p, d) * k - uTime * 0.24 * sqrt(k) + fi * 1.7;
-    g += d * k * c * cos(ph); h += c * sin(ph);
+    g += d * k * c * cos(ph);
   }
-  fragColor = vec4(g * uAmp, h * uAmp, 0.0);
+  fragColor = vec4(g * uAmp, 0.0, 0.0);
 }`;
 
 const RING_V = `#version 300 es
@@ -222,6 +222,7 @@ void main() {
 const RING_F = `#version 300 es
 precision highp float;
 in vec2 vP; flat in vec4 vA; flat in vec4 vB;
+uniform vec3 uFrom;   // where the light comes from: a direction, or a place (z = 1)
 out vec4 fragColor;
 void main() {
   float r = length(vP), L = vA.w;
@@ -229,11 +230,14 @@ void main() {
   float x = (r - vA.z) / L, x1 = (r - vA.z + 2.5 * L) / (0.86 * L), x2 = (r - vA.z + 4.6 * L) / (0.74 * L);
   float e0 = exp(-x * x), e1 = exp(-x1 * x1), e2 = exp(-x2 * x2);
   float s = (4.0 * x * x - 6.0) * x * e0 + 0.36 * (4.0 * x1 * x1 - 6.0) * x1 * e1 + 0.13 * (4.0 * x2 * x2 - 6.0) * x2 * e2;
-  float h = (1.0 - 2.0 * x * x) * e0 + 0.31 * (1.0 - 2.0 * x1 * x1) * e1 + 0.1 * (1.0 - 2.0 * x2 * x2) * e2;
   s *= smoothstep(0.0, 1.2 * L, r);
   float A = vB.x * L / 6.0;
-  float y = abs(x) - 0.92, w = exp(-11.0 * x * x) + 0.22 * exp(-11.0 * x1 * x1) - 0.5 * exp(-4.5 * y * y);
-  fragColor = vec4(vP / max(r, 1e-5) * s * A, h * A * L, w * vB.y * smoothstep(0.0, 0.8 * L, vA.z));
+  // what the eye follows: a thin bright crest between two soft dark lines, brightest where it faces the light
+  vec2 d = vP / max(r, 1e-4), to = uFrom.z > 0.5 ? normalize(uFrom.xy - vA.xy + 1e-5) : uFrom.xy;
+  float c = dot(d, to), lit = uFrom.z > 0.5 ? 0.42 + 0.58 * c * c : 0.4 + 0.6 * smoothstep(-0.7, 0.7, c);
+  float y = abs(x) - 0.92, k = vB.y * smoothstep(0.0, 0.8 * L, vA.z);
+  float crest = (exp(-11.0 * x * x) + 0.2 * exp(-11.0 * x1 * x1)) * lit;
+  fragColor = vec4(vP / max(r, 1e-5) * s * A, exp(-4.5 * y * y) * k, crest * k);
 }`;
 
 // ------------------------------------------------------------- the rays
@@ -390,10 +394,8 @@ uniform sampler2D uS, uUnder, uC, uSky;
 uniform vec2 uView, uSunOff;
 uniform float uDepth, uAmb, uNet, uSun, uMirror, uBasin, uGlint, uBend;
 uniform vec2 uTint;
-uniform float uSkyBend, uCrest, uNight;
-uniform vec2 uMoon;
+uniform float uSkyBend, uCrest;
 uniform vec3 uWater, uLight, uAccent;
-vec2 vP_(vec2 g) { return g + 1e-5; }
 void main() {
   vec2 p = (vUv * 2.0 - 1.0) * uView;
   vec2 m = p / (uView * ${PAD.toFixed(2)}) * 0.5 + 0.5, toUv = 0.5 / (uView * ${PAD.toFixed(2)});
@@ -416,7 +418,7 @@ void main() {
   vec3 w = mix(col * mix(vec3(1.0), uWater, deep), uWater * uWater * lum * 1.25, 0.62 * deep) + uWater * uWater * 0.03 * deep;
   // the surface: sky in the slopes, a rim of light on the side facing the sun
   vec2 ld = normalize(vec2(-0.45, 0.8));
-  float face = dot(g, ld), crest = max(S.w, 0.0), trough = clamp(-S.w * 2.0, 0.0, 1.0);
+  float face = dot(g, ld), crest = S.w, trough = min(S.z, 1.0);
   vec3 sky = textureLod(uSky, clamp(m - g * uSkyBend * toUv, 0.002, 0.998), 0.0).rgb;
   float F = uMirror * (1.0 + 2.2 * smoothstep(0.02, 0.3, length(g)));
   w = mix(w, sky, clamp(F, 0.0, 0.94));
@@ -424,8 +426,9 @@ void main() {
   w *= 1.0 - 0.32 * uGlint * smoothstep(0.03, 0.45, face);
   vec2 md = uMoon - p; float toMoon = abs(dot(normalize(vP_(g)), md / max(length(md), 1e-3)));
   // the crest itself: a thin line of light, brighter on the sunny side
-  w *= 1.0 - uCrest * 1.5 * trough * step(0.0, uCrest) * 0.8;
-  w += mix(uLight, uWater, 0.3) * uCrest * crest * mix(0.42 + 0.58 * smoothstep(0.6, -0.6, dot(normalize(vP_(g)), ld)), 0.3 + 0.7 * toMoon * toMoon, uNight);
+  // the crest itself: a thin line of light, with a soft shadow on both sides
+  w *= 1.0 - uCrest * 0.62 * trough;
+  w += mix(uLight, uWater, 0.35) * uCrest * crest;
   fragColor = vec4(mix(col, w, wet), 1.0);
 }`;
 
@@ -559,7 +562,7 @@ const SCENES = [
   { floor: 1, koi: 0, pads: 0, basin: 0, night: 0, sun: 1.0, amb: 0.5, tint: [0.1, 1], mirror: 0.02, swell: 0.4, crest: 0.2 },   // mosaic
   { floor: 2, koi: 0.5, pads: 1, basin: 0, night: 0, sun: 1.5, amb: 0.36, tint: [0.5, 0.75], mirror: 0.03, swell: 0.5, crest: 0.55 }, // lilies
   { floor: 3, koi: 0, pads: 2, basin: 1, night: 0, sun: 1.05, amb: 0.4, tint: [0.55, 0.55], mirror: 0.05, swell: 0.6, crest: 0.3 },   // stone basin
-  { floor: 2, koi: 0, pads: 0, basin: 0, night: 1, sun: 0.5, amb: 0.5, tint: [1, 1], mirror: 0.85, swell: 0.13, crest: 0.42 },         // moon
+  { floor: 2, koi: 0, pads: 0, basin: 0, night: 1, sun: 0.5, amb: 0.5, tint: [1, 1], mirror: 0.85, swell: 0.16, crest: 0.5 },         // moon
 ];
 
 class Caustics implements ArtworkInstance {
@@ -661,7 +664,7 @@ class Caustics implements ArtworkInstance {
   }
   private at: [number, number] = [0, 0];
   private drop(pitch: number, v: number, how: number, vx: number, vy: number, f: Frame) {
-    const max = Math.round(f.params.rings ?? 7);
+    const max = Math.round(f.params.rings ?? 6);
     if (this.rings.filter((r) => r.fade >= 1).length >= max) {
       // the pool holds only so many: the oldest lets go early, a weak note is let past
       if (v < 0.5) return;
@@ -761,7 +764,7 @@ class Caustics implements ArtworkInstance {
     // ---- the surface: swell, then the rings
     this.pSwell.use().f('uView', PV[0], PV[1]).f('uTime', this.clock * (0.7 + 0.6 * f.motion) * 0.8).f('uAmp', this.swell * (P.swell ?? 0.5) * 0.30 / depth * sc.swell).f('uScale', 1);
     blit(gl, this.slope);
-    if (n) { blendAdd(gl); this.pRing.use().f('uView', PV[0], PV[1]); this.ringInst.draw(n); blendOff(gl); }
+    if (n) { blendAdd(gl); this.pRing.use().f('uView', PV[0], PV[1]).f('uFrom', night ? moon[0] : -0.49, night ? moon[1] : 0.87, night); this.ringInst.draw(n); blendOff(gl); }
 
     // ---- the light on the floor
     const R = this.rays!;
@@ -804,14 +807,14 @@ class Caustics implements ArtworkInstance {
     const light = P.light ?? 0.5;
     this.pShow.use().tex('uS', this.slope!.tex).tex('uUnder', under.tex).tex('uC', R.tex).tex('uSky', this.sky!.tex)
       .f('uView', vx, vy).f('uSunOff', 0.05, -0.11).f('uDepth', depth).f('uAmb', sc.amb).f('uNet', 0.35 + 1.1 * light)
-      .f('uTint', sc.tint[0], sc.tint[1]).f('uSun', sc.sun).f('uMirror', Math.min(0.9, sc.mirror * (0.25 + 1.5 * (P.mirror ?? 0.5)))).f('uBasin', basin).f('uGlint', (night ? 0.5 : 0.85)).f('uBend', 0.92).f('uSkyBend', night ? 0.13 : 0.5).f('uCrest', sc.crest).f('uNight', night).f('uMoon', moon[0], moon[1])
+      .f('uTint', sc.tint[0], sc.tint[1]).f('uSun', sc.sun).f('uMirror', Math.min(0.9, sc.mirror * (0.25 + 1.5 * (P.mirror ?? 0.5)))).f('uBasin', basin).f('uGlint', (night ? 0.5 : 0.85)).f('uBend', 0.92).f('uSkyBend', night ? 0.075 : 0.5).f('uCrest', sc.crest)
       .v3('uWater', col[2]).v3('uLight', col[3]).v3('uAccent', col[4]);
     blit(gl, out);
     if (np) { blendPremul(gl); this.leafProgram(col, px).f('uView', vx, vy).f('uShadow', 0).f('uOff', 0, 0).f('uGrow', 1); this.padInst.draw(np); blendOff(gl); }
   }
   private leafProgram(col: number[][], px: number) {
     const w = col[2], s = col[1];
-    return this.pPad.use().tex('uNoise', this.noise).f('uPx', px).v3('uLeaf', [w[0] * 0.26, w[1] * 0.36, w[2] * 0.17]).v3('uLeafDark', [s[0] * 0.8 + 0.008, s[1] * 1.0 + 0.03, s[2] * 0.6]).v3('uFlower', [0.5 + 0.5 * col[4][0], 0.12 + 0.5 * col[4][1], 0.22 + 0.55 * col[4][2]])
+    return this.noise.bind(this.pPad.use()).f('uPx', px).v3('uLeaf', [w[0] * 0.26, w[1] * 0.36, w[2] * 0.17]).v3('uLeafDark', [s[0] * 0.8 + 0.008, s[1] * 1.0 + 0.03, s[2] * 0.6]).v3('uFlower', [0.5 + 0.5 * col[4][0], 0.12 + 0.5 * col[4][1], 0.22 + 0.55 * col[4][2]])
       .v3('uMaple', col[4]).v3('uHeart', [0.95, 0.62, 0.12]).v3('uLight', col[3]);
   }
   private swim(n: number, vx: number, vy: number, dt: number, energy: number) {
@@ -823,8 +826,8 @@ class Caustics implements ArtworkInstance {
       const ex = k.x / (vx * 0.82), ey = k.y / (vy * 0.8), e = Math.hypot(ex, ey);
       if (e > 0.75) { const to = Math.atan2(-k.y, -k.x); want += Math.sin(to - k.a) * Math.min(2.2, (e - 0.75) * 3.2); }
       for (let j = 0; j < n; j++) if (j !== i) {
-        const o = this.koi[j], dx = k.x - o.x, dy = k.y - o.y, d = Math.hypot(dx, dy), R = (k.len + o.len) * 0.62;
-        if (d < R && d > 1e-4) want += Math.sin(Math.atan2(dy, dx) - k.a) * (1 - d / R) * 1.6;
+        const o = this.koi[j], dx = k.x - o.x, dy = k.y - o.y, d = Math.hypot(dx, dy), R = (k.len + o.len) * 0.9;
+        if (d < R && d > 1e-4) want += Math.sin(Math.atan2(dy, dx) - k.a) * (1 - d / R) * 2.8;
       }
       k.turn += (want * 0.42 - k.turn) * (1 - Math.exp(-dt * 1.1));
       k.a += k.turn * dt;
@@ -880,7 +883,7 @@ export const caustics: ArtworkDef = {
   controls: [
     { id: 'scene', label: 'Pool', hint: 'What the water lies in', min: 0, max: 5, step: 1, default: 0, hidden: true, format: (v) => ['Koi pond', 'Shallows', 'Mosaic', 'Lilies', 'Stone basin', 'Moon'][Math.round(v)] ?? '' },
     { id: 'place', label: 'Notes fall', hint: 'Along a curve from low to high, or around a circle', min: 0, max: 1, step: 1, default: 0, hidden: true, format: (v) => ['Curve', 'Circle'][Math.round(v)] ?? '' },
-    { id: 'rings', label: 'Rings', hint: 'How many rings may be on the water at once', min: 3, max: 12, step: 1, default: 7, format: (v) => String(Math.round(v)) },
+    { id: 'rings', label: 'Rings', hint: 'How many rings may be on the water at once', min: 3, max: 12, step: 1, default: 6, format: (v) => String(Math.round(v)) },
     { id: 'size', label: 'Ring size', hint: 'Fine, quick rings or broad, slow ones', min: 0.7, max: 1.8, step: 0.01, default: 1 },
     { id: 'swell', label: 'Breeze', hint: 'How much the water moves by itself, and with it the net of light', min: 0, max: 1, step: 0.01, default: 0.45 },
     { id: 'light', label: 'Sunlight', hint: 'How strongly the water gathers light on the floor', min: 0, max: 1, step: 0.01, default: 0.5 },
@@ -897,6 +900,6 @@ export const caustics: ArtworkDef = {
     { name: 'Mosaic Pool', params: { scene: 2, place: 1 }, palette: 'pool' },
     { name: 'Water Lilies', params: { scene: 3, place: 0 }, palette: 'jade' },
     { name: 'Stone Basin', params: { scene: 4, place: 1, size: 0.85, rings: 6 }, palette: 'granite' },
-    { name: 'Moon Pool', params: { scene: 5, place: 1, size: 1.2 }, palette: 'moon' },
+    { name: 'Moon Pool', params: { scene: 5, place: 1, size: 1.2, rings: 5 }, palette: 'moon' },
   ],
 };
