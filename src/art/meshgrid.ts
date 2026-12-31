@@ -8,7 +8,7 @@ import type { ArtContext, ArtworkDef, ArtworkInstance, Frame, Palette } from './
 import { lin } from './types';
 import type { Program, Target } from '../gl/core';
 import { env } from '../audio/features';
-import { Relief, ROW_GLSL, Trail, Wires } from './lib/wires';
+import { Relief, ROW_GLSL, Trail, Wires } from './lib/vectorwire';
 import { orbitEye } from './lib/solid';
 
 const FORMS = ['Flower', 'Ring', 'Hourglass', 'Bottle', 'Shell', 'Knot'];

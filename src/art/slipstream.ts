@@ -7,7 +7,7 @@ import type { ArtContext, ArtworkDef, ArtworkInstance, Frame, Palette } from './
 import { lin } from './types';
 import type { Program, Target } from '../gl/core';
 import { env } from '../audio/features';
-import { Relief, ROW_GLSL, Trail, Wires, type Camera } from './lib/wires';
+import { Relief, ROW_GLSL, Trail, Wires, type Camera } from './lib/vectorwire';
 import type { V3 } from './lib/solid';
 
 const MODES = ['Vector Chase', 'Canyon', 'Light Ribbons', 'Tube', 'Two Skies', 'Dawn Pass'];
