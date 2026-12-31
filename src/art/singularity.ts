@@ -73,10 +73,10 @@ void main() {
   vec3 up = cross(fwd, right);
   vec3 rd = normalize(fwd * 1.45 + right * uv.x + up * uv.y);
 
-  // The companion star, being tidally stripped: it hangs behind and to the right of the
-  // hole, drifting slowly, so it is seen past the lensed disk instead of sweeping past the lens
-  float starAng = 5.25 + 0.4 * sin(uTime * 0.035);
-  vec3 starPos = vec3(cos(starAng) * 5.8, 0.35 + sin(starAng * 1.3) * 0.25, sin(starAng) * 5.8);
+  // The companion star, being tidally stripped: it hangs at the left, a little
+  // behind the hole, and what it loses falls the way the disk turns: across the front, then into it
+  float starAng = -0.42 + 0.16 * sin(uTime * 0.035);
+  vec3 starPos = vec3(cos(starAng) * 6.7, 0.55, sin(starAng) * 6.7);
 
   // Relativistic null-geodesic raymarch with gravitational lensing (1/r^3 deflection)
   vec3 p = ro;
@@ -85,8 +85,8 @@ void main() {
   float minR = 1e6;
   bool captured = false;
 
-  const int STEPS = 58;
-  for (int i = 0; i < STEPS + uZero_; i++) {
+  int steps = uFeast > 0.05 ? 96 : 58;
+  for (int i = 0; i < steps; i++) {
     float r = length(p);
     minR = min(minR, r);
     if (r < 1.04) { captured = true; break; }
@@ -94,6 +94,8 @@ void main() {
 
     // Adaptive step size: fine near the photon sphere (r ~ 1.5), fast far away
     float h = clamp((r - 0.95) * 0.16, 0.045, 0.65);
+
+    if (uFeast > 0.05 && r > 2.2 && r < 7.6 && abs(p.y) < 1.1) h = min(h, 0.22);   // the stream is slender: small steps past it
 
     // Gravitational bending toward the singularity (Einsteinian light deflection)
     float r2 = r * r;
@@ -114,42 +116,49 @@ void main() {
     }
     if (w > 0.0005) acc += sampleDisk(at, ra, uKick) * w;
 
-    // 3. Companion star & luminous tidal plasma stream being pulled into the black hole
-    if (uFeast > 0.05 && r > 1.3 && r < 7.2) {
+    // 3. The companion star, and the gas that falls from it into the disk
+    if (uFeast > 0.05 && r > 1.6 && r < 8.2) {
       // the star itself: closest approach of this step's segment, so the core is crisp at any step size
       vec3 sp = starPos - p;
       float ts = clamp(dot(sp, v), 0.0, h);
       float ds = length(sp - v * ts);
-      if (ds < 1.0) {
-        acc += mix(uStarCol, vec3(1.0, 0.98, 0.94), 0.55) * smoothstep(0.2, 0.15, ds) * 1.6 * uFeast;   // the photosphere
-        acc += uStarCol * exp(-ds * 9.0) * h * 1.4 * uFeast;                                           // its corona
+      if (ds < 1.6) {
+        acc += mix(uStarCol, vec3(1.0, 0.98, 0.94), 0.55) * smoothstep(0.30, 0.24, ds) * 1.1 * uFeast * step(0.001, ts) * step(ts, h - 0.001);
+        acc += uStarCol * exp(-ds * 5.0) * h * 1.1 * uFeast;
       }
-      // Parametric tidal stream spiraling inward from starAng toward the inner disk
-      float pAng = atan(p.z, p.x);
-      float dAng = mod(starAng - pAng + 6.28318, 6.28318);
-      if (dAng < 3.6) {
-        float tS = dAng / 3.6;
-        float expectedR = mix(5.8, 1.85, pow(max(tS, 1e-4), 0.72));
-        float expectedY = mix(starPos.y, 0.0, smoothstep(0.0, 0.85, tS));
-        float dr = r - expectedR;
-        float dy = p.y - expectedY;
-        // fade in from the star and out where the stream dissolves into the disk: no hard cut
-        float tube = exp(-(dr * dr * 11.0 + dy * dy * 28.0)) * smoothstep(0.0, 0.06, tS) * smoothstep(1.0, 0.72, tS);
-        float streamPulse = 0.65 + 0.65 * sin(tS * 14.0 - uTime * 3.5) * (0.4 + 0.6 * uEnergy);
-        float sv = spec(1.0 - tS * 0.85);
-        acc += mix(uStarCol, uHot, tS) * tube * streamPulse * (0.22 + 0.95 * sv * uLively) * h * 1.35 * uFeast;
+      // one unbroken stream: it leaves the star as a wide drop, narrows, and spreads out flat where it meets the disk
+      float a = mod(atan(p.z, p.x) - starAng + 6.2831853 + 0.5, 6.2831853) - 0.5, k = clamp(a / 3.9, 0.0, 1.0);
+      if (a > -0.25 && a < 3.9) {
+        float R = mix(6.7, 3.0, pow(k, 0.8)), Y = 0.55 * (1.0 - smoothstep(0.0, 0.55, k));
+        float wide = mix(0.30, 0.13, smoothstep(0.0, 0.16, k)) + 0.55 * k * k, tall = mix(0.30, 0.11, smoothstep(0.0, 0.16, k));
+        float dr = (r - R) / wide, dy = (p.y - Y) / tall, q = dr * dr + dy * dy;
+        if (q < 9.0) {
+          // threads that run along it, and struck notes that fall down it
+          float grain = 0.6 + 0.8 * vnoise(vec2(dr * 2.2 + 7.0, a * 1.6 - uTime * 0.7)) * (0.5 + 0.5 * vnoise(vec2(dr * 5.0, a * 3.0 - uTime * 1.1)) * 1.6);
+          float note = 0.5 * trail(0.15, k * 1.7).y + 0.5 * trail(0.45, k * 1.7).y;
+          float light = exp(-q) * smoothstep(-0.25, 0.02, a) * smoothstep(1.0, 0.55, k);
+          acc += mix(uStarCol, uHot, smoothstep(0.0, 0.7, k)) * light * grain * (0.42 + 1.1 * note * uLively) * h * 1.9 * uFeast;
+        }
       }
     }
 
-    // 4. Optional relativistic polar quasar jets along +/- Y axis
-    if (uJet > 0.05 && abs(p.y) > 1.05 && abs(p.y) < 11.0) {
-      float axisD = length(p.xz);
-      float coneW = 0.08 + abs(p.y) * 0.055;
-      if (axisD < coneW * 3.5) {
-        float beam = exp(-(axisD * axisD) / max(coneW * coneW, 1e-4));
-        float knot = 0.55 + 0.45 * vnoise(vec2(abs(p.y) * 1.8 - uTime * 3.2, atan(p.z, p.x) * 2.0));
-        float sv = spec(clamp(abs(p.y) / 9.0, 0.0, 1.0));
-        acc += mix(uHot, uOuter, 0.65) * beam * knot * exp(-abs(p.y) * 0.24) * (0.18 + 1.15 * sv * uLively + 0.4 * uKick) * h * 0.85 * uJet;
+    // 4. Jets from both poles. The ray's light through each strand is worked out exactly for this step, so a
+    //    thin, bright core stays smooth however long the step is.
+    if (uJet > 0.05) {
+      vec3 m = p + v * h * 0.5;
+      float y = abs(m.y), wj = 0.075 + 0.05 * y;
+      if (y > 0.9 && length(m.xz) < wj * 4.0 + h) {
+        float sp = max(length(v.xz), 0.05), turn = y * 1.7 - uTime * 1.6;
+        float puls = trail(0.06, y * 0.085).y + 0.6 * trail(0.35, y * 0.085).y, fallOff = exp(-y * 0.13) * smoothstep(0.9, 2.1, y);
+        for (int j = 0; j < 4 + uZero_; j++) {
+          // 0: the hot core, 1: a wide veil around it, 2 and 3: two threads wound around each other
+          float w = j == 0 ? wj * 0.34 : j == 1 ? wj * 1.7 : wj * 0.22, amp = j == 0 ? 1.5 : j == 1 ? 0.16 : 0.75;
+          vec2 c = j < 2 ? vec2(0.0) : wj * 0.95 * vec2(cos(turn + float(j) * 3.14159265), sin(turn + float(j) * 3.14159265));
+          vec2 o = p.xz - c; float t0 = -dot(o, v.xz) / (sp * sp), dm = length(o + v.xz * t0);
+          float part = 0.5 * (tanh(clamp((h - t0) * sp / w * 1.2, -9.0, 9.0)) - tanh(clamp(-t0 * sp / w * 1.2, -9.0, 9.0)));
+          vec3 cj = j == 0 ? mix(uHot, vec3(1.0), 0.4) : mix(uWarm, uOuter, j == 1 ? 0.45 : 0.1);
+          acc += cj * exp(-dm * dm / (w * w)) * part * amp * fallOff * (0.55 + 1.3 * puls * uLively) * min(1.0 / sp, 1.6) * uJet;
+        }
       }
     }
 
@@ -169,7 +178,7 @@ void main() {
     float st1 = step(0.9965, hash12(floor(s1))) * (1.0 - smoothstep(0.05, max(0.36, foot * 120.0), length(fract(s1) - 0.5))) * smoothstep(0.012, 0.005, foot);
     float st2 = step(0.9978, hash12(floor(s2))) * (1.0 - smoothstep(0.04, max(0.32, foot * 55.0), length(fract(s2) - 0.5))) * smoothstep(0.02, 0.009, foot);
     float band = exp(-pow(v.y * 2.8 + v.x * 0.7, 2.0));
-    float neb = fbm(skyUv * 2.8 + 4.0, 3);
+    float neb = fbm(v.xy * vec2(2.6, 3.4) + v.z * vec2(1.9, -1.3) + 4.0, 3);   // from the direction itself: angles have a seam
     col += mix(uOuter, uWarm, 0.35) * band * smoothstep(0.35, 0.78, neb) * 0.085;
     col += vec3(0.96, 0.95, 1.0) * (st1 * 0.55 + st2 * 0.95);
   }
@@ -228,7 +237,7 @@ class Singularity implements ArtworkInstance {
       .f('uAspect', f.aspect).f('uTime', f.time).f('uSpin', this.spin)
       .f('uTilt', tilt).f('uZoom', zoom).f('uRoll', roll)
       .f('uKick', this.kickEnv).f('uEnergy', a.energySlow * lively).f('uLively', lively)
-      .f('uJet', f.params.jet ?? 0).f('uFeast', f.params.feast ?? 0.85)
+      .f('uJet', f.params.jet ?? 0).f('uFeast', f.params.feast ?? 0)
       .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head)
       .v3('uSpace', c[0]).v3('uHot', c[1]).v3('uWarm', c[2]).v3('uOuter', c[3]).v3('uStarCol', c[4]);
     blit(this.ctx.gl, out);
@@ -240,12 +249,12 @@ export const singularity: ArtworkDef = {
   id: 'singularity',
   name: 'Singularity',
   collection: 'Cosmos',
-  blurb: 'A black hole bending the light of its own glowing disk while it pulls a stream off a companion star. Every note is a bright arc orbiting in the disk, low ones close to the hole, high ones far out.',
+  blurb: 'A black hole bending the light of its own glowing disk and, if you like, tearing a star apart. Every note is a bright arc orbiting in the disk, low ones close to the hole, high ones far out.',
   palettes,
   roles: ['Space', 'Inner core', 'Accretion', 'Outer veil', 'Companion star'],
   tint: 2,
   controls: [
-    { id: 'feast', label: 'Star stream', hint: 'Luminous tidal stream pulled off the orbiting companion star', min: 0, max: 1, step: 0.01, default: 0.85 },
+    { id: 'feast', label: 'Star stream', hint: 'Luminous tidal stream pulled off the orbiting companion star', min: 0, max: 1, step: 0.01, default: 0 },
     { id: 'jet', label: 'Polar jets', hint: 'Relativistic plasma jets erupting from the poles', min: 0, max: 1, step: 0.01, default: 0 },
     { id: 'spin', label: 'Spin', hint: 'Rotation speed of the glowing accretion disk', min: 0, max: 1, step: 0.01, default: 0.55 },
     { id: 'zoom', label: 'Zoom', hint: 'Pull back to see the full companion star, or push into the photon ring', min: 0, max: 1, step: 0.01, default: 0.35, group: 'camera' },
@@ -257,9 +266,9 @@ export const singularity: ArtworkDef = {
   create: (ctx) => new Singularity(ctx),
   draggable: true,
   variants: [
-    { name: 'Gargantua', params: { feast: 0.85, jet: 0, spin: 0.55, tilt: 0.22, orbit: 0.45 }, palette: 'gargantua' },
-    { name: 'Tidal Feast', params: { feast: 1.0, jet: 0.18, spin: 0.72, tilt: 0.42, orbit: 0.65 }, palette: 'ember' },
-    { name: 'Quasar Jet', params: { feast: 0.45, jet: 1.0, spin: 0.8, tilt: 0.16, orbit: 0.55 }, palette: 'quasar' },
-    { name: 'Edge-On', params: { feast: 0.2, jet: 0, spin: 0.4, tilt: 0.04, orbit: 0.2 }, palette: 'silver' },
+    { name: 'Gargantua', params: { feast: 0, jet: 0, spin: 0.55, tilt: 0.22, orbit: 0.45 }, palette: 'gargantua' },
+    { name: 'Tidal Feast', params: { feast: 1.0, jet: 0, spin: 0.72, tilt: 0.42, orbit: 0.65 }, palette: 'ember' },
+    { name: 'Quasar Jet', params: { feast: 0, jet: 1.0, spin: 0.8, tilt: 0.16, orbit: 0.55 }, palette: 'quasar' },
+    { name: 'Edge-On', params: { feast: 0, jet: 0, spin: 0.4, tilt: 0.04, orbit: 0.2 }, palette: 'silver' },
   ],
 };

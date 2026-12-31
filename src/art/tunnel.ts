@@ -23,8 +23,9 @@ const palettes: Palette[] = [
 class Tunnel extends FlowArt {
   private hear = new Hear(0.2, 0.5);
   private sm = new Float32Array(SPEC_N);
-  private now = new Float32Array(RING + 1);
-  private was = new Float32Array(RING + 1);
+  private now = new Float32Array(RING * 2);
+  private was = new Float32Array(RING * 2);
+  private cut = 0;
   private first = true;
   private zoom = 1.5;
   private pts: number[] = [];
@@ -79,9 +80,11 @@ class Tunnel extends FlowArt {
     const cy = 0.5 + (warpMode === 3 ? Math.cos(this.driftT * 0.77) * 0.1 : 0);
     const R0 = 0.07 + 0.035 * (f.params.size ?? 0.5);
     const depth = 0.078 * lively;
-    const M = RING;
     const shape = Math.round(f.params.shape ?? 0);
-    const sides = Math.round(f.params.sides ?? 6);
+    const sides = Math.round(f.params.sides ?? 6), cornered = shape === 1 || shape === 2 || shape === 4;
+    // as many points as make every corner fall exactly on one of them, so no corner is ever cut
+    const M = cornered ? Math.round(RING / sides) * sides : RING;
+    if (M !== this.cut) { this.cut = M; this.first = true; }
     // colour: bass end warm, treble end cool; the whole ring leans with the music's brightness
     const lo = this.col(1), hi = this.col(2);
     const c = a.centroid;
@@ -95,6 +98,7 @@ class Tunnel extends FlowArt {
     this.first = false;
     // the same light per second on a 30, 60 or 144 Hz screen
     const per = Math.min(2, Math.max(0.35, f.realDt * 60)) * (warpMode === 1 ? 0.72 : 1);
+    // cornered rings start with a corner at the bottom, so they stand the same left and right, like the music in them
     // two mirrored halves, each from the bass at the bottom to the highs at the top
     for (const side of [1, -1]) for (let st = 1; st <= steps; st++) {
       const q = st / steps, pts = this.pts, out = Math.exp(travel * (1 - q)); // where that ring has travelled to by now
@@ -107,12 +111,12 @@ class Tunnel extends FlowArt {
         let shapeK = 1;
         if (shape === 1 || shape === 2) {
           const seg = (Math.PI * 2) / sides;
-          const u = ((th - this.spin + 100 * Math.PI) % seg) - seg / 2;
+          const u = ((side * m * Math.PI + 100 * Math.PI) % seg) - seg / 2;
           shapeK = Math.cos(Math.PI / sides) / Math.cos(u);
         } else if (shape === 4) {
           // star polygon: alternating crisp peaks and recessed valleys
           const seg = (Math.PI * 2) / sides;
-          const u = Math.abs((((th - this.spin + 100 * Math.PI) % seg) / seg) * 2 - 1);
+          const u = Math.abs((((side * m * Math.PI + 100 * Math.PI) % seg) / seg) * 2 - 1);
           shapeK = 0.68 + 0.56 * u;
         }
         const r = (R0 * shapeK + this.was[i] + (this.now[i] - this.was[i]) * q) * out;
@@ -130,10 +134,8 @@ class Tunnel extends FlowArt {
     if (shape === 2 || shape === 4) {
       // web / star: radial spokes from every corner that stream into long luminous rails
       for (let k = 0; k < sides; k++) {
-        const th = this.spin + (k / sides) * Math.PI * 2;
-        const m = Math.abs(((th + Math.PI / 2) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI) / Math.PI;
-        const kk = Math.min(N - 1, Math.floor(Math.pow(1 - m, 1.15) * (N - 1)));
-        const r0 = R0 * (shape === 4 ? 1.24 : 1) + this.sm[kk] * depth, r1 = r0 * 1.38;
+        const part = k / sides, m = part <= 0.5 ? part * 2 : 2 - part * 2, th = -Math.PI / 2 + this.spin + part * Math.PI * 2;
+        const r0 = R0 * (shape === 4 ? 1.24 : 1) + this.curve(this.sm, m) * depth, r1 = r0 * 1.38;
         const pts = this.pts;
         pts.length = 0;
         pts.push(cx + Math.cos(th) * r0, cy + Math.sin(th) * r0, this.px * 0.9, 0.72, cx + Math.cos(th) * r1, cy + Math.sin(th) * r1, this.px * 0.9, 0.18);
@@ -150,8 +152,9 @@ class Tunnel extends FlowArt {
       for (let i = 0; i <= 160; i++) {
         const u = i / 160;
         const th = u * Math.PI * 2 - this.spin * 1.6;
-        const wi = Math.floor(u * (W - 1));
-        const r = rIn + a.wave[wi] * wAmp;
+        // read between the samples, and close the ring without a step
+        const p = u * (W - 1) * 0.5, wi = Math.floor(p), w0 = a.wave[wi] + (a.wave[Math.min(W - 1, wi + 1)] - a.wave[wi]) * (p - wi), join = Math.min(1, Math.min(u, 1 - u) * 12);
+        const r = rIn + w0 * wAmp * join * join * (3 - 2 * join);
         pts.push(cx + Math.cos(th) * r, cy + Math.sin(th) * r, this.px * 0.9, 0.75);
       }
       this.line(pts, cb, ca, 0.7, 3, 0);

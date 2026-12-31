@@ -25,6 +25,8 @@ vec2 note(float pitch, float z) {
   float a = z / ${REACH.toFixed(1)}, b = 0.034;
   return 0.5 * row(uLand, uLandHead, pitch, a + b) + 0.25 * (row(uLand, uLandHead, pitch, a) + row(uLand, uLandHead, pitch, a + 2.0 * b));
 }
+// what is left of x above a floor, with a soft foot: a hard cut puts a corner in every line where a hill begins
+float above(float x, float floor_) { float q = x - floor_; return 0.5 * (q + sqrt(q * q + 0.0036)) * smoothstep(0.0, 0.06, x); }
 // slow, broad unevenness that belongs to the ground and travels with it
 float rough(float x, float z) {
   float a = sin(uPh.x - z * 1.3 + x * 2.1 + 0.8 * sin(uPh.y - z * 0.7 - x * 1.3)), b = sin(uPh.y - z * 0.7 + x * 3.7 + 1.1 * sin(uPh.x - z * 1.3 + x));
@@ -37,18 +39,20 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
   if (uScene > 2.5 && uScene < 3.5) {
     // a small planet: every line is a ring, born at the pole and sliding down over the horizon
     float a = uv.x * 6.2831853, th = max(j + ${FRONT.toFixed(1)}, 0.0) / uRows * 3.12;
-    float pitch = 0.5 - 0.5 * cos(a); pitch = mix(pitch, acos(clamp(1.0 - 2.0 * pitch, -1.0, 1.0)) / 3.14159265, 0.7);
+    // up one side of the planet and down the other, rounded where they meet so no crease runs down from the pole
+    float pitch = acos(clamp(cos(a), -1.0, 1.0)) / 3.14159265;
+    pitch = sqrt(pitch * pitch + 0.006) - 0.0775 * (1.0 - pitch); pitch = 1.0 - pitch; pitch = 1.0 - (sqrt(pitch * pitch + 0.006) - 0.0775 * (1.0 - pitch));
     vec2 l = note(pitch, max(z + ${FRONT.toFixed(1)} * uGap, 0.0)) * smoothstep(0.05, 0.75, th) * (1.0 - smoothstep(1.9, 2.8, th));
-    l.x = max(l.x - 0.10, 0.0) * 1.11;
+    l.x = above(l.x, 0.10) * 1.11;
     float r = 1.0 + l.x * uHeight * 0.62 * (0.88 + 0.12 * rough(a * 0.0 + sin(a) * 2.0, z)) + 0.012 * rough(cos(a) * 3.0, z);
     pos = vec3(sin(th) * cos(a), cos(th), sin(th) * sin(a)) * r;
-    inf = vec4(l.x, pitch, l.y, smoothstep(0.02, 0.10, th) * (1.0 - smoothstep(2.96, 3.08, th)));
+    inf = vec4(l.x, pitch, l.y, smoothstep(0.05, 0.22, th) * (1.0 - smoothstep(2.96, 3.08, th)));
     return;
   }
   float s = uv.x * 2.0 - 1.0; s = 3.2 * s * (0.32 + 0.68 * s * s);
   float k = abs(s), pitch = 0.5 + 0.5 * s;
   // only what stands out rises; the outermost notes melt into the hills around them
-  vec2 l = note(pitch, age); l.x = max(l.x - 0.13, 0.0) * 1.15;
+  vec2 l = note(pitch, age); l.x = above(l.x, 0.13) * 1.15;
   l *= rise * (1.0 - smoothstep(0.70, 1.18, k));
   float m = l.x, x, y, keep = front, ro = rough(s * 2.4, z);
   float d = 3.2 + max(z, -1.0);
@@ -188,7 +192,7 @@ vec4 skin(vec2 uv, vec3 pos, vec4 inf, vec3 n, vec3 v) {
   if (uScene > 2.5 && uScene < 3.5) {
     float rim = pow(max(1.0 - dot(n, v), 1e-3), 3.0), key = 0.5 + 0.5 * dot(n, normalize(vec3(-0.5, 0.75, 0.45)));
     vec3 c = mix(uNear, uFar, smoothstep(0.1, 0.9, inf.y));
-    return vec4(uBg * 0.45 + c * (0.05 * key * key + 0.13 * rim + 0.10 * inf.x * inf.x), smoothstep(0.0, 0.05, inf.w));
+    return vec4(uBg * 0.45 + c * (0.05 * key * key + 0.13 * rim + 0.10 * inf.x * inf.x), 1.0);   // closed at the pole, so you never look through to the lines on the far side
   }
   // a dark slope that catches a little light from the sky, its foot lost in mist
   float high = abs(pos.y), lamb = 0.5 + 0.5 * dot(n, normalize(vec3(0.25, 0.75, 0.6)));
@@ -205,8 +209,8 @@ vec4 skin(vec2 uv, vec3 pos, vec4 inf, vec3 n, vec3 v) {
     body = mix(body, cloud, (1.0 - smoothstep(0.20, 0.95, high + 0.7 * (0.5 - heap))) * (0.4 + 0.6 * uMist));
   }
   // the lake's shore is solid down to the water
-  float a = (uScene > 3.5 && uScene < 4.5 ? step(-0.24, z) : smoothstep(0.0, 0.5, inf.w)) * (1.0 - smoothstep(0.62, 1.0, t));
-  if (uMirror < 0.0) { body *= 0.55; a *= 0.85 * (1.0 - smoothstep(0.3, 2.6, high)); }
+  float a = (uScene > 3.5 && uScene < 4.5 ? 1.0 : smoothstep(0.0, 0.5, inf.w)) * (1.0 - smoothstep(0.62, 1.0, t));
+  if (uMirror < 0.0) { body *= 0.55; a *= 1.0 - smoothstep(2.4, 3.6, high); }
   return vec4(body, a);
 }
 `;
