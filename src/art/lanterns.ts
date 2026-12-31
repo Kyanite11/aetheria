@@ -315,9 +315,9 @@ function boxLantern() {
 function hangLantern() {
   // a chochin: a ribbed paper globe between two lacquered rings, with a tassel
   const s = new Shape(), prof: [number, number][] = [], H = 0.43;
-  for (let j = 0; j <= 75; j++) { const v = j / 75, x = (v * 2 - 1) * 0.955; prof.push([0.47 * Math.pow(1 - Math.pow(Math.abs(x), 2.5), 1 / 2.2) * (1 + 0.010 * Math.cos(v * 15 * Math.PI * 2 + Math.PI)), 0.5 + x * H]); }
-  s.lathe(prof, 48, 0);
-  const r = prof[0][0] + 0.012, lo = prof[0][1], hi = prof[75][1];
+  for (let j = 0; j <= 45; j++) { const v = j / 45, x = (v * 2 - 1) * 0.955; prof.push([0.47 * Math.pow(1 - Math.pow(Math.abs(x), 2.5), 1 / 2.2) * (1 + 0.010 * Math.cos(v * 15 * Math.PI * 2 + Math.PI)), 0.5 + x * H]); }
+  s.lathe(prof, 36, 0);
+  const r = prof[0][0] + 0.012, lo = prof[0][1], hi = prof[45][1];
   s.lathe([[r - 0.02, lo + 0.01], [r, lo + 0.005], [r, lo - 0.05], [r - 0.02, lo - 0.055], [0.02, lo - 0.055]].reverse() as [number, number][], 32, 1);
   s.lathe([[r - 0.02, hi - 0.01], [r, hi - 0.005], [r, hi + 0.05], [r - 0.02, hi + 0.055], [0.02, hi + 0.06]], 32, 1);
   s.lathe([[0.006, hi + 0.05], [0.006, 1.12]], 6, 1);
@@ -427,7 +427,7 @@ class Lanterns implements ArtworkInstance {
     } else if (lay === GARLAND) {
       const rows = Math.max(3, Math.min(6, Math.round(N / 9)));
       let made = 0;
-      for (let k = 0; k < rows; k++) { const m = 7 + k * 2; for (let i = -2; i < m + 2 && made < MAXL; i++, made++) add({ p: (i + 0.5) / m, row: k, z: -5.0 * Math.pow(1.5, k), kind: HANG, s: 0.74 - 0.12 * ((i + 0.5) / m) + 0.04 * r.next(), hue: (i + k + 5) % 5 === 2 ? 0.9 : 0 }); }
+      for (let k = 0; k < rows; k++) { const m = (tx < 0.35 ? 3 : 7) + k * 2; for (let i = -2; i < m + 2 && made < MAXL; i++, made++) add({ p: (i + 0.5) / m, row: k, z: -5.0 * Math.pow(1.5, k), kind: HANG, s: 0.74 - 0.12 * ((i + 0.5) / m) + 0.04 * r.next(), hue: (i + k + 5) % 5 === 2 ? 0.9 : 0 }); }
     } else if (lay === CLOSE) {
       const m = tx < 0.3 ? 4 : 7;
       for (let i = 0; i < m; i++) { const p = (i + 0.5) / m; add({ p, row: 0, u: p, z: -3.35 - 1.5 * (i % 2) - 0.5 * Math.sin(p * 3.14), kind: i % 3 === 1 ? BOX : LOTUS, s: (i % 3 === 1 ? 0.60 : 0.80) + 0.16 * (1 - p), hue: i % 2 ? 0 : 0.35 }); }
@@ -452,7 +452,7 @@ class Lanterns implements ArtworkInstance {
 
     // ---- camera
     const ty = Math.tan(Math.min(1.25, S.fov * (tall ? 1.32 : 1) / zoom) / 2), tx = ty * A;
-    const soft = (x: number, m: number) => m * Math.tanh(x / m), yaw = soft(f.orbit.yaw, 0.55) + 0.02 * Math.sin(this.clock * 0.07);
+    const soft = (x: number, m: number) => m * Math.tanh(x / m), yaw = soft(f.orbit.yaw, lay === ROUND ? 0.12 : 0.28) + 0.02 * Math.sin(this.clock * 0.07);
     const pit = S.pitch + soft(f.orbit.pitch, lay === ASCENT ? 0.5 : 0.16), eyeY = S.eye * (0.6 + 0.8 * (P.height ?? 0.5)) + 0.02 * Math.sin(this.clock * 0.23);
     const eye: V3 = [0, eyeY, 0], cp = Math.cos(pit), fwd: V3 = [Math.sin(yaw) * cp, Math.sin(pit), -Math.cos(yaw) * cp];
     const right: V3 = [Math.cos(yaw), 0, Math.sin(yaw)], up: V3 = [-Math.sin(yaw) * Math.sin(pit), cp, Math.cos(yaw) * Math.sin(pit)];
@@ -500,7 +500,7 @@ class Lanterns implements ArtworkInstance {
           const w2 = Math.min(2.2 + 0.035 * -zz, this.halfWidth(zz, tx) * 0.94 + 0.4);
           x = this.river(zz) * Math.min(1, tx * 1.6) + (L.p * 2 - 1) * w2; grow = Math.min(1, (1 - u) * 10);
         } else if (lay === ROUND) {
-          const a = (0.75 - L.p) * Math.PI * 2 + this.flow * 0.055 * (L.row === 1 ? -1 : 1) * (1.5 - 0.3 * L.row), k = Math.min(1, tx * 1.75);
+          const a = (0.75 - L.p) * Math.PI * 2 + f.orbit.yaw + this.flow * 0.055 * (L.row === 1 ? -1 : 1) * (1.5 - 0.3 * L.row), k = Math.min(1, tx * 1.75);
           x = Math.cos(a) * L.u * k; z = -(eyeY / Math.tan(0.44)) * 0.98 + Math.sin(a) * L.u * 0.92 * Math.max(k, 0.7);
         } else {
           x = (L.p * 2 - 1) * this.halfWidth(z, tx) * (L.row ? 1 : 0.84) + 0.10 * Math.sin(t * 0.13 * (0.5 + speed) + sd); z += 0.12 * Math.sin(t * 0.11 + sd * 1.7);
