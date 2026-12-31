@@ -459,7 +459,7 @@ class Mandala implements ArtworkInstance {
       const grow = (op - 0.35) * bloom, petal = g.m <= ARCH;
       const len = petal ? g.l * (1 + 0.2 * grow) : g.l, rot = Math.PI / 2 + this.turn * (g.s ?? 0) + (g.o ? cell : 0);
       const per = Math.max(1, Math.round(n / sym)), span = Math.min(0.3, 0.05 * per);
-      const amp = lively * Math.min(1, 0.4 + 0.07 / g.l) * (form === DAHLIA ? 0.6 : form === ROSETTE ? 0.72 : 1);   // large ones light more softly
+      const amp = lively * Math.min(1, 0.4 + 0.07 / g.l) * (form === DAHLIA ? 0.46 : form === ROSETTE ? 0.66 : 0.76);   // large ones light more softly
       const roundish = g.m === BEAD || g.m === ROUNDEL || g.m === STAR;
       const w = g.hw ? g.hw : g.m === BAND || g.m >= DISC ? 0 : roundish ? g.l / 2 : (g.r + g.l * 0.55) * Math.tan(Math.min(cell, 1.2)) * g.w * (1 + 0.16 * grow);
       for (let k = 0; k < n && c < this.inst.max; k++) {
