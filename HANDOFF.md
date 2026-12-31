@@ -44,17 +44,20 @@ Ask the user before adding any dependency. Run it with `npm run dev`; build with
 ## Status: ready to ship (round 15)
 The user considers Aetheria finished for the portfolio. Favour fixes over features. `CASE-STUDY.md` holds the portfolio and résumé material. Before relying on it in public, test phones, Safari and a low-end laptop (not done).
 
-## Current state (end of round 14b, plus round 15 in NIGHT-LOG)
-- There are **43 active artworks** in eight groups:
-  - Flow 6: fluid, lightfall, kaleido, mandala, cymatics, embers
+## Current state (end of round 17)
+- There are **55 active artworks** in nine groups (324 variants, 317 palettes, 351 visible controls):
+  - Flow 10: fluid, lightfall, silk, kaleido, julia, mandala, attractor, phyllo, cymatics, embers
+  - Living Light 3: medusa, comb, sparkle
   - Line 11: harmonics, loom, currents, wisp, strings, slipstream, wave, ridges, contours, mesh, scope
   - Cosmos 6: tunnel, rings, singularity, binary, corona, warp
-  - Form 4: orb, ferrofluid, bounce, hallway
-  - Painterly 4: impression, nocturne, watercolor, sumi
-  - Poster 5: slinky, Voyage (id `deco`), solstice, orbits, lattice
-  - Landscape 5: horizon, aurora, caustics, nightdrive, rain
-  - Meters 2: spectrum, studio
-- Retired (code kept): bloom, wash (round 14b), calligraphy, codex, murmuration, harmonograph, corridor, terrain, feathers.
+  - Form 7: orb, crystals, iris, lava, ferrofluid, bounce, hallway
+  - Painterly 5: impression, nocturne, marble, watercolor, sumi
+  - Poster 5: slinky, deco, solstice, orbits, lattice
+  - Landscape 5: horizon, aurora, caustics, nightdrive, lanterns
+  - Meters 3: spectrum, vinyl, studio
+- Ids that differ from their file: `mesh` is meshgrid.ts, `ridges` is waterfall.ts. Names that differ from their id: Jellyfish `medusa`, Soap Film `iris`, Sunflower `phyllo`, Fractal `julia`, Turntable `vinyl`, Voyage `deco`.
+- Retired: bloom, wash, calligraphy, codex, murmuration, harmonograph, corridor, terrain, feathers (code kept), rain (file removed, replaced by lanterns).
+- **New shared code:** `lib/hear.ts` (peaks and struck notes per pitch, and `Trail`, their last seconds as a texture), `lib/print.ts` (posters), `lib/vectorwire.ts` and `lib/orbwires.ts` (crisp lines), `lib/echo.ts`, `lib/solid.ts` (3D), `lib/jelly.ts`, `lib/nightgl.ts`, `lib/product.ts` (Turntable).
 - **Round 14b** (details in NIGHT-LOG):
   - New demo music.
   - Evolve rules: continuous sliders and camera evolve; option controls are opt-in and dissolve via `Stage.holdAndFade()`. No panel shift.
@@ -175,11 +178,7 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
 2. Optional later: one more painterly piece, only if it can be really good.
 
 ## Latest session
-- **2026-12-30 · Claude Code (Opus 5.6) · PAUSED, usage limit:** Round 17, a big quality round for the artworks. **HARD RULE from Stefan: show them a version first. Nothing of this may be pushed to GitHub or put on the website before they approve it.** Everything is local, on branch `round-17-artworks`, plus one branch and folder per builder: `.claude/worktrees/<name>` (branch `r17/<name>`). Nothing from the builders is merged yet, and none of it is reviewed or finished.
-  - Finished on `round-17-artworks`: `lib/hear.ts` (clearer music signal), `lib/solid.ts` (3D meshes with smooth edges), Tunnel and Kaleidoscope redrawn, and a real bug fixed: feedback pieces restarted from black when the app lowered its resolution (`carry` in `gl/core.ts`). Checked with `--drop` on tunnel, kaleido, wisp, orb, lightfall. NOT checked: impression, nocturne, watercolor, strings, fluid (they clear their own buffers in `resize`), and the last ring change in Tunnel has not been looked at in stills. Light Fall read 11 ms GPU in that run: measure again.
-  - Builders, first versions seen by the lead and good: jelly (medusa), crystal, silk (silk; iris started), road (nightdrive; horizon NOT started), water (caustics; lanterns NOT started), lineart (harmonics; loom started, currents NOT started), ferro (ferrofluid, hallway started), embers (embers; mandala NOT started), binary (binary; warp NOT started), slip (slipstream, mesh; ridges NOT started), glow (comb, sparkle started), attractor (attractor, phyllo started; galaxy NOT started), fractal (julia; lava NOT started), meters (vinyl started; Spectrum and Studio NOT polished), poster (deco in the middle of a change, 1 type error; the other posters NOT started), polish1 (lightfall started; fluid, wisp, rings, singularity, corona NOT started), polish2 (orb started; the other seven NOT started).
-  - Open notes from the lead: Attractor must fill the frame and show the music more; Caustics' note rings must stand out from the stones; Voyage's sun needs smooth stripe ends and wave lines without kinks; Binary's corona streamers became too short and one shader compiles slowly.
-  - How to go on: the brief is `.snaps/BRIEF-ROUND17.md` (local only). One builder per folder, at most about 8 at a time (17 at once starved the computer and the usage limit). Film with `stefantilke-site/tools/capture/aetheria/review.mjs` (new, not committed there; that repo deploys on push). When merging: `registry.ts` and `types.ts` are touched by several branches, and `slip` and `polish2` both add a `lib/wires.ts`. Then review everything with all five songs, every variant, phone, rest, `--drop`, slider extremes; retire Rain; update the counts in README and CASE-STUDY; show Stefan; only then push and deploy.
+- **2026-12-31 · Claude Code (Opus 5.6) · Round 17, WAITING FOR STEFAN'S OK:** nearly every artwork rebuilt or polished, 13 new ones, Rain gone. **HARD RULE from Stefan: nothing of this goes to GitHub or the website before they have seen it and said yes.** Everything is committed locally on the branch `round-17-artworks`. Details in NIGHT-LOG.md. To look at it: `npm run dev` on that branch; stills of before and now: `.snaps/show/index.html` (git-ignored). **After the yes:** merge into `main`, push, refresh the site copy (`node tools/lab/aetheria.mjs` in stefantilke-site), update the counts in the public case study (43/229/191/163 there), then remove the worktrees in `.claude/worktrees` and the local `r17/*` branches.
 - **2026-12-30 · Claude Code (Opus 5.6):** Round 16. The logo is a jellyfish whose threads sway with the music. The demo music is Bach plus 14 of Stefan's own songs (made with Suno) in a list that scrolls. Tooltips no longer pop up after the pointer has left. The clips on stefantilke.com were recorded again. Later that day: no more shadow or glow behind the interface text, and the song list has a slim scroll bar and a count. Gallery previews dissolve straight into each other (`queued` and `from` in `src/core/stage.ts`), so the kept artwork no longer flashes up in between. Next: Stefan has ideas for more artworks.
 
 <!-- Next agent: replace the line above with your own entry (date · tool/model · what you did · what's next), and push the previous one into the history below. -->

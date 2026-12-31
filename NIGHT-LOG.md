@@ -1,5 +1,15 @@
 # Aetheria — Night log
 
+## Round 17 · All the artworks (2026-12-30 and 31), not published yet
+Stefan went through every artwork and asked for a version to look at before anything goes online.
+- **New:** Jellyfish, Comb Jelly and Sea Sparkle (the new group Living Light), Silk, Attractor, Sunflower, Crystals, Soap Film, Fractal, Lava Lamp, Marbling, Lanterns (in place of Rain), Turntable.
+- **Rebuilt:** Kaleidoscope, Mandala, Embers, Harmonics, Loom, Currents, Slipstream, Ridges, Mesh, Contours, Wave, Scope, Tunnel, Binary, Warp, Corona, Orb group, Ferrofluid, Hallway, all the posters, Horizon, Aurora, Caustics (a koi pond), Night Drive.
+- **Left alone:** Impression, Nocturne, Watercolor, Sumi, Strings. Watercolor only keeps its painting now when the resolution changes.
+- **How the music shows:** `Hear` gives every artwork peaks that stand out and "this pitch was just struck", so a note has a place in each picture. Loudness changes slowly, and nothing pulses the frame.
+- **Marbling** has no simulation: every drop is an exact area-preserving map, undone from the newest to the oldest, with the derivative carried along for crisp edges. It replaced Fluid's Suminagashi and Rose Pulse, which turned into octagons on the grid.
+- **Checked:** every variant filmed with funk, a selection with the other songs, every default at phone size, paused music, a drop in resolution on the pieces that build up over time, hard hits, all sliders at both ends, the gallery on desktop and phone, and a tour with Evolve on and broken saved settings. No errors. First load of the heaviest ones takes about a second (Singularity, Jellyfish, Crystals, Embers).
+- **Not tested:** a phone you can hold, Safari, a weak laptop.
+
 ## Round 16 · Logo and Stefan's own songs (2026-12-30)
 - **Logo:** a jellyfish drawn in `src/ui/icons.ts` (`logoGlyph`). In the bar, `App.onFrame` pushes its four threads on every onset (each a little later than the one before) and floats it up when the music gets louder. In the veil and the welcome card, CSS sways it.
 - **Demo music:** Bach stays first and default. The other demos are now 14 songs by Kyanite11 (Stefan), made with Suno, in their order. Data in `DEMOS` (`src/audio/engine.ts`): title, artist, length.

@@ -13,14 +13,14 @@ People once thought light traveled through something called the aether, which fi
 
 | | |
 |---|---|
-| **What** | A music visualizer built as an art gallery: 43 real-time artworks that respond to whatever is playing |
+| **What** | A music visualizer built as an art gallery: 55 real-time artworks that respond to whatever is playing |
 | **Type** | Self-initiated portfolio project |
 | **Role** | Stefan Tilke: concept, creative direction, art direction, UX and UI direction, curation, quality control |
 | **Build** | Directed with AI coding agents (Claude Code, and Gemini in Antigravity) |
 | **Timeline** | 29 November to 2 December 2026, in 14+ review rounds |
 | **Stack** | Raw WebGL2, Web Audio, TypeScript, Vite. No runtime dependencies: no Three.js, no React |
 | **Size** | About 18,900 lines of TypeScript and shader code; 171 KB of JavaScript gzipped |
-| **Content** | 43 artworks in 8 groups, 229 named variants, 191 curated palettes, 163 visible controls |
+| **Content** | 55 artworks in 9 groups, 324 named variants, 317 curated palettes, 351 visible controls |
 | **Privacy** | No account, no backend, no tracking. Sound is analyzed on the device and never recorded or uploaded |
 
 ## 3. Who it is for
@@ -35,16 +35,17 @@ Most music visualizers fall into two camps: bar charts, or strobing psychedelia.
 ## 4. What it does
 
 - **Listens to anything:** a browser tab (Spotify, YouTube, SoundCloud), the whole computer, a microphone, or a dropped file. Demo tracks are built in, so the first visit needs no setup.
-- **43 artworks:**
-  - *Flow:* Fluid, Light Fall, Kaleidoscope, Mandala, Cymatics, Embers
+- **55 artworks:**
+  - *Flow:* Fluid, Light Fall, Silk, Kaleidoscope, Fractal, Mandala, Attractor, Sunflower, Cymatics, Embers
+  - *Living Light:* Jellyfish, Comb Jelly, Sea Sparkle
   - *Line:* Harmonics, Loom, Currents, Wisp, Strings, Slipstream, Wave, Ridges, Contours, Mesh, Scope
   - *Cosmos:* Tunnel, Rings, Singularity, Binary, Corona, Warp
-  - *Form:* Orb, Ferrofluid, Bounce, Hallway
-  - *Painterly:* Impression, Nocturne, Watercolor, Sumi
+  - *Form:* Orb, Crystals, Soap Film, Lava Lamp, Ferrofluid, Bounce, Hallway
+  - *Painterly:* Impression, Nocturne, Marbling, Watercolor, Sumi
   - *Poster:* Slinky, Voyage, Solstice, Orbits, Lattice
-  - *Landscape:* Horizon, Aurora, Caustics, Night Drive, Rain
-  - *Meters:* Spectrum, Studio
-- **Variants that change structure,** not just color. Fluid alone has 16, from ink drops to a folded-paper inkblot.
+  - *Landscape:* Horizon, Aurora, Caustics, Night Drive, Lanterns
+  - *Meters:* Spectrum, Turntable, Studio
+- **Variants that change structure,** not just color. Marbling alone goes from one drop of ink to combed Turkish paper.
 - **A live gallery.** Every tile is a small running preview, and hovering one shows it full screen.
 - **Tune.** Palettes, plain-language sliders, camera, film grain, and an optional CRT finish.
 - **Live.** Sliders drift, colors evolve, palettes cycle, or Auto tour moves through the gallery. Every slider can be held still.
@@ -69,8 +70,8 @@ Most music visualizers fall into two camps: bar charts, or strobing psychedelia.
 1. **Judging taste at scale.** "Is it beautiful?" has no test suite. The answer was many short review rounds, specific written feedback, and a running record of what worked and why, so later decisions built on earlier ones.
 2. **Legible without being loud.** Reactive visuals tend to flash; calm visuals tend to look unrelated to the sound. Each piece needed its own answer to "where is the music?".
 3. **Making AI-assisted work not look AI-made.** Banned from the start: neon glow, decorative gradients, stacked glass cards, filler copy. Kept: warm color, film grain, quiet type, restraint, a light Japanese influence (*shibui*, *ma*).
-4. **One interface over 43 backgrounds.** The same panels must read over black space and white paper. They use frosted glass and take a tint from the current artwork, and the whole interface fades away when you stop moving.
-5. **Depth without overwhelm.** 163 controls exist, but a first-time visitor sees a short list. Variants do the heavy lifting, an Advanced switch holds the rest, and only controls that mean something for the current form are shown.
+4. **One interface over 55 backgrounds.** The same panels must read over black space and white paper. They use frosted glass and take a tint from the current artwork, and the whole interface fades away when you stop moving.
+5. **Depth without overwhelm.** 351 controls exist, but a first-time visitor sees a short list. Variants do the heavy lifting, an Advanced switch holds the rest, and only controls that mean something for the current form are shown.
 6. **Smoothness as a principle.** Changing a composition dissolves instead of cutting. Toggles update in place. In the final round, every toggle in the Live card was measured to move nothing else in the panel.
 7. **Directing two AI agents.** Claude Code and Gemini took turns on one codebase. A shared handoff file, written rules and a wishlist kept context, taste and unfinished work from getting lost between sessions.
 
@@ -88,7 +89,7 @@ Most music visualizers fall into two camps: bar charts, or strobing psychedelia.
 ## 8. Copy to adapt
 
 **Portfolio intro**
-> People once thought light traveled through something called the aether, which filled all of space. It turned out there’s no such thing, but it’s a good name for something that turns music into light. Aetheria is a gallery of 43 living artworks that respond to whatever you play, from ink blooming in water to a spectrum that rises as a mountain range.
+> People once thought light traveled through something called the aether, which filled all of space. It turned out there’s no such thing, but it’s a good name for something that turns music into light. Aetheria is a gallery of 55 living artworks that respond to whatever you play, from ink blooming in water to a spectrum that rises as a mountain range.
 
 **Pull quotes**
 > The music should act inside the picture, like weather.
@@ -96,10 +97,10 @@ Most music visualizers fall into two camps: bar charts, or strobing psychedelia.
 > I built more than fifty. Forty-three made it onto the wall.
 
 **Résumé bullets**
-- Conceived and directed Aetheria, a browser-based gallery of 43 real-time, music-reactive artworks (WebGL2, Web Audio, TypeScript; no runtime dependencies).
-- Set the art direction, interaction model and quality bar, and ran 14+ review rounds that took the project from 10 planned pieces to a curated 43 with 229 variants.
+- Conceived and directed Aetheria, a browser-based gallery of 55 real-time, music-reactive artworks (WebGL2, Web Audio, TypeScript; no runtime dependencies).
+- Set the art direction, interaction model and quality bar, and ran 14+ review rounds that took the project from 10 planned pieces to a curated 55 with 324 variants.
 - Directed two AI coding agents on one codebase with written standards, a shared handoff protocol and a living backlog.
-- Designed an interface that stays legible over 43 very different artworks and fades away when not in use.
+- Designed an interface that stays legible over 55 very different artworks and fades away when not in use.
 
 **Suggested visuals, in order**
 1. Fluid (Nebula Ring) full screen, as a short video with sound
