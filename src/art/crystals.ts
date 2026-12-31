@@ -61,7 +61,7 @@ void main() {
   vec3 q = vL * 9.0;
   float gr = ns(q.xy + q.z) * 0.6 + ns(q.yz * 2.3 + q.x) * 0.4;
   float s = textureLod(uBand, vec2((vQ.x * 63.0 + 0.5) / 64.0, 0.5), 0.0).g;
-  vec3 col = mix(uRootCol, uTipCol, 0.65) * 0.07 * side * (0.3 + 1.4 * gr) + mix(uTipCol, glow, 0.5) * s * s * uInner * 0.5 * step(-1.5, vQ.y);
+  vec3 col = mix(uRootCol, uTipCol, 0.65) * 0.07 * side * (0.3 + 1.4 * gr) + mix(uTipCol, glow, uHazeK > 0.0 ? 0.15 : 0.5) * s * s * uInner * 0.5 * step(-1.5, vQ.y);
   if (vQ.y > -0.5) {
     // agate: bands laid down one after another, following every bump of the hollow
     float th = atan(vL.y, vL.x), u = vQ.y;
@@ -195,11 +195,13 @@ function cave(b: Bed) {
   const wall = (a: number, z: number) => 1.12 + 0.1 * Math.sin(2 * a + z * W) + 0.07 * Math.sin(3 * a - z * 2 * W + 1);
   const add = (a: number, z: number, size: number, thick: number, k: Partial<Grow>) => {
     const r = wall(a, z), n: V3 = [-Math.cos(a), -Math.sin(a), 0], x = around(a), f = size * lerp(1.1, 0.65, x);
-    b.add([-n[0] * r, -n[1] * r, z], b.tilt([n[0], n[1], 0.25], 0.17), { R: thick * f, len: 0.5 * f, pitch: x, up: n, delay: rng.next() * 0.05, ...k });
+    // rooted well inside the rock, so no crystal ever shows where it ends
+    const sink = 1.1 * thick * f + 0.03;
+    b.add([-n[0] * (r + sink), -n[1] * (r + sink), z], b.tilt([n[0], n[1], 0.25], 0.13), { R: thick * f, len: 0.5 * f + sink, pitch: x, up: n, delay: rng.next() * 0.05, ...k });
   };
   b.sheet(72, 90, (u, v) => { const a = u * TAU, z = -v * RUN, r = wall(a, z) * 1.01; return [[Math.cos(a) * r, Math.sin(a) * r, z], [-Math.cos(a), -Math.sin(a), 0], around(a), -1]; });
   for (let i = 0; i < 620; i++) add(i * G, -RUN * ((i * 0.7549) % 1), rng.range(0.55, 1.1) * (rng.chance(0.12) ? 1.5 : 1), 0.09, { rank: rng.next() * 0.85, reach: 0.9 });
-  for (let i = 0; i < 2700; i++) add(i * G + 0.5, -RUN * ((i * 0.7549 + 0.31) % 1), rng.range(0.16, 0.42), 0.13, { rank: rng.next() * 0.6, lead: 0.5, reach: 0.4, pale: 0.4 });
+  for (let i = 0; i < 2700; i++) add(i * G + 0.5, -RUN * ((i * 0.7549 + 0.31) % 1), rng.range(0.2, 0.46), 0.19, { rank: rng.next() * 0.5, lead: 0.5, reach: 0.4, pale: 0.3 });
 }
 
 /** One tall point on a bed of small ones. The whole scale is stacked inside it, bass at the root, treble at the tip. */
@@ -355,6 +357,7 @@ class Crystals implements ArtworkInstance {
     if (this.baked !== key) {
       if (!this.baked) { this.pN.use(); blit(gl, this.noise); }
       this.pS.use().v3('uBg', c[0]).v3('uSky', sky).v3('uKeyCol', warm).v3('uRimCol', c[5]); blit(gl, this.studio);
+      gl.bindTexture(gl.TEXTURE_2D, this.studio.tex); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       this.baked = key;
     }
 
@@ -371,7 +374,7 @@ class Crystals implements ArtworkInstance {
       fov = 1.05 / Math.min(1.25, Math.max(0.8, zoom)); const y = 0.7 * Math.sin(oy) + 0.12 * Math.sin(this.t * 0.13), p = 0.6 * op + (tilt - 0.4) * 0.5 + 0.06 * Math.sin(this.t * 0.17 + 2);
       eye = [0.1 * Math.sin(this.t * 0.09), 0.08 * Math.sin(this.t * 0.12), -0.05]; at = [eye[0] + Math.sin(y), eye[1] + p, eye[2] - Math.cos(y)];
     } else if (form === POINT) { fov = 0.62; at = [0, -0.06, 0]; eye = [0, -0.06, back(1.72, 1.3, zoom)]; ya = this.yaw * 0.8 + oy; ti = lerp(-0.05, 0.75, tilt) + clamp(op, -0.5, 0.9); }
-    else if (form === CROWN) { fov = 0.62; at = [0, 0.3, 0]; eye = orbitEye(at, back(1.3, 1.95, zoom), 0, clamp(lerp(0.16, 1.05, tilt) + op, 0.1, 1.45)); ya = oy + 0.5 * Math.sin(this.t * 0.04); }
+    else if (form === CROWN) { fov = 0.62; at = [0, 0.14, 0]; eye = orbitEye(at, back(1.62, 1.95, zoom), 0, clamp(lerp(0.16, 1.05, tilt) + op, 0.1, 1.45)); ya = oy + 0.5 * Math.sin(this.t * 0.04); }
     else { fov = 0.62; eye = [0, 0, back(1.95, 1.85, zoom)]; ya = 0.55 * Math.sin(this.t * 0.13) + oy; ti = (tilt - 0.4) * 1.6 + 0.3 * Math.sin(this.t * 0.1 + 1) + op; ro = this.yaw * 0.7; }
     const near = form === CAVE ? 0.02 : 0.1, vp = mul(perspective(fov, wide, near, 40), lookAt(eye, at));
     // turn: roll in the picture plane, then yaw, then tilt
@@ -409,7 +412,7 @@ class Crystals implements ArtworkInstance {
       gl.colorMask(true, true, true, true); gl.depthMask(false);
       place(this.pG, flip).tex('uTrail', this.trail.tex).tex('uPrev', rt.tex).tex('uStudio', this.studio.tex).tex('uNoise', this.noise.tex).f('uTrailHead', ...this.trail.head)
         .v3('uSky', sky).v3('uKeyCol', warm).v3('uRootCol', c[1]).v3('uTipCol', c[2]).v3('uGlowA', c[3]).v3('uGlowB', c[4]).v3('uHaze', haze)
-        .f('uClear', P.clear ?? 0.5).f('uInner', inner).f('uClimb', form === GEODE || form === CAVE ? 0.4 : form === FLAKE ? 0.3 : 0.6).f('uPx', pxA).f('uIrid', this.pal.id === 'aura' ? 0.75 : 0).f('uHazeK', hazeK)
+        .f('uClear', P.clear ?? 0.5).f('uInner', inner).f('uClimb', form === GEODE || form === CAVE ? 0.4 : form === FLAKE ? 0.3 : 0.6).f('uPx', pxA).f('uNear', form === CAVE ? 1 : 0).f('uIrid', this.pal.id === 'aura' ? (form === CAVE ? 0.4 : 0.75) : 0).f('uHazeK', hazeK)
         .f('uCrowd', [2.2, 2.6, 2.6, 2.6, 4, 9][form]).i('uBounce', this.ctx.preview || this.ctx.tier < 1 || flip ? 2 : 3);
       this.bed.draw(this.n);
       gl.depthMask(true);

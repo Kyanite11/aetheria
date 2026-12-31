@@ -130,6 +130,7 @@ void main() {
   float show = smoothstep(0.0, 0.06, uCount - iC.w);
   vec3 root = iA.xyz;
   if (uWrap > 0.0) root.z = mod(root.z + uTravel, uWrap) - uWrap;
+  if (uWrap > 0.0) show *= mix(0.55, 1.0, smoothstep(-0.7, -1.7, root.z));
   root = uRot * root;
   vec3 up = uRot * iD.xyz, ax = uRot * normalize(iB.xyz);
   float len = iC.x * uHeight * show * max(0.25, 1.0 + uReach * iE.z * band.r);
@@ -212,18 +213,20 @@ flat in vec3 vM;
 out vec4 fragColor;
 uniform vec4 uPlane[${SHAPES * FACES}];
 uniform sampler2D uBand, uTrail, uPrev;
-uniform vec2 uTrailHead, uPrevSize;
+uniform vec2 uTrailHead;
 uniform mat4 uVP;
 uniform vec3 uRootCol, uTipCol, uGlowA, uGlowB, uHaze;
-uniform float uClear, uInner, uClimb, uPx, uIrid, uHazeK, uCrowd;
+uniform float uClear, uInner, uClimb, uPx, uIrid, uHazeK, uCrowd, uNear;
 uniform int uBounce;
 uniform sampler2D uStudio, uNoise;
 uniform vec3 uSky, uKeyCol;
 const vec3 KEY = vec3(-0.5145, 0.7203, 0.4654);
-vec3 studio(vec3 d) {
+// turn: how many of the map's texels one pixel spans. A thin rounded edge sweeps past the whole studio, so it gets
+// the average light there: an even, dimmer line instead of a row of bright dots.
+vec3 studio(vec3 d, float turn) {
   d /= abs(d.x) + abs(d.y) + abs(d.z);
   vec2 f = d.z >= 0.0 ? d.xy : (1.0 - abs(d.yx)) * vec2(d.x >= 0.0 ? 1.0 : -1.0, d.y >= 0.0 ? 1.0 : -1.0);
-  return textureLod(uStudio, f * 0.5 + 0.5, 0.0).rgb;
+  return textureLod(uStudio, f * 0.5 + 0.5, log2(1.0 + turn)).rgb;
 }
 float hash1(float n) { return fract(sin(n * 91.345) * 47453.5453); }
 vec2 noise22(vec2 p) { return textureLod(uNoise, p / 32.0, 0.0).rg; }
@@ -242,15 +245,11 @@ vec2 inside(vec3 q, float h) {
     int b0 = int(vS.y) * ${FACES} + 6;
     for (int j = 0; j < 6 + uZero_; j++) { vec4 k = uPlane[b0 + j]; f = max(f, (dot(k.xyz, q) - k.w) / k.z); }
     // f is 0 on the tip faces and falls towards the root
-    float x = 1.0 + f / (vM.y - 0.6), lay = fract(x * 22.0);
+    float x = 1.0 + f / (vM.y - 0.6);
     vec3 v = textureLod(uBand, vec2((clamp(x, 0.0, 1.0) * 63.0 + 0.5) / 64.0, 0.5), 0.0).gba;
-    float line = smoothstep(0.0, 0.18, lay) * smoothstep(1.0, 0.35, lay);
-    return vec2(0.0, v.z * 1.1 + 1.0 * v.y * v.y + 0.03) * (0.12 + 1.5 * line * line) * smoothstep(-0.02, 0.05, x);
+    return vec2(0.0, 0.7 * v.z * v.z + 0.35 * v.x + 0.12 * v.y * v.y) * smoothstep(-0.02, 0.05, x);
   }
-  float ago = vM.x + (h * 0.9 + 0.02) * uClimb * mix(1.35, 0.75, vS.z);
-  float r = uTrailHead.x - 1.5 - ago * 60.0;
-  vec2 v = textureLod(uTrail, vec2((vS.z * 63.0 + 0.5) / 64.0, (r + 0.5) / uTrailHead.y), 0.0).rg;
-  return vec2(v.r, pow(v.g + 1e-4, 1.4)) * vUp.w;
+  return climb(h);
 }
 // a little light inside a crystal shows its own colour, a lot of it the colour of the light
 vec3 lit(float x) { vec3 g = mix(uGlowA, uGlowB, vS.z); return mix(uTipCol * 1.3 + 0.12 * g, g, smoothstep(0.05, 0.9, x)) * x; }
@@ -280,7 +279,7 @@ void main() {
     if (s < e) { e = s; nn = q.xyz; }
   }
   e = max(e, 0.0);
-  float bw = max(0.035, px * 1.1);
+  float bw = max(0.035, px * 1.8);
   // (only between two facets we can see: at the outline a rounded edge would be thinner than a pixel)
   float bev = (1.0 - smoothstep(0.0, bw, e)) * smoothstep(0.02, 0.3, dot(nn, -rd));
   vec3 n = F0.xyz;
@@ -297,7 +296,9 @@ void main() {
   vec4 band = textureLod(uBand, vec2((vS.z * 63.0 + 0.5) / 64.0, 0.5), 0.0);
   float spill = band.g * band.g * uInner * 0.8;
   vec3 rw = world(reflect(rd, nb));
-  vec3 refl = around(rw, studio(rw), hs * lenW, spill * 0.5);
+  vec3 refl = around(rw, studio(rw, 170.0 * px / bw * smoothstep(0.0, 0.25, bev)), hs * lenW, spill * 0.5);
+  // in the cave the nearest facets would mirror the lamps as flat bright shapes
+  if (uNear > 0.0) refl *= mix(1.0, smoothstep(0.7, 2.6, dist * vRoot.w), 0.85 * (1.0 - bev));
   vec3 film = vec3(1.0);
   if (uIrid > 0.0) { float ph = 5.0 * cosi + 1.6 * hs + seed * 2.0; film = mix(vec3(1.0), 0.55 + 0.75 * cos(ph + vec3(0.0, 2.1, 4.2)), uIrid); F = mix(F, max(F, 0.16), uIrid); }
   vec3 col = refl * F * film;
@@ -306,6 +307,7 @@ void main() {
   p -= nn * bev * bw * 0.6;
   vec3 T = vec3(1.0 - F), d = refract(rd, nb, 0.647);
   vec3 sigR = -log(clamp(uRootCol, 0.02, 0.98)), sigT = -log(clamp(uTipCol, 0.02, 0.98));
+  if (vM.z < 0.0) { sigR += vec3(0.42, 0.47, 0.5); sigT += vec3(0.42, 0.47, 0.5); }  // the big one is deep and a little smoky
   float dens = mix(0.95, 0.3, uClear), milkK = mix(1.5, 0.08, uClear) * (0.7 + 0.6 * seed) * (1.0 + abs(vM.z) * 0.5);
   vec3 glowC = mix(uGlowA, uGlowB, vS.z), amb = 0.2 * uSky + 0.07 * uKeyCol;
   // one cloudy veil per crystal, a healed fracture
@@ -350,7 +352,8 @@ void main() {
     if (tb < t1) { col += T * ground(spill * 1.6 + 0.6 * uInner * climb(0.0).g); T = vec3(0.0); break; }
     // leaving: soften the inner edges over a pixel or two, so they never step
     float w = max(0.06, px * 5.0) / max(0.15, dot(n1, d));
-    vec3 nq = normalize(mix(n1, n2, 0.5 * (1.0 - smoothstep(0.0, w, t2 - t1))));
+    float inner = 1.0 - smoothstep(0.0, w, t2 - t1), turn = 90.0 * px / max(0.06, px * 5.0) * smoothstep(0.0, 0.25, inner);
+    vec3 nq = normalize(mix(n1, n2, 0.5 * inner));
     float ci = max(dot(nq, d), 0.0), s2 = 2.386 * (1.0 - ci * ci);
     float Fi = 1.0, ct = sqrt(max(0.0, 1.0 - s2));
     if (s2 < 1.0) Fi = 0.045 + 0.955 * pow(1.0 - ct, 5.0);
@@ -359,7 +362,7 @@ void main() {
       // three slightly different bends give the fringes of colour
       vec3 dt = d - nq * ci;
       vec3 oR = dt * 1.515 + nq * sqrt(max(0.0, 1.0 - 2.295 * (1.0 - ci * ci))), oB = dt * 1.575 + nq * sqrt(max(0.0, 1.0 - 2.481 * (1.0 - ci * ci)));
-      vec3 wR = world(oR), wB = world(oB), cR = studio(wR), cB = studio(wB);
+      vec3 wR = world(oR), wB = world(oB), cR = studio(wR, turn), cB = studio(wB, turn);
       vec3 ex = around(wR, vec3(cR.r, 0.5 * (cR.g + cB.g), cB.b), hq * lenW, spill);
       // the picture behind, seen through the crystal
       vec3 wp = vRoot.xyz + vRoot.w * (world(p) + vA * L) + normalize(wR + wB) * 0.3;
@@ -379,6 +382,7 @@ void main() {
   // dark where they grow out of the ground
   float root = smoothstep(0.0, 0.32, hs * lenW * uCrowd * 1.5);
   col *= 0.25 + 0.75 * root;
+  if (uNear > 0.0) col = mix(uHaze * 0.7, col, smoothstep(0.3, 1.1, dist * vRoot.w));
   col = mix(uHaze, col, exp(-uHazeK * max(0.0, dist * vRoot.w - 0.8)));
   fragColor = vec4(max(col, 0.0), 1.0);
 }`;
