@@ -63,8 +63,8 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
     float ang = i / n * 6.2832 + 0.6 * sin(uPh2.x * 1.0 + z * 0.05 + h * 6.28), rad = (3.6 + 3.2 * h + 1.1 * sin(uPh2.y + z * 0.09 + h * 9.0)) ;
     float tw = ang + 1.5708 + 1.1 * sin(uPh2.x + z * 0.11 + h * 12.0);
     float amp = 2.6 * m * uRelief * settle;
-    x = cos(ang) * (rad + amp) * 1.35 + cos(tw) * w * (1.5 + 1.2 * m);
-    y = 1.2 + sin(ang) * (rad + amp) * 0.86 + sin(tw) * w * (1.5 + 1.2 * m);
+    x = cos(ang) * (rad + amp) * 1.35 + cos(tw) * w * (1.0 + 1.1 * m);
+    y = 1.2 + sin(ang) * (rad + amp) * 0.86 + sin(tw) * w * (1.0 + 1.1 * m);
     inf = vec4(m, pitch, l.y, w);
   } else if (uMode < 3.5) {
     // a tube: low notes underneath, high notes overhead, bulging into the way
@@ -106,7 +106,7 @@ vec4 ink(vec2 uv, vec3 pos, vec4 inf, vec3 nrm, float dist, out float width) {
   float traffic = c * c * c * c * c * smoothstep(1.0, 0.985, c) * step(0.72, h1);
   float crest = inf.x * inf.x;
   float lit = 0.13 + 0.06 * uLight + 1.5 * crest + 0.6 * inf.z * inf.x + 0.35 * traffic;
-  if (uMode > 1.5 && uMode < 2.5) { lit = 0.1 + 0.9 * inf.x + 0.4 * traffic; float e = abs(inf.w) * 2.0; lit *= 0.55 + 0.9 * e * e; }
+  if (uMode > 1.5 && uMode < 2.5) { lit = 0.16 + 1.5 * inf.x + 0.5 * traffic; float e = abs(inf.w) * 2.0; lit *= 0.55 + 0.9 * e * e; }
   vec3 col = tone(inf.y) * lit * (0.55 + 0.75 * uLight);
   col = mix(col, uGlow * lit * 0.9, far * 0.6);
   vec3 hot = mix(tone(inf.y), vec3(1.0, 0.95, 0.88), 0.22);
@@ -135,7 +135,8 @@ vec3 sky(vec3 d, vec2 p) {
   vec3 tint = mix(uLow, uHigh, smoothstep(-0.55, 0.55, az));
   vec3 c = uBg * (1.0 - 0.35 * smoothstep(0.0, 0.9, e));
   c += uGlow * (0.30 + 0.12 * uDawn) * exp(-e * mix(8.5, 3.6, uDawn)) * (0.35 + 0.65 * mid);
-  if (uMode > 1.5 && uMode < 3.5) { float r = length(vec2(az, el)); c = uBg + uGlow * 0.75 * exp(-r * 5.0) + uGlow * 0.07 * exp(-r * 1.2); }
+  if (uMode > 1.5 && uMode < 3.5) { float r = length(vec2(az, el)); c = uBg * 0.8 + uGlow * 0.5 * exp(-r * 6.0) + uGlow * 0.035 * exp(-r * 1.2); }
+  if (uMode > 1.5 && uMode < 3.5) { tint = uGlow; e += 0.6; }
   c += tint * 0.10 * (0.6 + 0.4 * uDawn) * exp(-e * 2.6);
   if (uMode < 0.5 || uMode > 4.5) c += mix(tint, uGlow, 0.4) * 0.5 * live * live * exp(-e * 7.5);
   // stars, each a soft round point, thinning out toward the glow
@@ -160,7 +161,7 @@ vec4 skin(vec2 uv, vec3 pos, vec4 inf, vec3 n, vec3 v) {
     // ribbons are thin, lit silk: brighter where they turn edge-on and where the note passes
     if (fract(uv.x * 9.0) > 1.0 - 9.2 / uLanes) discard;
     float turn = 1.0 - face;
-    return vec4(tint * (0.5 + 1.6 * inf.x + 1.4 * turn * turn * turn), (0.10 + 0.25 * inf.x * inf.x) * smoothstep(1.0, 5.0, z) * (1.0 - far));
+    return vec4(tint * (0.5 + 1.6 * inf.x + 1.4 * turn * turn * turn), (0.05 + 0.26 * inf.x * inf.x) * smoothstep(1.0, 5.0, z) * (1.0 - far));
   }
   // dark polished ground: it mirrors the glow of the skyline where it lies flat to your view
   vec3 r = reflect(-v, n);
@@ -177,7 +178,7 @@ const palettes: Palette[] = [
   // background, low notes (left), high notes (right), skyline glow
   { id: 'obsidian', name: 'Obsidian', colors: ['#070811', '#ff9a5c', '#6fb4ff', '#c9709a'], dark: true },
   { id: 'vermilion', name: 'Vermilion', colors: ['#0d0608', '#ff5a3c', '#ffc98a', '#c23a3a'], dark: true },
-  { id: 'jade', name: 'Jade', colors: ['#040b0d', '#3fe0b0', '#c9f2d8', '#2a8f96'], dark: true },
+  { id: 'jade', name: 'Jade', colors: ['#040b0d', '#3fe0b0', '#ffdf9a', '#2a9aa0'], dark: true },
   { id: 'paper', name: 'Drafting', colors: ['#0a1428', '#e8efff', '#7fb0ff', '#4a78c8'], dark: true },
   { id: 'dawn', name: 'Dawn', colors: ['#1c1830', '#ff8f6b', '#ffd9a8', '#f0a080'], dark: true },
   { id: 'orchid', name: 'Orchid', colors: ['#0b0716', '#b07cff', '#ff9ecb', '#6a4ad0'], dark: true },
@@ -232,7 +233,7 @@ class Slipstream implements ArtworkInstance {
       shift: [0, inside ? 0 : 0.03],
     };
     const lanes = this.ctx.preview ? 84 : [110, 150, 210, 240][Math.max(0, Math.min(3, this.ctx.tier))], segs = this.ctx.preview ? 110 : this.ctx.tier < 1 ? 150 : 230;
-    const count = mode === 2 ? Math.round(lanes * 0.8 / 9) * 9 : lanes;
+    const count = mode === 2 ? Math.round(lanes * 0.8 / 9) * 9 : mode === 3 ? Math.round(lanes * 0.3) * 2 : lanes;
     const set = (p: Program) => p
       .tex('uLand', this.land.tex).tex('uBeam', this.beam.tex).f('uLandHead', ...this.land.head).f('uBeamHead', ...this.beam.head)
       .f('uMode', mode).f('uWide', wide).f('uRelief', 0.35 + 1.1 * (P.height ?? 0.6)).f('uCurve', curve).f('uBirth', birth).f('uLanes', count).f('uFar', far)
