@@ -36,13 +36,13 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
   float front = smoothstep(${(-FRONT).toFixed(1)} + 1.0, -1.0, j), age = max(z, 0.0), rise = z < 0.0 ? exp(-z * z * 9.0) : 1.0;
   if (uScene > 2.5 && uScene < 3.5) {
     // a small planet: every line is a ring, born at the pole and sliding down over the horizon
-    float a = uv.x * 6.2831853, th = max(j + ${FRONT.toFixed(1)}, 0.0) / uRows * 2.5;
+    float a = uv.x * 6.2831853, th = max(j + ${FRONT.toFixed(1)}, 0.0) / uRows * 3.12;
     float pitch = 0.5 - 0.5 * cos(a); pitch = mix(pitch, acos(clamp(1.0 - 2.0 * pitch, -1.0, 1.0)) / 3.14159265, 0.7);
-    vec2 l = note(pitch, max(z + ${FRONT.toFixed(1)} * uGap, 0.0)) * smoothstep(0.05, 0.75, th);
+    vec2 l = note(pitch, max(z + ${FRONT.toFixed(1)} * uGap, 0.0)) * smoothstep(0.05, 0.75, th) * (1.0 - smoothstep(1.9, 2.8, th));
     l.x = max(l.x - 0.10, 0.0) * 1.11;
     float r = 1.0 + l.x * uHeight * 0.62 * (0.88 + 0.12 * rough(a * 0.0 + sin(a) * 2.0, z)) + 0.012 * rough(cos(a) * 3.0, z);
     pos = vec3(sin(th) * cos(a), cos(th), sin(th) * sin(a)) * r;
-    inf = vec4(l.x, pitch, l.y, smoothstep(0.02, 0.10, th) * (1.0 - smoothstep(2.1, 2.45, th)));
+    inf = vec4(l.x, pitch, l.y, smoothstep(0.02, 0.10, th) * (1.0 - smoothstep(2.96, 3.08, th)));
     return;
   }
   float s = uv.x * 2.0 - 1.0; s = 3.2 * s * (0.32 + 0.68 * s * s);
@@ -100,7 +100,7 @@ vec4 ink(vec2 uv, vec3 pos, vec4 inf, vec3 nrm, float dist, out float width) {
   } else {
     a *= 1.0 - smoothstep(0.55, 1.0, t);
     // the feet of the mountains stand in mist
-    lit *= mix(1.0, smoothstep(0.02, 0.55, high), uMist * smoothstep(0.02, 0.35, t));
+    lit *= mix(1.0, 0.22 + 0.78 * smoothstep(0.02, 0.55, high), uMist * smoothstep(0.02, 0.35, t));
     if (uScene > 4.5) a *= smoothstep(0.30, 0.95, high);
   }
   c = mix(c, uMoon, 0.55 * smoothstep(0.35, 1.0, inf.x));
@@ -167,8 +167,8 @@ vec3 sky(vec3 d, vec2 p) {
     lum *= mix(0.42, 1.0, smoothstep(-1.0, 0.5, q.y));
     float on = uSkyAmt;
     c += mix(uMoon, vec3(1.0), 0.5) * st * 0.7 * uSkyAmt * smoothstep(0.12, 0.5, el) * (1.0 - disc * on) * smoothstep(R, R * 2.6, md);
-    c = mix(c, c * 0.35 + uMoon * lum * 0.62, disc * min(1.0, on * 1.6));
-    c += uMoon * on * (0.16 * exp(-max(md - R, 0.0) * 13.0) + 0.05 * exp(-md * 2.6)) * (1.0 - disc);
+    c = mix(c, c * 0.25 + uMoon * lum * 0.80, disc * min(1.0, on * 1.6));
+    c += (uMoon * 0.13 * exp(-max(md - R, 0.0) * 15.0) + mix(uMoon, uFar, 0.6) * 0.045 * exp(-md * 3.0)) * on * (1.0 - disc);
     // long thin cloud, lit where it passes the moon
     float cl = smoothstep(0.50, 0.78, fbm(vec2(az * 1.8 - uTime * 0.006, el * 6.0 + 0.5 * az), 5)) * smoothstep(0.03, 0.2, el) * smoothstep(0.95, 0.4, el);
     c = mix(c, c * 0.72 + dusk * 0.035 + uMoon * 0.13 * exp(-md * 4.5) * on, cl * 0.6);
@@ -204,7 +204,8 @@ vec4 skin(vec2 uv, vec3 pos, vec4 inf, vec3 n, vec3 v) {
     cloud = mix(cloud, uBg + dusk * 0.20 + uNear * 0.055, 0.85 * smoothstep(0.35, 0.95, t));
     body = mix(body, cloud, (1.0 - smoothstep(0.20, 0.95, high + 0.7 * (0.5 - heap))) * (0.4 + 0.6 * uMist));
   }
-  float a = smoothstep(0.0, 0.5, inf.w) * (1.0 - smoothstep(0.62, 1.0, t));
+  // the lake's shore is solid down to the water
+  float a = (uScene > 3.5 && uScene < 4.5 ? step(-0.24, z) : smoothstep(0.0, 0.5, inf.w)) * (1.0 - smoothstep(0.62, 1.0, t));
   if (uMirror < 0.0) { body *= 0.55; a *= 0.85 * (1.0 - smoothstep(0.3, 2.6, high)); }
   return vec4(body, a);
 }
@@ -241,19 +242,19 @@ class Ridges implements ArtworkInstance {
     this.land.push(h.rows, step / REACH);
 
     const print = scene === 1, ball = scene === 3, lake = scene === 4;
-    const depth = 15.5, rows = Math.round((this.ctx.preview ? 40 : 46 + 50 * (P.lines ?? 0.5)) * (print ? 0.8 : ball ? 0.85 : 1));
+    const depth = 15.5, rows = Math.round((this.ctx.preview ? 40 : 46 + 50 * (P.lines ?? 0.5)) * (print ? 0.8 : ball ? 1.05 : 1));
     const gap = depth / (rows - FRONT);
     const wide = Math.max(0.36, Math.min(1.15, this.aspect / 1.6)), soft = (x: number, m: number) => m * Math.tanh(x / m);
     const zoom = P.zoom ?? 0.4, tilt = P.tilt ?? 0.4, oz = f.orbit.zoom ?? 1, sway = Math.sin(this.t * 0.05);
     const yaw = soft(f.orbit.yaw, 0.26), up = tilt + soft(f.orbit.pitch, 0.6) * 0.7;
     let cam: Camera;
     if (ball) {
-      cam = { eye: orbitEye([0, 0, 0], 4.35 * (1.3 - 0.7 * zoom) / oz, this.spin + f.orbit.yaw, Math.max(-1.45, Math.min(1.45, 0.55 + 0.9 * tilt + f.orbit.pitch))), at: [0, 0, 0], foc: 1.12 * Math.min(1, this.aspect / 1.05), near: 0.2, far: 30 };
+      cam = { eye: orbitEye([0, 0, 0], 4.35 * (1.3 - 0.7 * zoom) / oz, this.spin + f.orbit.yaw, Math.max(-1.45, Math.min(1.45, 0.55 + 0.9 * tilt + f.orbit.pitch))), at: [0, 0, 0], foc: 1.12 * Math.min(1, this.aspect / 0.85), near: 0.2, far: 30 };
     } else if (print) {
       // a long lens from far away: hardly any perspective, like ink on paper
-      const D = 130, a = 0.50 + 0.36 * up, z0 = 5.7;
-      const w = 0.72 + 0.5 * zoom;
-      cam = { eye: [Math.sin(yaw) * D, Math.sin(a) * D, -z0 + Math.cos(a) * Math.cos(yaw) * D], at: [0, 0.2, -z0], foc: 14.6 * w * oz * Math.min(1, this.aspect / 1.6 + 0.04), near: 60, far: 200 };
+      const D = 130, a = 0.52 + 0.34 * Math.max(0, up), z0 = 5.7;
+      const w = 0.80 + 0.32 * zoom;
+      cam = { eye: [Math.sin(yaw) * D, Math.sin(a) * D, -z0 + Math.cos(a) * Math.cos(yaw) * D], at: [0, 0.2, -z0], foc: 14.6 * w * oz * (this.aspect < 0.8 ? 0.86 : 1), near: 60, far: 200 };
     } else {
       const y = (lake ? 0.75 : scene === 5 ? 1.75 : 1.35) + 1.9 * Math.max(0, up), back = 1.1 * (0.4 - zoom);
       const look = lake ? 0.55 : scene === 2 ? 1.75 : scene === 5 ? 1.2 : 1.5;
