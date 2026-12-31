@@ -119,7 +119,7 @@ class Orbits implements ArtworkInstance {
     p.ink(ink); p.ring(cx, cy, R, 0.0014);
   }
   private nested(x: Ctx) {
-    const { p, A, W, D, L, I, b, reach } = x, k = W * x.size, n = Math.round(9 + x.count * 8), R = 0.46 * k;
+    const { p, A, W, D, L, I, b, reach } = x, k = W * x.size, n = Math.round(9 + x.count * 8), R = Math.min(0.46 * k, A * 0.47);
     this.field(x, 0, -0.45, b);
     let cx = A * 0.5, cy = 0.5, r = R; const step = R * 0.94 / n;
     for (let i = 0; i < n; i++) {
