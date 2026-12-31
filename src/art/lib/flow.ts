@@ -6,7 +6,7 @@
 // legible; its history streams away behind it, which is what makes it
 // hypnotic. Pieces subclass FlowArt and decide the warp and what to draw.
 
-import { PRELUDE, PingPong, Target, blit, type Program } from '../../gl/core';
+import { PRELUDE, PingPong, Target, blit, carry, type Program } from '../../gl/core';
 import type { ArtContext, ArtworkInstance, Frame, Palette } from '../types';
 import { RIBBON_FRAG_HEAD, RIBBON_VERT, Ribbon, blendAdd, blendAlpha, blendOff } from './gfx';
 import { lin } from '../types';
@@ -43,6 +43,8 @@ export interface Warp {
    * marks stay crisp. Fraction per second, 0..~3 (default 0).
    */
   haze?: number;
+  /** Keeps old marks crisp while they travel (bicubic instead of bilinear resampling), 0..1 (default 0). */
+  sharp?: number;
 }
 
 // A small blur pyramid (blur1 = 1/2, blur2 = 1/4, blur3 = 1/8 resolution) built
@@ -81,11 +83,22 @@ vec3 blur3(vec2 uv) { return tent(uBlur3, uv, uBlurTexel3); }
 
 const WARP = PRELUDE + `
 uniform sampler2D uPrev, uHaze;
-uniform float uHazeAmt;
+uniform float uHazeAmt, uSharp;
 uniform float uAspect, uTime, uDt;
 uniform float uZoom, uRot, uFlow, uFlowScale, uKeep, uSoften;
 uniform float uSwirl, uRipple, uRippleFreq;
 uniform vec2 uDrift, uC, uTexel;
+// Catmull-Rom in nine bilinear taps: thin lines survive hundreds of resamplings
+vec3 cubic(vec2 uv) {
+  vec2 sz = 1.0 / uTexel, st = uv * sz, c1 = floor(st - 0.5) + 0.5, f = st - c1;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2, a = (c1 - 1.0) * uTexel, b = (c1 + w2 / w12) * uTexel, d = (c1 + 2.0) * uTexel;
+  return texture(uPrev, vec2(b.x, b.y)).rgb * w12.x * w12.y
+    + (texture(uPrev, vec2(a.x, b.y)).rgb * w0.x + texture(uPrev, vec2(d.x, b.y)).rgb * w3.x) * w12.y
+    + (texture(uPrev, vec2(b.x, a.y)).rgb * w0.y + texture(uPrev, vec2(b.x, d.y)).rgb * w3.y) * w12.x
+    + texture(uPrev, vec2(a.x, a.y)).rgb * w0.x * w0.y + texture(uPrev, vec2(d.x, a.y)).rgb * w3.x * w0.y
+    + texture(uPrev, vec2(a.x, d.y)).rgb * w0.x * w3.y + texture(uPrev, vec2(d.x, d.y)).rgb * w3.x * w3.y;
+}
 // curl of a 2D noise potential: divergence-free, so the flow swirls instead of pooling
 vec2 curl(vec2 p) {
   float e = 0.05;
@@ -110,7 +123,11 @@ void main() {
   vec2 q = p + uC;
   if (uFlow > 1e-4) q -= curl(q * uFlowScale + uTime * 0.05) * uFlow * uDt;
   vec2 uv = vec2(q.x / uAspect, q.y);
+  // a swirl pulls in what lies outside the frame: mirror the picture there instead of letting an empty edge turn in
+  bool turned = abs(uSwirl) > 1e-4;
+  if (turned) uv = 1.0 - abs(1.0 - abs(uv));
   vec3 c = texture(uPrev, uv).rgb;
+  if (uSharp > 0.0) c = mix(c, max(cubic(uv), vec3(0.0)), uSharp);
   if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
   if (uSoften > 0.0) {
     // diagonal 4-tap filter avoids axis-aligned streaking on curved trails
@@ -134,6 +151,7 @@ void main() {
   vec2 e = uTexel * 3.0;
   float inside = smoothstep(0.0, e.x, uv.x) * smoothstep(0.0, e.x, 1.0 - uv.x)
                * smoothstep(0.0, e.y, uv.y) * smoothstep(0.0, e.y, 1.0 - uv.y);
+  if (turned) inside = 1.0;
   // keep = 0 means no trail at all (pow of a tiny clamp would still keep ~80% a frame)
   vec3 outC = max(c, vec3(0.0)) * (uKeep <= 0.0 ? 0.0 : pow(max(uKeep, 1e-6), uDt)) * inside;
   fragColor = vec4(min(outC, vec3(12.0)), 1.0);
@@ -194,9 +212,11 @@ export abstract class FlowArt implements ArtworkInstance {
   }
   resize(w: number, h: number, pxPerCss: number) {
     if (w === this.w && h === this.h) return;
-    this.fb?.dispose();
+    const old = this.fb;
     this.fb = new PingPong(this.ctx.gl, w, h, this.ctx.caps.floatRT);
     this.fb.clear();
+    // the app may change resolution while it plays: the picture carries on
+    if (old) { if (Math.abs(old.w / old.h - w / h) < 0.02) carry(this.ctx.gl, old.read, this.fb.read); old.dispose(); }
     for (const t of this.pyr) t.dispose();
     this.pyr = [];
     let bw = w, bh = h;
@@ -233,7 +253,7 @@ export abstract class FlowArt implements ArtworkInstance {
       .f('uC', wp.cx ?? this.aspect / 2, wp.cy ?? 0.5).f('uSoften', wp.soften ?? 0)
       .f('uSwirl', wp.swirl ?? 0).f('uRipple', wp.ripple ?? 0).f('uRippleFreq', wp.rippleFreq ?? 18)
       .f('uTexel', 1 / this.w, 1 / this.h)
-      .tex('uHaze', this.pyr[0].tex).f('uHazeAmt', Math.min(0.9, (wp.haze ?? 0) * Math.max(f.dt, 1e-4)));
+      .tex('uHaze', this.pyr[0].tex).f('uSharp', wp.sharp ?? 0).f('uHazeAmt', Math.min(0.9, (wp.haze ?? 0) * Math.max(f.dt, 1e-4)));
     blit(gl, this.fb.write);
     this.fb.swap();
     // 2. draw the music as it is now
