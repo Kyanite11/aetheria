@@ -35,7 +35,7 @@ vec3 water(vec2 uv) {
   vec3 c = mix(uDeep, uWater, clamp(g * 0.6 + beam * 0.95, 0.0, 1.0) * 0.85);
   // a pool of light behind the animal
   vec2 q = (p - vec2(0.12, 0.56)) * vec2(0.8, 1.0);
-  return c + uWater * 0.55 * exp(-dot(q, q) * 7.0);
+  return c * 0.8 + uWater * 0.36 * exp(-dot(q, q) * 9.0);
 }
 `;
 
@@ -87,7 +87,7 @@ void girdle(float s, out vec3 c, out vec3 w) {
   float e = abs(s);
   c = vec3(2.7 * s - 0.42 * sin(s * 5.2 - t * 0.2) * e,
            0.85 * sin(s * 3.9 - t * 0.34) * (0.45 + 0.55 * e) + 0.22 * sin(s * 6.7 + t * 0.27) * e,
-           1.05 * sin(s * 3.1 + 0.8 - t * 0.29) + 0.25 * sin(s * 5.6 + t * 0.23));
+           0.8 * sin(s * 3.1 + 0.8 - t * 0.29) + 0.25 * sin(s * 5.6 + t * 0.23));
   float an = 0.95 * sin(s * 3.4 - t * 0.31 + 1.0) + 0.45 * sin(s * 1.3 + t * 0.17);
   w = vec3(0.34 * sin(s * 3.3 + t * 0.2) , cos(an), sin(an));
 }
@@ -175,7 +175,7 @@ void main() {
     // the body bends the water behind it like a drop of glass
     float a = smoothstep(0.02, 0.3, f) * 0.9 * uFade;
     vec2 off = N.xy * (0.12 + 0.3 * (1.0 - f));
-    fragColor = vec4(water(uv - off) * (0.42 + 0.4 * f) * a, a);
+    fragColor = vec4(water(uv - off) * (0.66 + 0.3 * f) * a, a);
     return;
   }
   float edge = pow(1.0 - f, 4.0);
@@ -199,8 +199,8 @@ void main() {
     vec3 c = irid(0.1 + t * 0.62 + s * 0.25 + 0.2 * (1.0 - f));
     float rim = exp(-t * 34.0) + exp(-(1.0 - t) * 34.0);
     col *= 0.7;
-    col += c * p * (0.12 + 0.95 * thread) * side * ends * uGlow * (1.3 + 0.7 * (1.0 - f));
-    col += uGlass * (0.045 + 0.1 * haze) * (0.35 + 0.65 * thread) * ends;
+    col += c * p * (0.12 + 0.95 * thread) * side * ends * uGlow * (2.3 + 1.0 * (1.0 - f));
+    col += mix(uGlass, irid(0.3 + s * 0.8 + t * 0.4 + 0.5 * f), 0.6) * (0.06 + 0.13 * haze) * (0.35 + 0.65 * thread) * ends;
     col += uGlass * rim * 0.16 * ends;
     fragColor = vec4(col * uFade, 0.0);
     return;
@@ -472,15 +472,15 @@ class CombJelly implements ArtworkInstance {
     this.listen(f);
     const form = Math.round(f.params.form ?? 0), group = Math.round(f.params.group ?? 0);
     const c = this.pal.colors.map(lin), [deep, water, glass, ca, cb] = c;
-    const close = Math.round(f.params.close ?? 0), zoom = (0.6 + 0.8 * (f.params.zoom ?? 0.5)) * (close ? 2.35 : 1), fov = 0.62;
+    const close = Math.round(f.params.close ?? 0), zoom = (0.6 + 0.8 * (f.params.zoom ?? 0.5)) * (close ? 3.3 : 1), fov = 0.62;
     // room the animal needs (half height, half width)
-    const need = group ? [2.05, 2.1] : form === 3 ? [1.75, 3.05] : form === 0 ? [1.98, 1.5] : [1.6, 1.2];
+    const need = group ? [2.05, 2.1] : form === 3 ? [1.75, 3.35] : form === 0 ? [1.84, 1.5] : [1.55, 1.2];
     const T = Math.tan(fov / 2), dist = Math.max(need[0] / T, need[1] / (T * f.aspect)) / zoom;
     const pitch = Math.max(-1.2, Math.min(1.2, 0.02 + 0.8 * ((f.params.tilt ?? 0.5) - 0.5) + f.orbit.pitch));
-    const P = perspective(fov, f.aspect, 0.05, 60), look: V3 = close ? [0.1, 0.62, 0.3] : [0, 0, 0], view = lookAt(orbitEye(look, dist, 0, pitch), look);
+    const P = perspective(fov, f.aspect, 0.05, 60), look: V3 = close ? [0.12, 0.72, 0.6] : [0, 0, 0], view = lookAt(orbitEye(look, dist, 0, pitch), look);
     const yaw = this.yaw + f.orbit.yaw, bob = Math.sin(this.sway * 0.36) * 0.05;
     const bodies: Body[] = [];
-    if (!group) bodies.push({ form, pos: [form === 0 ? 0 : 0, (form === 0 ? 0.74 : form === 2 ? 0.08 : 0) + bob, 0], size: 1, yaw: form === 3 ? 0.26 * Math.sin(yaw * 0.8) + f.orbit.yaw : yaw, lean: form === 3 ? 0.12 : 0.13 + 0.05 * Math.sin(this.sway * 0.23), fade: 1, seed: 0 });
+    if (!group) bodies.push({ form, pos: [form === 0 ? 0 : 0, (form === 0 ? 0.66 : form === 2 ? 0.08 : 0) + bob, 0], size: 1, yaw: form === 3 ? 0.26 * Math.sin(yaw * 0.8) + f.orbit.yaw : yaw, lean: form === 3 ? 0.12 : close ? 0.5 : 0.16 + 0.05 * Math.sin(this.sway * 0.23), fade: 1, seed: 0 });
     else {
       const spots: [number, number, number, number, number][] = [[-0.95, 0.75, 0.7, 0.74, 0], [1.35, 0.1, -1.4, 0.72, 1], [0.35, -0.95, -0.4, 0.5, 0], [-2.1, -0.75, -2.8, 0.7, 0], [2.6, 1.45, -4.2, 0.72, 0], [0.3, 1.9, -5.2, 0.7, 1]];
       const narrow = Math.min(1, f.aspect / 1.35);
@@ -521,7 +521,7 @@ class CombJelly implements ArtworkInstance {
       const per = Math.round((b.form === 3 ? 120 : b.form === 0 ? 58 : 70) * (0.75 + 0.35 * detail));
       base(this.plate).i('uPer', per).f('uBeat', this.beat).f('uWide', 0.6 + 0.8 * (f.params.combs ?? 0.5));
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 144, 8 * per);
-      if (b.form === 0) this.tentacles(f, mul(P, VM), b, glass, ca, cb);
+      if (b.form === 0 && !close) this.tentacles(f, mul(P, VM), b, glass, ca, cb);
     }
     blendOff(gl);
     S.end();
@@ -554,7 +554,7 @@ class CombJelly implements ArtworkInstance {
       pts.length = 0;
       for (let i = 0; i <= N; i++) {
         const s = i / N, [x, y, w] = proj(...at(side, s)), hw = 0.0105 * (1 - 0.72 * s) * foc / w;
-        pts.push(x, y, Math.max(hw, px * 0.55), (0.34 + 0.3 * this.lowAgo(s * 1.5)) * Math.min(1, s * 12 + 0.1) * (1 - s * s * 0.75) * b.fade);
+        pts.push(x, y, Math.max(hw, px * 0.55), (0.34 + 0.3 * this.lowAgo(s * 1.5)) * Math.min(1, s * 12 + 0.1) * (1 - s * s * 0.95) * b.fade);
       }
       R.line(pts, px);
     }

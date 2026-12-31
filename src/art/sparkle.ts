@@ -80,7 +80,7 @@ uniform vec3 uEye;
 uniform vec4 uBay;    // slant, curve of the shore line, pitch width at the breaking line, distance of that line
 uniform float uHigh;
 uniform float uOff;   // moves the shore line; far behind the eye there is only sea
-float shore(float x) { return uBay.x * x + uBay.y * x * x + uOff; }
+float shore(float x) { return uBay.x * x + uBay.y * x * x / (1.0 + 0.0022 * x * x) + uOff; }
 float pitchAt(vec2 p) {
   float d = max(p.y - uEye.z, 0.3);
   return 0.5 + 0.5 * p.x / (uBay.z * pow(d / uBay.w, 0.9));
@@ -114,11 +114,12 @@ vec2 lift(vec2 p) {
   float z = p.y - shore(p.x), u = pitchAt(p), y = 0.0, fwd = 0.0;
   for (int i = 0; i < NW + uZero_; i++) {
     if (uW[i].w <= 0.0) continue;
+    if (abs(z + uOff * (1.0 - uBreak) - uW[i].x) > 7.0) continue;
     vec4 pr = prof(i, u);
     float h = pr.r;
     float d = z + uOff * (1.0 - uBreak) - frontAt(i, p.x, pr.b);
     float br = brokenAt(i, h), near = smoothstep(11.0, 3.0, uW[i].x), sh = smoothstep(1.4, 0.0, uW[i].x) * uBreak;
-    float a = (0.1 + 0.85 * h * uHigh) * uW[i].w * mix(1.0, 0.36, br) * mix(1.0, 0.1, sh);
+    float a = (0.1 + 1.05 * h * uHigh) * uW[i].w * mix(1.0, 0.36, br) * mix(1.0, 0.1, sh);
     float wf = mix(1.1, 0.3, near), wb = mix(1.9, 1.15, near);
     float s = d < 0.0 ? exp(-d * d / (wf * wf)) : exp(-d * d / (wb * wb));
     y += a * s;
@@ -204,7 +205,7 @@ void main() {
   float rip = N(vec2(p.x * 2.2, p.y * 3.0 - t * 0.5)) - 0.5;
   for (int i = 0; i < NW + uZero_; i++) {
     float on = uW[i].w;
-    if (on <= 0.0) continue;
+    if (on <= 0.0 || z + uOff * (1.0 - uBreak) - uW[i].x > 8.0) continue;
     vec4 pr = prof(i, u);
     float h = pr.r, L = pr.g;
     float f0 = frontAt(i, p.x, pr.b) - uOff * (1.0 - uBreak), d = z - f0;
@@ -227,7 +228,7 @@ void main() {
     float age = back / speed + max(since - 1.2, 0.0) * 0.8;
     float here = smoothstep(-0.03, 0.02, d) * br * smoothstep(5.2, 3.6, z);
     float ed = exp(-back * back / 0.012) * smoothstep(0.03, 1.0, wash + 0.2) * exp(-max(since - 0.4, 0.0) * 0.6);
-    float am = here * (0.25 + 0.95 * L) * exp(-age * 0.75) * exp(-max(since, 0.0) * 0.28);
+    float am = here * (0.2 + 0.8 * L) * exp(-age * 0.8) * exp(-max(since, 0.0) * 0.28);
     if (am > best) { best = am; drift = vec2(uV[i].x * 3.7, -f0 * 0.75); fresh = exp(-age * 1.1); }
     foam += am;
     light += ed * here * (0.25 + 0.8 * L) * ashore * 0.9;
@@ -281,7 +282,7 @@ void main() {
   float w1 = 0.0, w2 = 0.0, gl = 0.0;
   for (int k = 0; k < 2 + uZero_; k++) {
     float s = k == 0 ? 1.0 : 2.75;
-    float w = web(fp * vec2(2.5, 2.1) * s + 4.0 * float(k));
+    float w = web(fp * vec2(3.3, 2.3) * s + 4.0 * float(k));
     if (k == 0) w1 = w; else w2 = w;
     gl += glitter(p + 3.3 * float(k), k == 0 ? 11.0 : 23.0, 0.6, pw);
   }
@@ -289,7 +290,7 @@ void main() {
   float n3 = N(fp * 1.3 + 3.0);
   float t1 = mix(0.0, 0.34, open) + 0.16 * (n3 - 0.5), t2 = mix(-0.05, 0.36, open) + 0.2 * (n3 - 0.5);
   float l1 = smoothstep(t1 - aa, t1 + 0.2 + aa, w1), l2 = smoothstep(t2 - aa * 2.6, t2 + 0.26 + aa * 2.6, w2);
-  float lace = l1 * (0.35 + 0.65 * l2) + 0.35 * l2 * smoothstep(0.2, 0.7, n3);
+  float lace = l1 * (0.22 + 0.78 * l2) * (0.6 + 0.8 * w1) + 0.32 * l2 * smoothstep(0.2, 0.7, n3);
   lace = mix(lace, 0.3 + 0.3 * fresh, smoothstep(0.15, 0.6, aa));
   float patchy = 0.3 + 1.0 * N(fp * 0.7 + 3.0);
   float lf = foam * lace * patchy * uLace * 1.7;
@@ -316,7 +317,7 @@ void main() {
   vec3 R = reflect(V, Nn);
   R.y = abs(R.y);
   vec3 refl = sky(R);
-  if (uRing > 0.5) refl += mix(uBright, vec3(1.0, 0.95, 0.88), 0.6) * starLayer(R, 26.0, 0.16, uStarPx * 1.6) * smoothstep(0.02, 0.3, R.y) * 4.0;
+  if (uRing > 0.5) refl += mix(uBright, vec3(1.0, 0.95, 0.88), 0.6) * starLayer(R, 26.0, 0.16, uStarPx * 1.6) * smoothstep(0.02, 0.3, R.y) * smoothstep(4.5, 9.0, dist) * 4.0;
   vec3 sea = uNight * 0.55 + uGlow * 0.006;
   float grain = N(p * 46.0) * 0.5 + N(p * 19.0) * 0.5;
   vec3 sand = (uSand * (0.055 + 0.035 * grain * smoothstep(0.05, 0.0, px)) + uNight * 0.4) * mix(1.0, 0.42, wet);
@@ -361,7 +362,7 @@ class SeaSparkle implements ArtworkInstance {
   private waves: Wave[] = [];
   private uW = new Float32Array(NW * 4); private uV = new Float32Array(NW * 4); private uE = new Float32Array(NE * 4);
   private next = 0; private place = -1; private seedN = 1; private evN = 0; private kickPrev = 0; private clock = 0;
-  private prevHit = new Float32Array(SPEC_N);
+  private prevHit = new Float32Array(SPEC_N); private wait = [0, 0, 0];
   private pal = palettes[0];
   constructor(private ctx: ArtContext) {
     const gl = (this.gl = ctx.gl);
@@ -370,7 +371,7 @@ class SeaSparkle implements ArtworkInstance {
     this.pSea = ctx.program('sparkle.sea', SEA_FRAG, SEA_VERT);
     this.pCopy = ctx.program('sparkle.copy', COPY);
     // a sheet of water that gets finer where the waves are
-    const nx = ctx.preview ? 90 : 190, nz = ctx.preview ? 130 : 300, v = new Float32Array((nx + 1) * (nz + 1) * 2), idx = new Uint32Array(nx * nz * 6);
+    const nx = ctx.preview ? 90 : 160, nz = ctx.preview ? 130 : 270, v = new Float32Array((nx + 1) * (nz + 1) * 2), idx = new Uint32Array(nx * nz * 6);
     for (let j = 0, o = 0; j <= nz; j++) {
       const s = j / nz, d = s < 0.08 ? 0.9 + (2.6 - 0.9) * (s / 0.08) : s < 0.86 ? 2.6 + 12.4 * Math.pow((s - 0.08) / 0.78, 1.15) : 15 * Math.pow(160, (s - 0.86) / 0.14);
       for (let i = 0; i <= nx; i++) { v[o++] = (i / nx) * 2 - 1; v[o++] = d; }
@@ -437,7 +438,7 @@ class SeaSparkle implements ArtworkInstance {
       this.uW[o + 3] = w.on ? Math.min(1, t / 1.6) * Math.min(1, Math.max(0, (14 - s) / 3)) : 0;
       this.uV[o] = w.seed; this.uV[o + 1] = t;
       if (place === 3) { // open sea: rank after rank rolls in, passes under the eye and keeps its shape
-        this.uW[o] = 21 - 1.35 * t; this.uW[o + 1] = 0; this.uW[o + 2] = -1; this.uW[o + 3] = w.on ? Math.min(1, t / 3) * Math.min(1, Math.max(0, (18.5 - t) / 3)) : 0;
+        this.uW[o] = 21 - 1.35 * t; this.uW[o + 1] = 0; this.uW[o + 2] = -1; this.uW[o + 3] = w.on ? Math.min(1, t / 3) * Math.min(1, Math.max(0, (17 - t) / 3)) : 0;
       } else if (place === 2) this.uW[o + 3] = 0;
     });
     const gl = this.gl;
@@ -466,10 +467,14 @@ class SeaSparkle implements ArtworkInstance {
 
     // struck notes stir the water
     for (let i = 0; i < NE; i++) this.uE[i * 4 + 2] += f.dt;
-    let bi = -1, bv = 0.35;
-    for (let k = 0; k < SPEC_N; k++) { const r = this.hear.hit[k] - this.prevHit[k]; if (r > 0.25 && this.hear.hit[k] > bv) { bv = this.hear.hit[k]; bi = k; } this.prevHit[k] = this.hear.hit[k]; }
-    const D0 = place === 1 ? 14.5 : 8.6, half = tx * D0 * 0.93;
-    if (bi >= 0) {
+    const D0 = place === 1 ? 14.5 : 8.6, half = tx * D0 * 0.93, hit = this.hear.hit;
+    // one note at most from the lows, the middle and the highs, and not more than a few a second
+    for (let b = 0; b < 3; b++) {
+      let bi = -1, bv = 0.3;
+      this.wait[b] -= f.realDt;
+      for (let k = [0, 18, 40][b]; k < [18, 40, 64][b]; k++) { if (hit[k] - this.prevHit[k] > 0.08 && hit[k] > bv) { bv = hit[k]; bi = k; } this.prevHit[k] = hit[k]; }
+      if (bi < 0 || this.wait[b] > 0) continue;
+      this.wait[b] = 0.28;
       const o = (this.evN++ % NE) * 4, q = (this.evN * 0.618) % 1, d = place === 2 ? 5 + 8.5 * Math.pow(q, 1.4) : (place === 1 ? 12 : 6) + 8 * q;
       this.uE[o] = (bi / 63 * 2 - 1) * half * Math.pow(d / D0, 0.9); this.uE[o + 1] = d + eye[2]; this.uE[o + 2] = 0; this.uE[o + 3] = bv;
     }
