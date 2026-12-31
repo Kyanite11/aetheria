@@ -38,7 +38,8 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
     // a small planet: every line is a ring, born at the pole and sliding down over the horizon
     float a = uv.x * 6.2831853, th = max(j + ${FRONT.toFixed(1)}, 0.0) / uRows * 2.5;
     float pitch = 0.5 - 0.5 * cos(a); pitch = mix(pitch, acos(clamp(1.0 - 2.0 * pitch, -1.0, 1.0)) / 3.14159265, 0.7);
-    vec2 l = note(pitch, max(z + ${FRONT.toFixed(1)} * uGap, 0.0)) * smoothstep(0.0, 0.42, th);
+    vec2 l = note(pitch, max(z + ${FRONT.toFixed(1)} * uGap, 0.0)) * smoothstep(0.05, 0.75, th);
+    l.x = max(l.x - 0.10, 0.0) * 1.11;
     float r = 1.0 + l.x * uHeight * 0.62 * (0.88 + 0.12 * rough(a * 0.0 + sin(a) * 2.0, z)) + 0.012 * rough(cos(a) * 3.0, z);
     pos = vec3(sin(th) * cos(a), cos(th), sin(th) * sin(a)) * r;
     inf = vec4(l.x, pitch, l.y, smoothstep(0.02, 0.10, th) * (1.0 - smoothstep(2.1, 2.45, th)));
@@ -46,14 +47,16 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
   }
   float s = uv.x * 2.0 - 1.0; s = 3.2 * s * (0.32 + 0.68 * s * s);
   float k = abs(s), pitch = 0.5 + 0.5 * s;
-  vec2 l = note(pitch, age) * rise * (1.0 - smoothstep(0.82, 1.12, k));
+  // only what stands out rises; the outermost notes melt into the hills around them
+  vec2 l = note(pitch, age); l.x = max(l.x - 0.13, 0.0) * 1.15;
+  l *= rise * (1.0 - smoothstep(0.70, 1.18, k));
   float m = l.x, x, y, keep = front, ro = rough(s * 2.4, z);
   float d = 3.2 + max(z, -1.0);
-  x = s * (1.15 + 0.42 * d) * uWide;
+  x = s * (0.75 + 0.60 * d) * uWide;
   float swell = mix(0.85, 1.75, smoothstep(0.0, 13.0, age));
   y = m * (0.84 + 0.16 * ro) * 1.75 * uHeight * swell;
   if (uScene < 0.5) {
-    y += (0.05 + 0.10 * smoothstep(0.7, 1.5, k)) * (1.0 + ro) + 0.55 * smoothstep(1.0, 2.6, k) * (1.0 + 0.4 * ro) * rise;
+    y += (0.05 + 0.22 * smoothstep(0.55, 1.3, k)) * (1.0 + ro) + 0.75 * smoothstep(0.7, 2.4, k) * (1.0 + 0.4 * ro) * rise;
   } else if (uScene < 1.5) {
     // the print: straight lines, a tall middle, room at both sides
     x = s * 5.6 * uWide; z = j * 0.2;
@@ -66,14 +69,14 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
     y = y * smoothstep(0.02, 0.34, k) * 1.05 + (2.5 * side * side + 1.2 * smoothstep(1.2, 3.0, k)) * (0.92 + 0.12 * ro) * mix(0.55, 1.0, smoothstep(0.0, 8.0, age)) * rise;
   } else if (uScene < 4.5) {
     // the far shore of a lake, and its reflection
-    y = (y * 0.92 + 0.03 + 0.05 * (1.0 + ro) + 0.4 * smoothstep(0.9, 2.4, k) * (1.0 + 0.5 * ro)) * smoothstep(0.0, 0.7, z + 0.25);
-    z = max(z, -0.25) + 3.6;
-    keep = smoothstep(-0.3, 0.1, j * uGap);
-    if (uMirror < 0.0) x += y * 0.05 * sin(y * 26.0 + uTime * 1.5 + s * 5.0) * smoothstep(0.0, 0.3, y);
+    y = (y * 1.35 + 0.03 + 0.06 * (1.0 + ro) + 0.6 * smoothstep(0.7, 2.2, k) * (1.0 + 0.5 * ro)) * smoothstep(0.0, 0.7, z + 0.25);
+    z = max(z, -0.25) + 2.4;
+    keep = smoothstep(-0.2, 0.15, j * uGap);
+    if (uMirror < 0.0) x += 0.022 * sin(y * 9.0 + uTime * 0.9 + s * 2.0) * smoothstep(0.0, 0.5, y);
     y *= uMirror;
   } else {
     // peaks above a sea of cloud
-    y = m * m * 2.9 * uHeight * swell * (0.8 + 0.2 * ro) + 0.12 * (1.0 + ro);
+    y = y * 1.25 + 0.16 * (1.0 + ro) + 0.25 * smoothstep(0.8, 2.0, k) * (1.0 + ro);
   }
   pos = vec3(x, y, -z);
   inf = vec4(m, pitch, l.y, keep);
@@ -98,10 +101,11 @@ vec4 ink(vec2 uv, vec3 pos, vec4 inf, vec3 nrm, float dist, out float width) {
     a *= 1.0 - smoothstep(0.55, 1.0, t);
     // the feet of the mountains stand in mist
     lit *= mix(1.0, smoothstep(0.02, 0.55, high), uMist * smoothstep(0.02, 0.35, t));
+    if (uScene > 4.5) a *= smoothstep(0.30, 0.95, high);
   }
   c = mix(c, uMoon, 0.55 * smoothstep(0.35, 1.0, inf.x));
   lit += 1.1 * now * (0.25 + inf.x);
-  if (uMirror < 0.0) { a *= 0.42 * (1.0 - smoothstep(0.3, 2.6, high)); }
+  if (uMirror < 0.0) { a *= 0.6 * (1.0 - smoothstep(0.4, 3.2, high)); }
   width = (ball ? 1.5 : print ? 1.7 : mix(2.1, 1.0, smoothstep(0.0, 0.6, t))) * (0.85 + 0.35 * inf.x + 0.5 * now * inf.x);
   return vec4(c * lit * (0.45 + 0.75 * uLight) * a, a);
 }
@@ -120,9 +124,9 @@ vec3 sky(vec3 d, vec2 p) {
   float el = asin(clamp(d.y, -1.0, 1.0)), wet = 1.0;
   if (uScene > 3.5 && uScene < 4.5 && el < 0.0) {
     // still water: the sky again, darker, broken into slow bands
-    wet = 0.5; float w = 0.03 / (0.03 - el);
+    wet = mix(1.0, 0.5, smoothstep(0.05, 0.22, -el)); float w = 0.03 / (0.03 - el);
     el = -el + 0.012 * sin(1.0 / (0.02 - el) * 1.7 + uTime * 0.9) * (1.0 - w);
-    d.x += 0.02 * sin(1.0 / (0.03 + el) * 2.3 - uTime * 0.7) * (1.0 - w);
+    d = normalize(vec3(d.x + 0.012 * sin(1.0 / (0.03 + el) * 2.3 - uTime * 0.7) * (1.0 - w), sin(el), d.z));
   }
   float az = atan(d.x, -d.z), e = max(el, 0.0), px = 1.0 / (uRes.y * uFoc);
   if (uScene > 0.5 && uScene < 1.5) {
@@ -136,11 +140,10 @@ vec3 sky(vec3 d, vec2 p) {
   }
   vec3 dusk = mix(uFar, uMoon, 0.3);
   vec3 c = uBg * (1.0 - 0.4 * smoothstep(0.1, 0.9, e));
-  float g = uScene > 4.5 ? 0.34 : 0.20;
-  c += dusk * g * exp(-e * (uScene > 4.5 ? 3.0 : 5.2)) + uNear * 0.09 * exp(-e * 11.0);
+  c += dusk * (uScene > 4.5 ? 0.20 : 0.115) * exp(-e * (uScene > 4.5 ? 4.0 : 6.0)) + uNear * 0.055 * exp(-e * 12.0);
   if (uScene > 1.5 && uScene < 2.5) {
     // a long exposure: the stars turn around one still point above the valley
-    vec3 pole = normalize(vec3(0.0, 0.52, -1.0)), u = normalize(cross(pole, vec3(0.0, 1.0, 0.0))), v = cross(u, pole);
+    vec3 pole = normalize(vec3(0.0, 0.30, -1.0)), u = normalize(cross(pole, vec3(0.0, 1.0, 0.0))), v = cross(u, pole);
     float r = acos(clamp(dot(d, pole), -1.0, 1.0)), th = atan(dot(d, u), dot(d, v)), n = 95.0, i = floor(r * n);
     float s = 0.0;
     for (int k = 0; k < 2 + uZero_; k++) {
@@ -151,10 +154,10 @@ vec3 sky(vec3 d, vec2 p) {
       s += arc * line * (0.10 + 0.9 * h * h * h) * step(0.25, h2);
     }
     c += mix(uMoon, uFar, 0.35) * s * 0.85 * uSkyAmt * smoothstep(0.02, 0.22, el);
-    c += uMoon * 0.05 * exp(-r * r * 9.0) * uSkyAmt;
+    c += uMoon * 0.018 * exp(-r * r * 14.0) * uSkyAmt;
   } else {
     float st = starAt(vec2(az * cos(el), el) * 34.0, 0.32, 34.0 * px);
-    float md = acos(clamp(dot(normalize(d), uMoonDir), -1.0, 1.0)), R = 0.165, disc = smoothstep(R + 1.2 * px, R - 1.2 * px, md);
+    float md = acos(clamp(dot(normalize(d), uMoonDir), -1.0, 1.0)), R = 0.135, disc = smoothstep(R + 1.2 * px, R - 1.2 * px, md);
     vec3 mu = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0))), mv = cross(mu, uMoonDir);
     vec2 q = vec2(dot(d, mu), dot(d, mv)) / R;
     // the moon: a lit ball with its dark seas, a little haze over its lower half
@@ -162,13 +165,13 @@ vec3 sky(vec3 d, vec2 p) {
     float seas = smoothstep(0.42, 0.70, fbm(q * 1.7 + 4.2, 4)), fine = fbm(q * 7.0 + 9.0, 3);
     float lum = (0.62 + 0.38 * pow(max(ball, 1e-3), 0.45)) * (1.0 - 0.42 * seas) * (0.88 + 0.24 * fine);
     lum *= mix(0.42, 1.0, smoothstep(-1.0, 0.5, q.y));
-    float on = uScene > 4.5 ? 0.0 : uSkyAmt;
+    float on = uSkyAmt;
     c += mix(uMoon, vec3(1.0), 0.5) * st * 0.7 * uSkyAmt * smoothstep(0.12, 0.5, el) * (1.0 - disc * on) * smoothstep(R, R * 2.6, md);
     c = mix(c, c * 0.35 + uMoon * lum * 0.62, disc * min(1.0, on * 1.6));
     c += uMoon * on * (0.16 * exp(-max(md - R, 0.0) * 13.0) + 0.05 * exp(-md * 2.6)) * (1.0 - disc);
     // long thin cloud, lit where it passes the moon
-    float cl = smoothstep(0.50, 0.78, fbm(vec2(az * 1.5 - uTime * 0.006, el * 9.0 + 0.4 * az), 4)) * smoothstep(0.03, 0.2, el) * smoothstep(0.95, 0.4, el);
-    c = mix(c, c * 0.62 + dusk * 0.07 + uMoon * 0.16 * exp(-md * 4.0) * on, cl * 0.75);
+    float cl = smoothstep(0.50, 0.78, fbm(vec2(az * 1.8 - uTime * 0.006, el * 6.0 + 0.5 * az), 5)) * smoothstep(0.03, 0.2, el) * smoothstep(0.95, 0.4, el);
+    c = mix(c, c * 0.72 + dusk * 0.035 + uMoon * 0.13 * exp(-md * 4.5) * on, cl * 0.6);
   }
   return c * wet;
 }
@@ -176,7 +179,7 @@ vec3 sky(vec3 d, vec2 p) {
 
 const SKIN = `
 uniform vec3 uBg, uNear, uFar, uMoon;
-uniform float uScene, uDepth, uMist, uMirror, uGap, uShift, uRows;
+uniform float uScene, uDepth, uMist, uMirror, uGap, uShift, uRows, uDist, uTime;
 vec4 skin(vec2 uv, vec3 pos, vec4 inf, vec3 n, vec3 v) {
   float z = (uv.y * uRows - 0.5 + uShift - ${FRONT.toFixed(1)}) * uGap, t = clamp(z / uDepth, 0.0, 1.0);
   vec3 dusk = mix(uFar, uMoon, 0.3);
@@ -191,9 +194,17 @@ vec4 skin(vec2 uv, vec3 pos, vec4 inf, vec3 n, vec3 v) {
   float high = abs(pos.y), lamb = 0.5 + 0.5 * dot(n, normalize(vec3(0.25, 0.75, 0.6)));
   vec3 body = uBg * 0.42 + mix(uNear, uFar, smoothstep(0.0, 0.7, t)) * (0.018 + 0.05 * lamb * lamb * smoothstep(0.1, 1.2, high));
   float low = exp(-high * (uScene > 4.5 ? 2.6 : 3.2));
-  vec3 fog = uBg * 0.75 + dusk * (uScene > 4.5 ? 0.30 : 0.15);
-  body = mix(body, fog, clamp(low * uMist * smoothstep(0.0, 0.30, t) + 0.55 * smoothstep(0.35, 1.0, t), 0.0, 1.0));
-  float a = smoothstep(0.0, 0.5, inf.w) * (1.0 - smoothstep(0.72, 1.0, t));
+  vec3 horizon = uBg + dusk * 0.115 + uNear * 0.055, fog = mix(uBg * 0.7 + dusk * 0.06, horizon, smoothstep(0.1, 0.7, t));
+  body = mix(body, fog, clamp(low * uMist * smoothstep(0.0, 0.30, t) + 0.8 * smoothstep(0.30, 0.95, t), 0.0, 1.0));
+  if (uScene > 4.5) {
+    // the cloud tops: soft heaps in the moonlight, closing over the feet of the peaks
+    vec2 q = vec2(pos.x * 0.55, (z - uDist) * 0.62);
+    float heap = fbm(q + vec2(uTime * 0.02, 0.0), 4), heap2 = fbm(q + vec2(uTime * 0.02 + 0.22, 0.30), 4);
+    vec3 cloud = mix(uBg * 0.8 + dusk * 0.05, uBg * 0.6 + mix(dusk, uMoon, 0.4) * 0.30, clamp(0.35 + 0.9 * (heap - 0.42) + 2.6 * (heap - heap2), 0.0, 1.0));
+    cloud = mix(cloud, uBg + dusk * 0.20 + uNear * 0.055, 0.85 * smoothstep(0.35, 0.95, t));
+    body = mix(body, cloud, (1.0 - smoothstep(0.20, 0.95, high + 0.7 * (0.5 - heap))) * (0.4 + 0.6 * uMist));
+  }
+  float a = smoothstep(0.0, 0.5, inf.w) * (1.0 - smoothstep(0.62, 1.0, t));
   if (uMirror < 0.0) { body *= 0.55; a *= 0.85 * (1.0 - smoothstep(0.3, 2.6, high)); }
   return vec4(body, a);
 }
@@ -211,7 +222,7 @@ const palettes: Palette[] = [
 
 class Ridges implements ArtworkInstance {
   private w: Wires;
-  private relief = new Relief(1.55, 0.04, 0.42);
+  private relief = new Relief(2.05, 0.04, 0.42);
   private land: Trail;
   private aspect = 1.6; private t = 0; private dist = 0; private speed = 2; private spin = 0;
   private c = palettes[0].colors.map(lin);
@@ -237,27 +248,27 @@ class Ridges implements ArtworkInstance {
     const yaw = soft(f.orbit.yaw, 0.26), up = tilt + soft(f.orbit.pitch, 0.6) * 0.7;
     let cam: Camera;
     if (ball) {
-      cam = { eye: orbitEye([0, 0, 0], 4.6 * (1.3 - 0.7 * zoom) / oz, this.spin + f.orbit.yaw, Math.max(-1.45, Math.min(1.45, 0.25 + 1.0 * tilt + f.orbit.pitch))), at: [0, 0, 0], foc: 1.12 * Math.min(1, this.aspect / 1.05), near: 0.2, far: 30 };
+      cam = { eye: orbitEye([0, 0, 0], 4.35 * (1.3 - 0.7 * zoom) / oz, this.spin + f.orbit.yaw, Math.max(-1.45, Math.min(1.45, 0.55 + 0.9 * tilt + f.orbit.pitch))), at: [0, 0, 0], foc: 1.12 * Math.min(1, this.aspect / 1.05), near: 0.2, far: 30 };
     } else if (print) {
       // a long lens from far away: hardly any perspective, like ink on paper
-      const D = 44, a = 0.50 + 0.36 * up, z0 = 5.7;
-      const w = 0.78 + 0.5 * zoom;
-      cam = { eye: [Math.sin(yaw) * D, Math.sin(a) * D, -z0 + Math.cos(a) * Math.cos(yaw) * D], at: [0, 0.2, -z0], foc: 5.0 * w * oz * Math.min(1, this.aspect / 0.95 + 0.25), near: 20, far: 80 };
+      const D = 130, a = 0.50 + 0.36 * up, z0 = 5.7;
+      const w = 0.72 + 0.5 * zoom;
+      cam = { eye: [Math.sin(yaw) * D, Math.sin(a) * D, -z0 + Math.cos(a) * Math.cos(yaw) * D], at: [0, 0.2, -z0], foc: 14.6 * w * oz * Math.min(1, this.aspect / 1.6 + 0.04), near: 60, far: 200 };
     } else {
       const y = (lake ? 0.75 : scene === 5 ? 1.75 : 1.35) + 1.9 * Math.max(0, up), back = 1.1 * (0.4 - zoom);
-      const look = lake ? 0.35 : scene === 2 ? 1.35 : scene === 5 ? 0.75 : 0.85;
+      const look = lake ? 0.55 : scene === 2 ? 1.75 : scene === 5 ? 1.2 : 1.5;
       cam = {
         eye: [0.35 * sway, y, 3.1 + back], at: [0.35 * sway + Math.tan(yaw) * 11, look + 0.25 * (y - 1.7), -8],
-        foc: (0.86 + 0.5 * zoom) * oz, near: 0.2, far: 60, shift: [0, lake ? 0.02 : 0.06],
+        foc: (0.86 + 0.5 * zoom) * oz, near: 0.2, far: 60, shift: [0, lake ? -0.04 : 0],
       };
     }
     // the moon wanders slowly across the range, sinking behind it and rising again
-    const ma = 0.24 * Math.sin(this.t * 0.013 + 0.5) * wide, me = 0.20 + 0.055 * Math.sin(this.t * 0.021 + 1);
+    const ma = 0.24 * Math.sin(this.t * 0.013 + 0.5) * wide, me = (lake ? 0.215 : 0.195) + 0.045 * Math.sin(this.t * 0.021 + 1);
     const c = this.c, TAU = Math.PI * 2;
     const set = (mirror: number) => (p: Program) => p
       .tex('uLand', this.land.tex).f('uLandHead', ...this.land.head)
       .f('uScene', scene).f('uRows', rows).f('uShift', (this.dist / gap) % 1).f('uGap', gap).f('uDepth', depth)
-      .f('uHeight', 0.35 + 1.05 * (P.height ?? 0.6)).f('uWide', wide).f('uMirror', mirror).f('uTime', this.t)
+      .f('uHeight', 0.35 + 1.05 * (P.height ?? 0.6)).f('uWide', wide).f('uMirror', mirror).f('uTime', this.t).f('uDist', this.dist % 4096)
       .f('uPh', (this.dist * 1.3) % TAU, (this.dist * 0.7) % TAU, 0, 0)
       .f('uMist', P.mist ?? 0.5).f('uLight', P.glow ?? 0.5).f('uSkyAmt', P.moon ?? 0.6)
       .f('uMoonDir', Math.sin(ma) * Math.cos(me), Math.sin(me), -Math.cos(ma) * Math.cos(me))
@@ -267,7 +278,7 @@ class Ridges implements ArtworkInstance {
     if (lake) { w.skin(set(-1), rows * 2, segs, 0); w.lines(set(-1), rows, segs, 1, { halo: 0.5 }); }
     // two strips per line: the lines sit exactly on the skin's corners
     w.skin(set(1), rows * 2, segs, 0);
-    w.lines(set(1), rows, segs, 1, { halo: 0.8, bias: ball ? 0.0008 : 0.0004 });
+    w.lines(set(1), rows, segs, 1, { halo: 0.55, bias: ball ? 0.0008 : 0.0004 });
     w.end(out);
   }
   dispose() { this.w.dispose(); this.land.dispose(); }
