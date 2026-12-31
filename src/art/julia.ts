@@ -9,7 +9,7 @@ import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
 
 const palettes: Palette[] = [
-  // background, outer (bass), middle (melody), inner (highs), struck
+  // background, low, middle, high, struck
   { id: 'lacquer', name: 'Lacquer', colors: ['#0d0608', '#a01c2c', '#f07a34', '#ffc07a', '#ffe9c8'], dark: true },
   { id: 'peacock', name: 'Peacock', colors: ['#04090e', '#0d5c8c', '#17b8a0', '#bff5cf', '#e6fff2'], dark: true },
   { id: 'amethyst', name: 'Amethyst', colors: ['#08060f', '#4a2f9e', '#b45fd0', '#ffc2d6', '#ffe3c4'], dark: true },
@@ -35,21 +35,6 @@ vec3 ramp(float x) { return x < 0.5 ? mix(uA, uB, smoothstep(0.0, 0.5, x)) : mix
 // coverage of a line: distance and half width in pixels; thin lines get fainter instead of breaking up
 float cov(float d, float w) { float k = min(1.0, w / 0.6); w = max(w, 0.6); return k * (1.0 - smoothstep(w - 0.6, w + 0.6, abs(d))); }
 const vec3 SUN = vec3(-0.48, 0.62, 0.62);
-// a pearl seen from the front: q = place on its disc (length 1 at the edge)
-vec3 pearl(vec2 q, vec3 c, vec2 l) {
-  float h = sqrt(max(0.0, 1.0 - dot(q, q)));
-  vec3 N = vec3(q, h);
-  float dif = max(0.0, 0.35 + 0.65 * dot(N, SUN));
-  float spec = pow(max(0.0, dot(N, normalize(SUN + vec3(0.0, 0.0, 1.0)))), 60.0);
-  float rim = pow(1.0 - h, 2.5);
-  vec3 dc = deep(c);
-  c = mix(dc, c, clamp(0.25 + l.x + l.y, 0.0, 1.0));
-  vec3 body = dc * (0.018 + 0.12 * dif * dif + 0.09 * rim);
-  // lit from inside: the glow pools opposite the lamp, as in amber
-  float inner = 0.30 + 0.45 * h + 0.45 * max(0.0, dot(q, vec2(0.61, -0.79)));
-  vec3 glow = c * inner * l.x * 0.9 + mix(c, uE, 0.12 + 0.55 * h * h * h) * (0.25 + 0.75 * h * h) * l.y * 1.5;
-  return body + glow + mix(uD, vec3(1.0), 0.4) * spec * 0.45;
-}
 `;
 // The set itself: winding arms inside, velvet outside.
 const LOOK = HEAD + TRAIL_GLSL + `
@@ -87,7 +72,7 @@ void main() {
     col = uBg + deep(uA) * uFill * (0.03 * exp(-G * 2.0) + 0.07 * exp(-G * 8.0)) * (0.5 + 0.9 * dif) + lit * (0.55 + 0.7 * dif);
     // the outline: a thin thread, and a breath of light around it
     float line = 1.0 - smoothstep(0.4, 1.7, d);
-    col = mix(col, deep(uB) * 0.16 + thread * 0.02 + thread * 0.4 * min(lb, 1.0), line * uLace);
+    col = mix(col, deep(uB) * 0.10 + thread * 0.02 + thread * 0.4 * min(lb, 1.0), line * uLace);
   } else {
     vec2 bu = cm(uBend, u), K = u + cm(bu, u), dK = cm(dz, vec2(1.0, 0.0) + 2.0 * bu);
     float lk = max(length(K), 1e-12), la = -uK.x, turns = n / uPer, gk = length(dK) / lk;
@@ -104,7 +89,8 @@ void main() {
     // the arms, cut round; they melt into one tone where they get too fine to draw
     float vis = 1.0 - smoothstep(0.35, 1.4, uArms * length(vec2(1.0, uTwist)) * gk * px), sw = sin(uArms * a), cw = cos(uArms * a);
     vec2 et = vec2(-e.y, e.x) + uTwist * e; et /= length(et);
-    vec3 N = normalize(vec3(et * sw * 1.5 * uRelief * vis, 1.0));
+    float flat2 = gk * gk * sc * sc; flat2 /= flat2 + 0.4;        // level where two eyes pull equally
+    vec3 N = normalize(vec3(et * sw * 1.5 * uRelief * vis * flat2, 1.0));
     dc *= 1.0 + 0.7 * cw * vis; c *= 1.0 + 0.45 * cw * vis;
     float dif = max(0.0, dot(N, SUN)), spec = pow(max(0.0, dot(N, normalize(SUN + vec3(0.0, 0.0, 1.0)))), 24.0);
     float under = max(0.0, dot(N.xy, vec2(0.61, -0.79)));      // light gathers on the side away from the lamp, as in amber
@@ -114,7 +100,7 @@ void main() {
       + c * l.x * (0.35 + 0.35 * under) + mix(c, uE, 0.4) * l.y * (0.7 + 0.5 * dif);
     float line = 1.0 - smoothstep(0.4, 1.7, d);
     if (n >= float(uIter) - 0.5) line = 1.0;
-    col = mix(col, deep(uB) * 0.16 + thread * 0.02 + mix(c, thread, 0.5) * 0.4 * min(l.x * 0.4 + l.y, 1.0), line * uLace);
+    col = mix(col, deep(uB) * 0.10 + thread * 0.02 + mix(c, thread, 0.5) * 0.4 * min(l.x * 0.4 + l.y, 1.0), line * uLace);
   }
   fragColor = vec4(col, 1.0);
 }`;
@@ -344,8 +330,8 @@ class Julia implements ArtworkInstance {
 const is = (...k: number[]) => (p: Record<string, number>) => k.includes(Math.round(p.form));
 export const julia: ArtworkDef = {
   id: 'julia', name: 'Fractal', collection: 'Flow',
-  blurb: 'A Julia set drawn in pearls and fine thread, slowly unfolding. Bass lights the big outer pieces and highs the finest lace; a struck note sends light inward along the arms.',
-  palettes, roles: ['Background', 'Outer (bass)', 'Middle', 'Inner (highs)', 'Struck'], tint: 2,
+  blurb: 'A Julia set inlaid with marble. Arms wind into every eye, and each arm has its own pitch: a struck note lights it and sinks into all the eyes at once. Bass sends dark rings outward.',
+  palettes, roles: ['Background', 'Low', 'Middle', 'High', 'Struck'], tint: 2,
   controls: [
     { id: 'form', label: 'Form', hint: 'What is drawn', min: 0, max: 2, step: 1, default: 1, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
     { id: 'shape', label: 'Shape', hint: 'Which of the endless shapes you see. It keeps changing slowly from there', min: 0, max: 1, step: 0.001, default: 0.38, when: is(0, 1) },
