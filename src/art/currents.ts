@@ -8,8 +8,8 @@
 //   - A held pitch is a ridge of brighter, thicker, faster current.
 //
 // Forms: River, Whirlpool, Magnet (lines between two poles), Wind (a slow
-// weather map, low notes left, high right), Delta (a stream that splits
-// around stones), Flower (six poles in a ring).
+// weather map, low notes left, high right), Stones (a stream that parts
+// around three stones, like raked sand), Flower (six poles in a ring).
 //
 // How it is drawn: one small texture holds the flow (direction, light, pitch)
 // for the whole picture. A second holds where each line begins; it is moved
@@ -45,13 +45,13 @@ void main() {
   vec2 q = p * sc + vec2(-uT * 0.05, uT * 0.03);
   float h0 = hill(q), hx = hill(q + vec2(e, 0.0)) - h0, hy = hill(q + vec2(0.0, e)) - h0;
   vec2 eddy = vec2(hy, -hx) / e * mix(0.8, 0.55, uScale);
-  vec2 v; float pitch, ago = 0.0;
+  vec2 v; float pitch, ago = 0.0, stone = 1.0;
   if (uKind == 0) {
     // the river: left to right, a lane for every pitch, low ones at the bottom
     float side = p.x / uAspect + 0.5;
     v = vec2(1.0, 0.24 * cos(p.x * 2.3 - uT * 0.16 + p.y * 1.2)) + eddy * 0.42;
     pitch = p.y / 0.92 + 0.5 - 0.105 * sin(p.x * 2.3 - uT * 0.16 + p.y * 1.2) / 0.92;
-    ago = max(side - 0.06, 0.0) * uSpan;
+    ago = max(side - 0.02, 0.0) * uSpan * (0.9 + 0.9 * p.y * p.y);
   } else if (uKind == 1) {
     // the whirlpool: around a still middle, low notes outside, high notes inside
     vec2 d = p / r;
@@ -76,16 +76,16 @@ void main() {
     pitch = p.x / uAspect + 0.5;
     ago = 0.1;
   } else if (uKind == 4) {
-    // the delta: a stream coming down, parting around round stones
+    // the stones: a stream coming down, parting around round stones
     v = vec2(0.1 * sin(p.y * 3.0 + uT * 0.13), -1.0);
-    for (int i = 0; i < 5 + uZero_; i++) {
+    for (int i = 0; i < 3 + uZero_; i++) {
       float fi = float(i);
-      vec2 c = vec2((fract(fi * 0.382 + 0.19) - 0.5) * uAspect * 0.86, 0.3 - 0.155 * fi);
-      float R = 0.085 + 0.045 * fract(fi * 0.618 + 0.4);
+      vec2 c = i == 0 ? vec2(-0.27 * uAspect, -0.09) : i == 1 ? vec2(0.12 * uAspect, 0.16) : vec2(0.31 * uAspect, -0.2);
+      float R = (i == 0 ? 0.13 : i == 1 ? 0.06 : 0.085) * min(1.0, uAspect);
       vec2 d = p - c; float l = dot(d, d) + 1e-4, k = R * R / l;
       // the flow around a cylinder
+      stone *= smoothstep(0.96, 1.06, l / (R * R));
       if (l > R * R) v += vec2(2.0 * d.x * d.y / l, (d.y * d.y - d.x * d.x) / l) * k;
-      else v = vec2(0.0);
     }
     v += eddy * 0.16;
     pitch = p.x / uAspect + 0.5;
@@ -105,7 +105,8 @@ void main() {
     ago = r * uSpan * 0.7;
   }
   pitch = clamp(pitch, 0.0, 1.0);
-  vec2 m = trail(0.02 + 0.95 * pitch, ago);
+  float at = 0.02 + 0.95 * pitch;
+  vec2 m = (trail(at, ago) * 2.0 + trail(at, ago + 0.07) + trail(at, max(ago - 0.07, 0.0))) * 0.25;
   float light = 0.85 * m.x * m.x + 0.9 * m.y;
   v *= 1.0 + 0.7 * m.x;
   // the swirls: a turning heart and a ring that runs outward from it
@@ -114,12 +115,13 @@ void main() {
     if (s.w == 0.0) continue;
     vec2 d = p - s.xy; float l = length(d) + 1e-4, R = uSwirlR[i], x = l / R;
     float fade = (1.0 - s.z) * (1.0 - s.z), front = 0.35 + 2.3 * sqrt(s.z), g = (x - front) * 2.6;
-    float turn_ = s.w * fade * uBend * (3.4 * x * exp(-x * x * 1.1));
+    float turn_ = s.w * fade * uBend * (2.7 * x * exp(-x * x * 1.1));
     v += vec2(-d.y, d.x) / l * turn_;
     float ring = exp(-g * g) * fade * abs(s.w);
-    v += d / l * ring * uBend * 0.9;
+    v += (d / l * 0.25 + vec2(-d.y, d.x) / l * sign(s.w) * 0.55) * ring * uBend;
     light += abs(s.w) * fade * 1.5 * exp(-x * x * 1.3) + ring * 0.65;
   }
+  if (uKind == 4) { v *= stone; light *= stone; }
   fragColor = vec4(v, light, pitch);
 }`;
 
@@ -154,8 +156,10 @@ uniform float uReach, uHw, uBase, uGlow;
 uniform vec3 uLow, uMid, uHigh, uLight;
 void main() {
   vec4 s = texelFetch(uState, ivec2(gl_InstanceID % uCols, gl_InstanceID / uCols), 0);
-  int k = gl_VertexID >> 1;
-  float u = lineU(), h = uReach * (0.6 + 0.8 * s.w) / uSegs;
+  // the line reaches both ways from its own place
+  float u = lineU(), h = uReach * (0.6 + 0.8 * s.w) / uSegs, half_ = uSegs * 0.5, along = float(gl_VertexID >> 1) - half_;
+  if (along < 0.0) h = -h;
+  int k = int(abs(along) + 0.5);
   vec2 p = s.xy, d = vec2(1.0, 0.0);
   vec4 f = vec4(0.0);
   // walk along the flow; one step too many, for the direction at the point itself
@@ -166,7 +170,7 @@ void main() {
     if (i < k) p += d * h;
   }
   float life = smoothstep(0.0, 0.18, s.z) * (1.0 - smoothstep(0.78, 1.0, s.z));
-  float taper = smoothstep(0.0, 0.45, u) * (1.0 - smoothstep(0.86, 1.0, u));
+  float taper = smoothstep(0.0, 0.5, u) * (1.0 - smoothstep(0.8, 1.0, u));
   float speed = length(d), lit = f.z;
   vec3 col = ramp(uLow, uMid, uHigh, f.w);
   col = mix(col, uLight, clamp(lit * 0.42 - 0.18, 0.0, 0.55));
@@ -184,7 +188,7 @@ const palettes: Palette[] = [
   { id: 'fern', name: 'Fern', colors: ['#060b08', '#2f8a5a', '#b8d070', '#ffe0a0', '#fbffe8'], dark: true },
 ];
 
-const FORMS = ['River', 'Whirlpool', 'Magnet', 'Wind', 'Delta', 'Flower'];
+const FORMS = ['River', 'Whirlpool', 'Magnet', 'Wind', 'Stones', 'Flower'];
 
 class Currents implements ArtworkInstance {
   private lines: LightLines;
@@ -231,7 +235,7 @@ class Currents implements ArtworkInstance {
       if (swirl[o + 2] >= 1) { swirl[o + 3] = 0; continue; }
       // carried along by the current
       const x = swirl[o], y = swirl[o + 1], r = Math.hypot(x, y) + 1e-3;
-      if (form === 0) swirl[o] += dt * 0.2 * this.pace * A * 0.55;
+      if (form === 0) swirl[o] += dt * 0.15 * this.pace * A * 0.55;
       else if (form === 1) { swirl[o] += -y / r * dt * 0.09 * this.pace; swirl[o + 1] += x / r * dt * 0.09 * this.pace; }
       else if (form === 4) swirl[o + 1] -= dt * 0.13 * this.pace;
       else if (form === 3) swirl[o] += dt * 0.03 * this.pace;
@@ -270,16 +274,16 @@ class Currents implements ArtworkInstance {
     gl.uniform4fv(this.pFlow.loc('uSwirl[0]'), this.swirl);
     this.pFlow.fv('uSwirlR', this.size);
     blit(gl, this.flow);
-    this.pMove.use().f('uAspect', A).f('uStep', dt * 0.2 * this.pace).f('uAge', dt / 6.5).f('uTick', this.tick).f('uFresh', form !== this.form ? 1 : 0)
+    this.pMove.use().f('uAspect', A).f('uStep', dt * 0.15 * this.pace * (form === 2 || form === 5 ? 0.3 : 1)).f('uAge', dt / 4.6).f('uTick', this.tick).f('uFresh', form !== this.form ? 1 : 0)
       .f('uGrid', this.cols, this.rows).tex('uState', this.state.read.tex).tex('uFlow', this.flow.tex);
     blit(gl, this.state.write); this.state.swap();
     this.form = form;
 
-    const all = this.cols * this.rows, n = Math.round(all * (0.25 + 0.75 * (P.lines ?? 0.5))), segs = ctx.preview ? 26 : [28, 36, 44, 44][ctx.tier];
+    const all = this.cols * this.rows, n = Math.round(all * (0.25 + 0.75 * (P.lines ?? 0.5))), segs = ctx.preview ? 26 : [36, 48, 64, 72][ctx.tier];
     lines.begin();
     const p = lines.use(0, segs);
     p.tex('uState', this.state.read.tex).tex('uFlow', this.flow.tex).i('uCols', this.cols)
-      .f('uReach', 0.16 + 0.62 * (P.length ?? 0.5)).f('uHw', lines.weight * (0.45 + 0.9 * (P.weight ?? 0.4)))
+      .f('uReach', 0.22 + 0.7 * (P.length ?? 0.5)).f('uHw', lines.weight * (0.45 + 0.9 * (P.weight ?? 0.4)))
       .f('uBase', (0.17 + 0.06 * rest) * Math.pow(1200 / n, 0.4)).f('uGlow', 0.95)
       .v3('uLow', c[1]).v3('uMid', c[2]).v3('uHigh', c[3]).v3('uLight', c[4]);
     lines.draw(n, segs);
@@ -313,7 +317,7 @@ export const currents: ArtworkDef = {
     { name: 'Whirlpool', params: { form: 1, length: 0.6 }, palette: 'gold' },
     { name: 'Magnet', params: { form: 2, length: 0.6 }, palette: 'ember' },
     { name: 'Wind', params: { form: 3 }, palette: 'sea' },
-    { name: 'Delta', params: { form: 4, length: 0.45 }, palette: 'fern' },
+    { name: 'Stones', params: { form: 4, length: 0.45 }, palette: 'fern' },
     { name: 'Flower', params: { form: 5, length: 0.45 }, palette: 'rose' },
   ],
 };
