@@ -10,6 +10,7 @@ import { ferrofluid } from './ferrofluid';
 import { slipstream } from './slipstream';
 import { bounce } from './bounce';
 import { fluid } from './fluid';
+import { paint } from './paint';
 import { medusa } from './medusa';
 import { mesh } from './meshgrid';
 import { hallway } from './hallway';
@@ -59,7 +60,7 @@ import { sparkle } from './sparkle';
 // Gallery order: groups from the most loved and most alive down to the analyzers; favourites lead each group.
 export const ARTWORKS: ArtworkDef[] = [
   // Flow
-  fluid, lightfall, silk, kaleido, julia, mandala, attractor, phyllo, cymatics, embers,
+  fluid, paint, lightfall, silk, kaleido, julia, mandala, attractor, phyllo, cymatics, embers,
   // Living Light
   medusa, comb, sparkle,
   // Line

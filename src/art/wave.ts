@@ -24,12 +24,14 @@ out float vDown;  // how far below the curve, in frame heights
 ${TRAIL_GLSL}
 float loud(float m, float ago) {
   float p = 0.015 + 0.93 * pow(m, 1.15);
-  float v = (trail(p - 0.02, ago).x + 2.0 * trail(p - 0.0066, ago).x + 2.0 * trail(p + 0.0066, ago).x + trail(p + 0.02, ago).x) / 6.0;
+  float v = 0.25 * trailRound(p - 0.014, ago).x + 0.5 * trailRound(p, ago).x + 0.25 * trailRound(p + 0.014, ago).x;
   return pow(max(v, 0.0), 1.25);
 }
 // d = 0 now .. 1 oldest; gives where the curve runs, n = the way it swings
 vec2 place(float u, float d, out vec2 n, out float size) {
-  float x = u * 2.0 - 1.0, m = abs(x), ago = d * uSpan;
+  // (rounded where the two halves meet, so there is no corner in the middle)
+  float x = u * 2.0 - 1.0, m = sqrt(x * x + 0.0025) - 0.05 * (1.0 - x * x), ago = d * uSpan;
+  if (uLayout == 2) m = 1.0 - (sqrt((1.0 - m) * (1.0 - m) + 0.0025) - 0.05 * m);
   size = 1.0;
   if (uLayout == 2) {
     // rings: the scale runs once down each side, bass at the top
@@ -54,8 +56,8 @@ void main() {
   float d = j < 0.5 ? 0.0 : (j - 1.0 + uFrac) / (uCount - 1.0);
   vec2 n, n2; float s, s2;
   vec2 c = place(u, d, n, s);
-  float e = (u < 0.5 ? 0.35 : -0.35) / uSeg;
-  vec2 t = (place(u + e, d, n2, s2) - c) * sign(e);
+  float e = 0.75 / uSeg;
+  vec2 t = place(u + e, d, n2, s2) - place(u - e, d, n2, s2);
   t = length(t) > 1e-7 ? normalize(t) : vec2(1.0, 0.0);
   float lean = max(abs(dot(vec2(-t.y, t.x), n)), 0.12);
   float w = max(uWidth * (j < 0.5 ? 1.35 : 1.0) * mix(1.0, s, 0.6), 0.55), reach = w * uHalo + 1.5;
@@ -100,7 +102,7 @@ void main() {
   if (under > 0.5) {
     // still water: the farther from the shore, the longer the ripples
     float k = 60.0 / (0.15 + depth * 3.0);
-    float r = sin(depth * k * 9.0 + uT * 1.1) * 0.5 + (vnoise(vec2(uv.x * uAspect * 7.0, depth * 90.0 - uT * 0.5)) - 0.5) * 1.6;
+    float r = sin(depth * k * 2.6 + uT * 0.8 + 2.0 * vnoise(vec2(uv.x * uAspect * 1.7, uT * 0.2))) * 0.6 + (vnoise(vec2(uv.x * uAspect * 3.0, depth * 26.0 - uT * 0.4)) - 0.5) * 1.4;
     uv = vec2(uv.x + r * 0.0035 * (0.2 + depth * 5.0), uHorizon + depth * 1.12 + r * 0.004 * smoothstep(0.0, 0.1, depth));
   }
   float lod = under * (0.4 + 5.0 * depth);
@@ -153,7 +155,7 @@ class Wave implements ArtworkInstance {
     const c = this.pal.colors.map(lin), px = out.h / 1000, horizon = 0.44, persp = layout === 2 ? 0 : P.persp ?? 0;
     this.sheet!.clear(c[0][0], c[0][1], c[0][2], 1);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const seg = this.ctx.preview ? 200 : 520;
+    const seg = this.ctx.preview ? 200 : 760;
     this.echo.bind(this.pLines.use()).f('uAspect', A).f('uPx', 1 / out.h).f('uSeg', seg).f('uCount', lines).f('uFrac', this.phase).f('uSpan', span)
       .f('uAmp', (0.1 + 0.34 * (P.height ?? 0.5)) * (0.45 + 1.1 * f.shared.lively) * Math.min(1, 0.5 + 0.5 * A) * (persp > 0.3 ? 1.25 : 1)).f('uWidth', (0.55 + 0.9 * (P.weight ?? 0.4)) * Math.max(px, 0.6)).f('uHalo', 7)
       .f('uFrameW', A * (A < 1 ? 0.96 : 0.86)).f('uPersp', persp).f('uHorizon', horizon).i('uLayout', layout)

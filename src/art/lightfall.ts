@@ -59,10 +59,12 @@ vec4 place(float t) {
     o.z = 0.85 + 1.25 * f; o.w = 0.42 + 0.58 * f;
   } else if (uForm == 2) {
     // a fountain, arching outward; a thread rises higher while its pitch plays
-    float xJ = cx + side * uSpread * uA * 0.16, xL = cx + side * uA * 1.18;
+    // (the inner threads round off at the top and come down beside themselves; none folds back on its own path)
+    float out1 = (side < 0.0 ? -1.0 : 1.0) * (0.04 + 0.46 * m);
+    float xJ = cx + side * uSpread * uA * 0.16, xL = cx + out1 * uA * 1.18, top = abs(2.0 * t - 1.0);
     float peak = 0.56 + 0.36 * (1.0 - m * 0.45) + 0.075 * reach;
     o.x = mix(xJ, xL, pow(max(t, 1e-4), 1.15));
-    o.y = -0.03 + 4.0 * peak * t * (1.0 - t);
+    o.y = -0.03 + peak * (1.0 - pow(max(top, 1e-4), mix(3.4, 2.0, smoothstep(0.0, 0.55, m))));
     float s = sin(t * PI);
     o.z = 0.75 + 1.2 * s; o.w = 0.3 + 0.7 * s;
   } else if (uForm == 3) {
@@ -109,7 +111,12 @@ void main() {
   // a line is never thinner than the pixel grid can carry: it gets fainter instead
   float want = uPx * p.z * uThin, w = max(want, uPx * 0.62);
   float reachPx = w * uHalo + uPx * 2.0, s = strandSide();
-  vL = vec4(s * reachPx / w, t, p.w * want / w, uHalo);
+  // where a thread turns sharply (seen from the edge) its halo draws in and it dims, instead of tearing open
+  vec2 ta = normalize(p.xy - a.xy + 1e-7), tb = normalize(b.xy - p.xy + 1e-7);
+  float bend = length(tb - ta) / max(0.5 * length(d), 1e-5), room = 0.8 / max(bend, 1e-3);
+  float tight = smoothstep(0.15, 1.0, room / reachPx);
+  reachPx = max(min(reachPx, room), w * 2.0 + uPx);
+  vL = vec4(s * reachPx / w, t, p.w * want / w * mix(0.25, 1.0, tight), reachPx / w);
   vS = vec4(aA.y, aB.x, aB.y, aB.w);
   vec2 q = p.xy + n * s * reachPx;
   gl_Position = vec4(q.x / uA * 2.0 - 1.0, q.y * 2.0 - 1.0, 0.0, 1.0);
@@ -204,7 +211,8 @@ class LightFall implements ArtworkInstance {
       else if (form === 3 || form === 4) { m = u; side = i % 2 ? 1 : -1; }
       else if (form >= 5) m = Math.abs(((u + 0.25) % 1) - 0.5) * 2;           // around the axis, bass in front
       const pitch = 0.03 + 0.97 * Math.pow(m, 1.1);
-      d[o] = u; d[o + 1] = pitch; d[o + 2] = side * at(this.q, pitch) * (form < 3 ? Math.min(1, m * 5) : 1);   // the middle threads stay together d[o + 3] = at(this.reach, pitch);
+      d[o] = u; d[o + 1] = pitch; d[o + 2] = side * at(this.q, pitch) * (form < 3 ? Math.min(1, m * 5) : 1);   // the middle threads stay together
+      d[o + 3] = at(this.reach, pitch);
       d[o + 4] = seed; d[o + 5] = m; d[o + 6] = side; d[o + 7] = form === 3 || form === 4 ? 0 : m;
     }
     const c = this.pal.colors.map(lin), px = 1 / out.h;

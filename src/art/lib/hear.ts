@@ -115,4 +115,11 @@ vec2 trail(float pitch, float ago) {
   vec2 v = textureLod(uTrail, vec2((clamp(pitch, 0.0, 1.0) * 63.0 + 0.5) / 64.0, (r + 0.5) / uTrailHead.y), 0.0).rg;
   return v * (1.0 - smoothstep(0.86, 0.97, ago * 60.0 / uTrailHead.y));
 }
+// the same as a round curve through the pitches (cubic B-spline): for anything whose shape is bent by the music,
+// because straight lines between 64 pitches show as corners
+vec2 trailRound(float pitch, float ago) {
+  float x = clamp(pitch, 0.0, 1.0) * 63.0, i = floor(x), f = x - i, g = 1.0 - f;
+  float w0 = g * g * g / 6.0, w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, w2 = (4.0 - 6.0 * g * g + 3.0 * g * g * g) / 6.0, w3 = f * f * f / 6.0;
+  return trail((i - 1.0) / 63.0, ago) * w0 + trail(i / 63.0, ago) * w1 + trail((i + 1.0) / 63.0, ago) * w2 + trail((i + 2.0) / 63.0, ago) * w3;
+}
 `;

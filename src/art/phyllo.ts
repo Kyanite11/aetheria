@@ -27,6 +27,7 @@ uniform highp int uZero_;
 ${TRAIL_GLSL}
 uniform mat4 uVP, uLightVP;
 uniform int uKind, uRay;
+uniform float uFlat;                           // 1 for the picture, 0 for the shadow map
 uniform float uFrac, uBase, uPhase, uAngle, uC, uCurv, uN, uWave, uReach, uSize, uOpen, uFirst;
 uniform vec3 uC1, uC2, uC3;
 out vec3 vN, vW, vCol, vAcc;
@@ -81,6 +82,7 @@ void main() {
     place(S, aP.y, bo, bd, bu);
     vN = bu; vW = bo - bu * uC * 0.7; vM = vec4(aP, 0.0, aP.x); vS = uLightVP * vec4(vW, 1.0); vCol = mix(uC1, uC2, aP.x) * 0.16; vAcc = vec3(0.0, 0.0, 1.0);
     gl_Position = uVP * vec4(vW, 1.0);
+    if ((uKind == 2 || uKind == 3) && uFlat > 0.5) gl_Position.z = 0.995 * gl_Position.w;
     return;
   }
   float k = aK + uFrac + uFirst;
@@ -123,11 +125,16 @@ void main() {
   vec3 w = o + up * lift + (side * p.x + dir * p.y + up * p.z) * size;
   vN = side * n.x + dir * n.y + up * n.z;
   vW = w;
+  // petals lie on each other like shingles, the inner one always on top: ordered by age, so none cuts through its neighbor
+  float layer = -1.0;
+  if (uRay == 1) layer = 0.9 + 0.08 * r1;
+  else if (uKind == 2 || uKind == 3) layer = 0.05 + 0.8 * clamp(k / (uN + 1.0), 0.0, 1.0) + 0.0002 * (1.0 - q.y);
   vM = vec4(q, clamp(e, 0.0, 1.4), t);
   vS = uLightVP * vec4(w, 1.0);
   vCol = uRay == 1 ? uC3 : ramp(clamp(t * (uRayN > 0.0 ? 0.7 : 1.02) + (r1 - 0.5) * 0.12, 0.0, 1.0));
   vAcc = vec3(m.y, r1, leave);
   gl_Position = uVP * vec4(w, 1.0);
+  if (layer > 0.0 && uFlat > 0.5) gl_Position.z = layer * gl_Position.w;
 }`;
 const FRAG = PRELUDE.replace('in vec2 vUv;', 'in vec3 vN, vW, vCol, vAcc; in vec4 vS, vM;') + `
 uniform highp sampler2DShadow uShadow;
@@ -334,7 +341,7 @@ class Phyllo implements ArtworkInstance {
       p.use().tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
       if (!light) p.tex('uShadow', this.shadow.tex);
       setM4(gl, p.loc('uVP'), light ? lvp : vp); setM4(gl, p.loc('uLightVP'), lvp);
-      p.f('uFrac', this.born % 1).f('uBase', Math.floor(this.born) + 4096).f('uPhase', this.phase).f('uAngle', ang)
+      p.f('uFlat', light ? 0 : 1).f('uFrac', this.born % 1).f('uBase', Math.floor(this.born) + 4096).f('uPhase', this.phase).f('uAngle', ang)
         .f('uC', c).f('uCurv', curv).f('uN', N).f('uWave', 1.8 + 4.8 * (P.wave ?? 0.4)).f('uReach', (P.reach ?? 0.5) * 1.6)
         .f('uSize', P.size ?? 0.95).f('uOpen', P.open ?? 0.5).f('uRayN', rayN)
         .v3('uC1', this.pal[1]).v3('uC2', this.pal[2]).v3('uC3', this.pal[3]).v3('uAcc', this.pal[4]).v3('uBg', this.pal[0])
