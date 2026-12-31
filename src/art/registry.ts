@@ -41,6 +41,7 @@ import { iris } from './iris';
 import { silk } from './silk';
 import { kaleido } from './kaleido';
 import { julia } from './julia';
+import { lava } from './lava';
 import { lightfall } from './lightfall';
 import { mandala } from './mandala';
 import { horizon } from './horizon';
@@ -65,7 +66,7 @@ export const ARTWORKS: ArtworkDef[] = [
   // Cosmos
   tunnel, rings, singularity, binary, corona, warp,
   // Form
-  orb, crystals, iris, ferrofluid, bounce, hallway,
+  orb, crystals, iris, lava, ferrofluid, bounce, hallway,
   // Painterly
   impression, nocturne, watercolor, sumi,
   // Poster

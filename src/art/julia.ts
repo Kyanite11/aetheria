@@ -1,8 +1,7 @@
-// Fractal: Julia sets as jewelry. Every ornament is drawn once in the plane and
-// carried back through z² + c, so it returns smaller and smaller, forever.
-// The number of steps is the depth, and depth is pitch: the big outer pieces
-// are the bass, the arms the melody, the finest lace the highs. A struck note
-// lights its depth, and the light runs on inward along the arms.
+// Fractal: Julia sets inlaid with marble. Inside the set every point falls toward an eye. How it falls
+// (which way around, and how far along) is smooth everywhere, so it can carry a pattern of winding arms
+// that repeats in every chamber, smaller and smaller, without a seam. Pitch runs once around each eye;
+// a struck note lights its arm and sinks into all eyes at once. Outside, bass travels away in dark rings.
 
 import type { ArtContext, ArtworkDef, ArtworkInstance, Frame, Palette } from './types';
 import { lin } from './types';
@@ -31,8 +30,8 @@ vec2 cm(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b
 vec2 light(float n) { float x = clamp(n - uLevel0, 0.0, ${LEVELS - 1}.0); int i = int(x); return mix(uL[i], uL[min(i + 1, ${LEVELS - 1})], fract(x)); }
 float pitch(float n) { return 1.0 - exp(-max(n - uLevel0, 0.0) / uLevels); }
 // deep color for what is unlit, so nothing turns gray
-vec3 deep(vec3 c) { return c * c / max(max(c.r, max(c.g, c.b)), 0.05); }
-vec3 ramp(float x) { return x < 0.5 ? mix(uA, uB, smoothstep(0.0, 0.5, x)) : mix(uB, uD, smoothstep(0.5, 1.0, x)); }
+vec3 deep(vec3 c) { float m = max(max(c.r, max(c.g, c.b)), 0.05); vec3 k = c / m; return c * k * sqrt(k); }
+vec3 ramp(float x) { return x < 0.5 ? mix(uA, uB, smoothstep(0.0, 0.5, x)) : mix(uB, uD, 0.8 * smoothstep(0.5, 1.0, x)); }
 // coverage of a line: distance and half width in pixels; thin lines get fainter instead of breaking up
 float cov(float d, float w) { float k = min(1.0, w / 0.6); w = max(w, 0.6); return k * (1.0 - smoothstep(w - 0.6, w + 0.6, abs(d))); }
 const vec3 SUN = vec3(-0.48, 0.62, 0.62);
@@ -52,23 +51,23 @@ vec3 pearl(vec2 q, vec3 c, vec2 l) {
   return body + glow + mix(uD, vec3(1.0), 0.4) * spec * 0.45;
 }
 `;
-// The set itself. Inside, every chamber is a polished stone: its height is how long a point takes
-// to settle, which is smooth everywhere. Outside is velvet, where the notes travel away as rings.
+// The set itself: winding arms inside, velvet outside.
 const LOOK = HEAD + TRAIL_GLSL + `
-uniform vec2 uFix, uLam, uOff, uC;   // where the view hangs, twice that, start offset, c
+uniform vec2 uFix, uLam, uOff;   // where the view hangs, twice that, start offset
 uniform vec2 uW0, uBend;             // the point everything inside falls toward, and how its neighborhood bends
-uniform vec4 uK;                     // log|lambda| (negative), its angle, trap radius, level of the crossing at 0
+uniform vec4 uK;                     // log|lambda| (negative), its angle, trap radius, |K| at the crossing 0
 uniform int uIter;
-uniform float uPer, uFill, uLace, uRelief, uForm, uArms, uSpin;
+uniform float uPer, uFill, uLace, uRelief, uArms, uTwist, uSpin, uOut;
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uRes) * uView.w;
   vec2 w = cm(p, uView.xy) - uOff;      // measured from a fixed point, so a deep zoom keeps its precision
   float sc = length(uView.xy), px = uView.w * sc;
   vec2 back = vec2(uView.x, -uView.y) / sc;
-  vec2 z = uFix + w, z0 = z, dz = vec2(1.0, 0.0), u = z - uW0;
+  vec2 z = uFix + w, dz = vec2(1.0, 0.0), u = z - uW0;
   float n = 0.0, r2 = dot(z, z), t2 = uK.z * uK.z;
   for (int i = 0; i < uIter + uZero_; i++) {
-    if (r2 > 1e5 || dot(u, u) < t2) break;
+    float u2 = dot(u, u);
+    if (r2 > 1e5 || u2 < t2) break;
     dz = 2.0 * cm(z, dz);
     w = cm(w, w + uLam);
     z = uFix + w; r2 = dot(z, z); u = z - uW0;
@@ -79,67 +78,41 @@ void main() {
     float lr = 0.5 * log(r2), nu = n - log2(lr), sl = length(dz) / (sqrt(r2) * lr * 0.6931);  // level, and levels per unit
     vec2 e = cm(cm(z, vec2(dz.x, -dz.y)), back); e /= max(length(e), 1e-20);    // away from the set, on screen
     float d = 1.0 / (sl * px);                  // pixels to the set
-    vec3 lit; float ln;
-    float G = exp2(-(uForm > 1.5 ? nu - uLevel0 - 3.0 : nu));
-    if (uForm > 1.5) {
-      vec2 l = light(nu); float q = pitch(nu);
-      lit = ramp(q) * (0.10 * l.x + 0.32 * l.y); ln = l.x * 0.5 + l.y;
-    } else {
-      // the angle at which a field line arrives from far away: that is the pitch
-      vec2 y = z0; float th = atan(y.y, y.x), k = 0.5;
-      for (int i = 0; i < 9 + uZero_; i++) {
-        vec2 y2 = cm(y, y), y1 = y2 + uC;
-        if (dot(y2, y2) > 1e6) break;
-        vec2 q = cm(y1, vec2(y2.x, -y2.y));
-        th += k * atan(q.y, q.x); k *= 0.5; y = y1;
-      }
-      float q = 0.5 - 0.5 * cos(2.0 * th + uSpin);
-      float ago = 2.6 * pow(G, 0.7);
-      vec2 v = 0.4 * trail(q, ago) + 0.3 * trail(q, ago + 0.07) + 0.3 * trail(q, max(0.0, ago - 0.07));
-      float far = exp(-G * 1.5);
-      lit = ramp(q) * (0.16 * v.x + 0.34 * v.y * v.y + 0.1 * v.y) * far;
-      ln = v.x * 0.6 + v.y;
-    }
+    float G = exp2(-(nu - uOut)), ago = 2.4 * pow(G, 0.6), lb = 0.0;
+    for (int i = 0; i < 5 + uZero_; i++) lb += trail(0.02 + 0.05 * float(i), max(0.0, ago + 0.04 * (float(i) - 2.0))).y * 0.2;
+    vec3 lit = mix(uB, uA, smoothstep(0.0, 0.9, G)) * lb * lb * lb * 0.42 * exp(-G * 1.4);
     vec3 N = normalize(vec3(e * min(sl * 0.012 * uRelief * sc, 3.0), 1.0));
     float dif = max(0.0, dot(N, SUN));
-    col = uBg + deep(uA) * uFill * (0.05 * exp(-G * 2.0) + 0.09 * exp(-G * 7.0)) * (0.5 + 0.9 * dif) + lit * (0.55 + 0.7 * dif);
+    col = uBg + deep(uA) * uFill * (0.03 * exp(-G * 2.0) + 0.07 * exp(-G * 8.0)) * (0.5 + 0.9 * dif) + lit * (0.55 + 0.7 * dif);
     // the outline: a thin thread, and a breath of light around it
-    float line = 1.0 - smoothstep(0.5, 2.6, d);
-    col = mix(col, deep(thread) * 0.35 + thread * 0.45 * min(ln, 1.0), line * uLace);
+    float line = 1.0 - smoothstep(0.4, 1.7, d);
+    col = mix(col, deep(uB) * 0.16 + thread * 0.02 + thread * 0.4 * min(lb, 1.0), line * uLace);
   } else {
     vec2 bu = cm(uBend, u), K = u + cm(bu, u), dK = cm(dz, vec2(1.0, 0.0) + 2.0 * bu);
-    float lk = max(length(K), 1e-12), la = -uK.x, A = 0.5 / la;
-    float x = 1.0 + log(lk / uK.z) / la;                  // 0..1 through one turn, below 0 toward an eye
-    float ex = x < 0.0 ? exp(x / A) : 1.0;
-    float lv = n + uPer * (x < 0.0 ? -A * (1.0 - ex) : x);
-    float sl = uPer * ex * length(dK) / (lk * la);
-    vec2 e = cm(cm(K, vec2(dK.x, -dK.y)), back); e /= max(length(e), 1e-20);   // toward the rim
-    float g = sl * px, d = 1.4 * uPer / max(g, 1e-6);
-    float tilt = sl * 0.045 * uRelief * sc / uPer;
-    tilt = tilt / sqrt(1.0 + 0.12 * tilt * tilt);
-    vec3 N = normalize(vec3(e * tilt, 1.0));
-    vec2 l; vec3 c; float arm = 0.0;
-    if (uForm > 0.5 && uForm < 1.5) {
-      // whirlpools: pitch runs around each eye, and a note sinks from the crossing into all of them at once
-      float raw = n + x, a = atan(K.y, K.x) - n * uK.y;
-      float q = 0.5 - 0.5 * cos(a + uSpin), far = abs(raw - uK.w);
-      float ago = far * 0.16;
-      l = 0.4 * trail(q, ago) + 0.3 * trail(q, ago + 0.08) + 0.3 * trail(q, max(0.0, ago - 0.08));
-      l *= exp(-far * 0.03);
-      c = ramp(q);
-      float ga = uArms * length(dK) / lk * px;
-      arm = cos(uArms * a) * (1.0 - smoothstep(0.5, 1.6, ga));
-      N = normalize(N + vec3(vec2(-e.y, e.x) * sin(uArms * a) * 0.30 * (1.0 - smoothstep(0.3, 1.2, ga)), 0.0));
-    } else { l = light(lv); c = ramp(pitch(lv)); }
-    vec3 dc = deep(c);
-    float dif = max(0.0, dot(N, SUN)), spec = pow(max(0.0, dot(N, normalize(SUN + vec3(0.0, 0.0, 1.0)))), 70.0);
+    float lk = max(length(K), 1e-12), la = -uK.x, turns = n / uPer, gk = length(dK) / lk;
+    float lr = log(lk / uK.w) + turns * la, s = min(1.0, exp(lr) * 1.6);   // how far from the eye: 0 at the crossing, falling inward
+    vec2 e = cm(cm(K, vec2(dK.x, -dK.y)), back); e /= max(length(e), 1e-20);   // away from the eye, on screen
+    float d = 1.4 * la / max(s * s * gk * px, 1e-6);                          // about how many pixels to the outline
+    float a = atan(K.y, K.x) - turns * uK.y + uTwist * lr;
+    float q = 0.5 - 0.5 * cos(a + uSpin), far = abs(lr), ago = far * 0.8;
+    vec2 l = vec2(0.0);
+    for (int i = 0; i < 5 + uZero_; i++) { float o = (float(i) - 2.0) / 4.0; l += trail(q + o * 0.06, max(0.0, ago + 0.26 * o)); }
+    l = vec2(l.x * 0.2, l.y * l.y * 0.06) * exp(-far * 0.3);
+    vec3 c = ramp(q), dc = deep(c);
+    // the arms, cut round; they melt into one tone where they get too fine to draw
+    float vis = 1.0 - smoothstep(0.35, 1.4, uArms * length(vec2(1.0, uTwist)) * gk * px), sw = sin(uArms * a), cw = cos(uArms * a);
+    vec2 et = vec2(-e.y, e.x) + uTwist * e; et /= length(et);
+    vec3 N = normalize(vec3(et * sw * 1.5 * uRelief * vis, 1.0));
+    dc *= 1.0 + 0.7 * cw * vis; c *= 1.0 + 0.45 * cw * vis;
+    float dif = max(0.0, dot(N, SUN)), spec = pow(max(0.0, dot(N, normalize(SUN + vec3(0.0, 0.0, 1.0)))), 40.0);
     float under = max(0.0, dot(N.xy, vec2(0.61, -0.79)));      // light gathers on the side away from the lamp, as in amber
-    vec3 body = dc * uFill * (0.02 + 0.10 * dif * dif + 0.16 * under * under) * (1.0 + 0.35 * arm);
-    vec3 glow = c * l.x * (0.16 + 0.34 * N.z * N.z + 0.4 * under) + mix(c, uE, 0.35) * l.y * (0.15 + 0.75 * N.z * N.z);
-    col = uBg * 0.5 + body + glow * (0.85 + 0.3 * arm) + mix(uD, vec3(1.0), 0.4) * spec * 0.30;
-    float line = 1.0 - smoothstep(0.5, 2.6, d);
+    // deep in the eyes, and toward the outline, the stone gets darker
+    float shade = (0.35 + 0.65 * smoothstep(-3.0, -0.3, lr)) * mix(0.2, 1.0, smoothstep(1.5, 30.0, d));
+    col = uBg * 0.6 + (dc * uFill * (0.015 + 0.10 * dif * dif + 0.16 * under * under) + mix(uD, vec3(1.0), 0.3) * spec * 0.09 * vis) * shade
+      + c * l.x * (0.35 + 0.35 * under) + mix(c, uE, 0.4) * l.y * (0.7 + 0.5 * dif);
+    float line = 1.0 - smoothstep(0.4, 1.7, d);
     if (n >= float(uIter) - 0.5) line = 1.0;
-    col = mix(col, deep(thread) * 0.35 + thread * 0.45 * min(l.x * 0.6 + l.y, 1.0), line * uLace);
+    col = mix(col, deep(uB) * 0.16 + thread * 0.02 + mix(c, thread, 0.5) * 0.4 * min(l.x * 0.4 + l.y, 1.0), line * uLace);
   }
   fragColor = vec4(col, 1.0);
 }`;
@@ -148,7 +121,7 @@ void main() {
 // circles into the middle; undoing the folds gives the exact circle it belongs to. Size is pitch.
 const CIRCLES = HEAD + `
 uniform vec4 uM0, uM1;    // the slow flow through the window: (a, b), (c, d) of a Moebius map
-uniform float uFill, uLace;
+uniform float uFill, uLace, uArms, uTwist, uSpin;
 vec2 cj(vec2 a) { return vec2(a.x, -a.y); }
 vec2 cdiv(vec2 a, vec2 b) { return cm(a, cj(b)) / max(dot(b, b), 1e-12); }
 void main() {
@@ -189,29 +162,26 @@ void main() {
   if (rr < 1.0 + 2.0 * px) {
     vec2 e = (p - cen) / rad;
     float el = length(e), n = clamp(-log2(rad) * 1.55, 0.0, 60.0), rp = rad / px;
-    vec2 l = light(n + uLevel0);
-    vec3 c = ramp(pitch(n + uLevel0)), dc = deep(c), lc = mix(dc, c, clamp(0.25 + l.x + l.y, 0.0, 1.0));
+    // size is pitch, and where it hangs in the window shifts it a little, so equal circles sing apart
+    n = max(0.0, n * 1.25 + 1.6 * (0.5 + 0.5 * sin(atan(cen.y, cen.x))) * smoothstep(0.1, 0.5, length(cen)) - 0.8);
+    vec2 l = light(n);
+    vec3 c = ramp(pitch(n)), dc = deep(c), lc = mix(dc, c, clamp(0.25 + l.x + l.y, 0.0, 1.0));
     float in0 = 1.0 - smoothstep(-0.7, 0.7, (el - 1.0) * rp);
     vec2 es = cm(e, back);
     // each circle is a small glass bowl: a gold rim, rings inside it, light at the bottom
     float h = sqrt(max(0.0, 1.0 - min(el * el, 1.0)));
     float lamp = 0.5 + 0.5 * dot(es, SUN.xy) / max(el, 1e-3) / 0.784;
-    vec3 k = dc * uFill * (0.03 + 0.07 * el * el * (1.0 - lamp) + 0.02 * h);
-    k += lc * (l.x * (0.10 + 0.55 * exp(-el * el * 2.6)) + mix(vec3(1.0), uE / max(lc, vec3(0.15)), 0.35) * l.y * (0.12 + 1.1 * exp(-el * el * 3.5)));
-    float rings = 0.0;
-    for (int i = 0; i < 2 + uZero_; i++) { float R = 0.93 - 0.045 * float(i); rings += cov((el - R) * rp, 0.55 + 0.25 * l.x) * (0.5 - 0.1 * float(i)); }
-    k += lc * uLace * rings * (0.10 + 0.8 * l.x + 0.5 * l.y);
-    // a flower that opens while the note sounds
-    float an = atan(e.y, e.x), am = 0.06 + 0.30 * clamp(l.x + 0.6 * l.y, 0.0, 1.0), R0 = 0.52;
-    for (int i = 0; i < 2 + uZero_; i++) {
-      float sg = 1.0 - 2.0 * float(i), R = R0 + sg * am * cos(6.0 * an), dR = -sg * am * 6.0 * sin(6.0 * an);
-      R = max(R, 0.05);
-      k += lc * (0.02 + 0.16 * l.x + 0.16 * l.y) * (1.0 - smoothstep(-0.7, 0.7, (el - R) * rp / sqrt(1.0 + dR * dR / (R * R)))) * smoothstep(0.0, 0.5, el);
-      k += lc * uLace * cov((el - R) * rp / sqrt(1.0 + dR * dR / (R * R)), 0.7 + 0.5 * l.x) * (0.12 + 0.9 * l.x + 0.5 * l.y);
-    }
+    // a rosette wound into every circle
+    float le = log(max(el, 1e-3)), ar = uArms * (atan(es.y, es.x) + uTwist * le + uSpin * 6.0 / (0.4 + rad));
+    float vis = (1.0 - smoothstep(0.35, 1.4, uArms * (1.0 + uTwist) / max(rp * el, 1e-3))) * smoothstep(0.0, 0.25, el) * smoothstep(1.0, 0.85, el), cw = cos(ar) * vis;
+    vec2 et = cm(vec2(uTwist, 1.0), es) / max(el * length(vec2(1.0, uTwist)), 1e-3);
+    vec3 N = normalize(vec3(es * 0.9 + et * sin(ar) * vis * 0.9, 0.25 + h));
+    float dif = max(0.0, dot(N, SUN)), under = max(0.0, dot(N.xy, vec2(0.61, -0.79)));
+    dc *= 1.0 + 0.5 * cw; lc *= 1.0 + 0.35 * cw;
+    vec3 k = dc * uFill * (0.02 + 0.10 * dif * dif + 0.20 * under * under) + mix(uD, vec3(1.0), 0.3) * pow(max(0.0, dot(N, normalize(SUN + vec3(0.0, 0.0, 1.0)))), 40.0) * 0.07;
+    k += lc * l.x * (0.05 + 0.45 * h * h * h + 0.3 * under) + mix(lc, uE, 0.35) * l.y * (0.05 + 0.7 * h * h * h + 0.4 * dif * h);
+    k += lc * uLace * cov((el - 0.90) * rp, 0.55) * (0.06 + 0.5 * l.x + 0.4 * l.y);
     k += mix(dc, lc, 0.5) * uLace * cov((el - 1.0) * rp + 1.0, 1.0 + min(1.6, rp * 0.006)) * (0.16 + 0.45 * lamp + 1.0 * l.x + 0.6 * l.y);
-    float spec = exp(-dot(es - vec2(-0.44, 0.57), es - vec2(-0.44, 0.57)) * 220.0);
-    k += mix(uD, vec3(1.0), 0.3) * spec * 0.16;
     float seen = smoothstep(0.8, 3.0, rp);
     vec3 far = dc * 0.10 + lc * (0.22 * l.x + 0.2 * l.y);
     col = mix(uBg, mix(far, mix(uBg, k, in0), seen), 1.0 - smoothstep(1.0 - 0.7 * px, 1.0 + 0.7 * px, rr));
@@ -223,12 +193,11 @@ void main() {
 
 // Where c lives: inside one bud of the Mandelbrot set, circling its heart. `per` is how many chambers meet
 // at each joint, (x, y) the heart, `r` how far from it c circles (1 = the edge, where everything unravels).
-interface Bud { per: number; x: number; y: number; r: number; size: number; eps: number }
+interface Bud { per: number; x: number; y: number; r: number; size: number }
 const BUDS: Bud[] = [
-  { per: 3, x: -0.1226, y: 0.7449, r: 0.55, size: 1.22, eps: 0.05 },
-  { per: 2, x: -1, y: 0, r: 0.6, size: 1.12, eps: 0.05 },
-  { per: 5, x: 0.3795, y: 0.3349, r: 0.5, size: 1, eps: 0.02 },
-  { per: 1, x: 0, y: 0, r: 0.9, size: 1.2, eps: 0.035 },
+  { per: 2, x: -1, y: 0, r: 0.62, size: 0.66 },
+  { per: 3, x: -0.1226, y: 0.7449, r: 0.6, size: 1 },
+  { per: 1, x: 0, y: 0, r: 0.9, size: 1.2 },
 ];
 /** Finds the c whose cycle has the given pull (lambda), starting from the last answer. */
 class Heart {
@@ -286,7 +255,7 @@ const WALK = (() => {
   return { d, N: n.map((v, i) => (v - (i === 0 || i === 6 ? ch : 0)) / sh) };
 })();
 
-const FORMS = ['Jewel', 'Cathedral', 'Spiral', 'Whirlpools', 'Rose window'];
+const FORMS = ['Cathedral', 'Spiral', 'Whirlpools', 'Rose window'];
 
 class Julia implements ArtworkInstance {
   private p: Program; private pc: Program;
@@ -325,20 +294,21 @@ class Julia implements ArtworkInstance {
     const port = this.w < this.h, small = Math.min(this.w, this.h), c = this.pal.colors.map(lin);
     const common = (p: Program, rot: number, s: number, level0: number) => {
       p.use().f('uRes', this.w, this.h).f('uView', Math.cos(rot) * s, Math.sin(rot) * s, 0, 2 / small).f('uLevel0', level0).f('uLevels', spread)
-        .f('uFill', 0.4 + 1.6 * P.fill).f('uLace', form === 4 ? 0.35 + 1.3 * P.thread : 0.25 + 0.75 * P.thread)
+        .f('uFill', 0.4 + 1.6 * P.fill).f('uLace', form === 3 ? 0.35 + 1.3 * P.thread : 0.25 + 0.75 * P.thread)
         .v3('uBg', c[0]).v3('uA', c[1]).v3('uB', c[2]).v3('uD', c[3]).v3('uE', c[4]);
       gl.uniform2fv(p.loc('uL[0]'), this.L);
       return p;
     };
     const turn = (P.turn * Math.PI) / 180, zoom = P.zoom * (f.orbit.zoom ?? 1);
-    if (form === 4) {
+    if (form === 3) {
       this.flow = (this.flow + pace * speed * 0.022) % 1;
       const d = (this.flow - 0.5) * WALK.d, ch = Math.cosh(d), sh = Math.sinh(d), m = WALK.N.map((v, i) => v * sh + (i === 0 || i === 6 ? ch : 0));
-      common(this.pc, turn + this.turn * 0.6, 1.06 / zoom, 0).f('uM0', m[0], m[1], m[2], m[3]).f('uM1', m[4], m[5], m[6], m[7]);
+      common(this.pc, turn + this.turn * 0.6, 1.06 / zoom, 0).f('uM0', m[0], m[1], m[2], m[3]).f('uM1', m[4], m[5], m[6], m[7])
+        .f('uArms', Math.round(P.arms)).f('uTwist', P.twist).f('uSpin', this.breath * 0.02);
       blit(gl, out);
       return;
     }
-    const bud = BUDS[form], dive = form === 2, arg = this.arg + P.shape * 2 * Math.PI;
+    const bud = BUDS[form], dive = form === 1, arg = this.arg + P.shape * 2 * Math.PI;
     if (this.which !== form) { this.which = form; this.heart = new Heart(bud, arg); }
     const Q = this.heart!; Q.go(bud.r, arg);
     const la = Math.log(bud.r), lx = Q.lx, ly = Q.ly;
@@ -346,23 +316,24 @@ class Julia implements ArtworkInstance {
     const qx = lx - (lx * lx - ly * ly), qy = ly - 2 * lx * ly, qq = qx * qx + qy * qy, bx = (Q.bx * qx + Q.by * qy) / qq, by = (Q.by * qx - Q.bx * qy) / qq;
     // the two fixed points; the outer one is where the ends of the figure lie, the inner one where the chambers meet
     const a = 1 - 4 * Q.cx, b = -4 * Q.cy, m = Math.hypot(a, b), sr = Math.sqrt((m + a) / 2), si = (b < 0 ? -1 : 1) * Math.sqrt(Math.max(0, (m - a) / 2));
-    const inner: [number, number] = [(1 - sr) / 2, -si / 2], outer: [number, number] = [(1 + sr) / 2, si / 2], A = 0.5 / -la;
-    let s = bud.size / zoom, rot: number, level0 = -bud.per * A * 0.6, off = 1;
+    const inner: [number, number] = [(1 - sr) / 2, -si / 2], outer: [number, number] = [(1 + sr) / 2, si / 2];
+    let s = bud.size / zoom, rot: number, level0 = 0, off = 1;
     if (dive) {
       const mag = 2 * Math.hypot(...inner), ang = Math.atan2(inner[1], inner[0]);
       off = 0; this.zoomS *= Math.exp(-pace * speed * 0.10);
       // one level deeper looks the same, so the dive never ends
       while (this.zoomS < 1e-3) { this.zoomS *= mag; this.zoomR += ang; }
-      s = this.zoomS * 14; rot = this.zoomR + this.turn; level0 = Math.log(0.55 / s) / Math.log(mag) - 6; s /= zoom;
+      s = this.zoomS * 14; rot = this.zoomR + this.turn; level0 = Math.log(0.55 / s) / Math.log(mag); s /= zoom;
     } else rot = Math.atan2(outer[1], outer[0]) + 0.12 * Math.sin(this.turn * 2.1);
     rot += turn + (port && !dive ? Math.PI / 2 : 0);
-    // where the crossing at 0 lies, for the whirlpools
-    let zx = 0, zy = 0, n = 0; while (n < 400 && Math.hypot(zx - Q.zx, zy - Q.zy) > bud.eps) { const t = zx * zx - zy * zy + Q.cx; zy = 2 * zx * zy + Q.cy; zx = t; n++; }
-    const ux = zx - Q.zx, uy = zy - Q.zy, kx = 1 + bx * ux - by * uy, ky = bx * uy + by * ux, cross = n + 1 - Math.log((Math.hypot(ux, uy) * Math.hypot(kx, ky)) / bud.eps + 1e-12) / la;
+    // K at the crossing 0, where two eyes share their pull
+    const w0 = Math.hypot(Q.zx, Q.zy), eps = 0.07 * w0;
+    let zx = 0, zy = 0, n = 0; while (n < 400 && Math.hypot(zx - Q.zx, zy - Q.zy) > eps) { const t = zx * zx - zy * zy + Q.cx; zy = 2 * zx * zy + Q.cy; zx = t; n++; }
+    const ux = zx - Q.zx, uy = zy - Q.zy, kx = 1 + bx * ux - by * uy, ky = bx * uy + by * ux, cross = Math.hypot(ux, uy) * Math.hypot(kx, ky) * Math.exp(-la * n / bud.per);
     const o = dive ? inner : outer;
-    common(this.p, rot, s, level0).f('uFix', o[0], o[1]).f('uLam', 2 * o[0], 2 * o[1]).f('uOff', o[0] * off, o[1] * off).f('uC', Q.cx, Q.cy)
-      .f('uW0', Q.zx, Q.zy).f('uBend', bx, by).f('uK', la, Math.atan2(ly, lx), bud.eps, cross).f('uPer', bud.per).i('uIter', dive ? 170 : form === 3 ? 180 : 110)
-      .f('uForm', dive ? 2 : form === 3 ? 1 : 0).f('uRelief', 0.3 + 1.4 * P.relief).f('uArms', Math.round(P.arms)).f('uSpin', this.breath * 0.03)
+    common(this.p, rot, s, level0).f('uFix', o[0], o[1]).f('uLam', 2 * o[0], 2 * o[1]).f('uOff', o[0] * off, o[1] * off)
+      .f('uW0', Q.zx, Q.zy).f('uBend', bx, by).f('uK', la, Math.atan2(ly, lx), eps, cross).f('uPer', bud.per).i('uIter', dive ? 170 : form === 2 ? 180 : 110)
+      .f('uRelief', 0.2 + 1.6 * P.relief).f('uArms', Math.round(P.arms)).f('uTwist', P.twist).f('uSpin', this.breath * 0.03).f('uOut', dive ? level0 + 3 : 0)
       .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
     blit(gl, out);
   }
@@ -375,24 +346,24 @@ export const julia: ArtworkDef = {
   blurb: 'A Julia set drawn in pearls and fine thread, slowly unfolding. Bass lights the big outer pieces and highs the finest lace; a struck note sends light inward along the arms.',
   palettes, roles: ['Background', 'Outer (bass)', 'Middle', 'Inner (highs)', 'Struck'], tint: 2,
   controls: [
-    { id: 'form', label: 'Form', hint: 'What is drawn', min: 0, max: 4, step: 1, default: 0, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
-    { id: 'shape', label: 'Shape', hint: 'Which of the endless shapes you see. It keeps changing slowly from there', min: 0, max: 1, step: 0.001, default: 0.2, when: is(0, 1, 2, 3) },
+    { id: 'form', label: 'Form', hint: 'What is drawn', min: 0, max: 3, step: 1, default: 2, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
+    { id: 'shape', label: 'Shape', hint: 'Which of the endless shapes you see. It keeps changing slowly from there', min: 0, max: 1, step: 0.001, default: 0.38, when: is(0, 1, 2) },
     { id: 'change', label: 'Change', hint: 'How fast the shape unfolds', min: 0, max: 1, step: 0.01, default: 0.45 },
-    { id: 'relief', label: 'Relief', hint: 'How round the stones are cut', min: 0, max: 1, step: 0.01, default: 0.5, when: is(0, 1, 2, 3) },
-    { id: 'arms', label: 'Arms', hint: 'How many arms each whirlpool has', min: 2, max: 14, step: 1, default: 8, when: is(3) },
+    { id: 'relief', label: 'Relief', hint: 'How deep the arms are cut', min: 0, max: 1, step: 0.01, default: 0.5, when: is(0, 1, 2) },
+    { id: 'arms', label: 'Arms', hint: 'How many arms wind into each eye', min: 2, max: 14, step: 1, default: 8 },
+    { id: 'twist', label: 'Twist', hint: 'How tightly the arms wind: straight petals at one end, long spirals at the other', min: 0, max: 4, step: 0.01, default: 2.2 },
     { id: 'thread', label: 'Thread', hint: 'How bright the fine outlines are', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'fill', label: 'Color', hint: 'How much color the stones keep while they are silent', min: 0, max: 1, step: 0.01, default: 0.4 },
-    { id: 'depth', label: 'Depth', hint: 'How deep into the small stones the high notes reach', min: 0, max: 1, step: 0.01, default: 0.45, when: is(0, 1, 2, 4) },
+    { id: 'fill', label: 'Color', hint: 'How much color the stones keep while they are silent', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'depth', label: 'Depth', hint: 'How deep into the small stones the high notes reach', min: 0, max: 1, step: 0.01, default: 0.45, when: is(3) },
     { id: 'zoom', label: 'Zoom', hint: 'Closer or farther away', min: 0.75, max: 2.2, step: 0.01, default: 1, group: 'camera' },
     { id: 'turn', label: 'Turn', hint: 'Turns the picture', min: -180, max: 180, step: 1, default: 0, group: 'camera', format: (v) => Math.round(v) + '°' },
   ],
   finish: { grain: 0.035, bloom: 0.1, vignette: 0.2, lift: [0.002, 0.002, 0.003], gain: [1, 1, 1], gamma: 1, saturation: 1.05 },
   create: (ctx) => new Julia(ctx, palettes[0]),
   variants: [
-    { name: 'Jewel', params: { form: 0, shape: 0.2 }, palette: 'lacquer' },
-    { name: 'Spiral', params: { form: 2, shape: 0.4 }, palette: 'peacock' },
-    { name: 'Whirlpools', params: { form: 3, shape: 0.38 }, palette: 'moonstone' },
-    { name: 'Cathedral', params: { form: 1, shape: 0.25 }, palette: 'garnet' },
-    { name: 'Rose window', params: { form: 4 }, palette: 'amethyst' },
+    { name: 'Whirlpools', params: { form: 2, shape: 0.38 }, palette: 'amethyst' },
+    { name: 'Spiral', params: { form: 1, shape: 0.4, arms: 5, twist: 1.2 }, palette: 'peacock' },
+    { name: 'Cathedral', params: { form: 0, shape: 0.25, arms: 12, twist: 0 }, palette: 'ivory' },
+    { name: 'Rose window', params: { form: 3, arms: 6, twist: 1 }, palette: 'lacquer' },
   ],
 };
