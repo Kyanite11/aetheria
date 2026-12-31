@@ -8,11 +8,12 @@
 // Curves have no buffers: the vertex shader works out its point from
 // gl_VertexID and gl_InstanceID.
 
-import { PRELUDE, type GL, type Program } from '../../gl/core';
+import { PRELUDE, Target, type GL, type Program } from '../../gl/core';
+import type { ArtContext } from '../types';
 import { TRAIL_GLSL } from './hear';
 
-/** `extra` holds uniforms and helpers; it must define curve() and ink(). */
-export function wireVert(extra: string) {
+/** `extra` holds uniforms and helpers; it must define curve() and ink(). `flat`: curve() already gives frame coordinates. */
+export function wireVert(extra: string, flat = false) {
   return `#version 300 es
 precision highp float;
 uniform highp int uZero_;
@@ -24,6 +25,7 @@ out vec3 vEdge; // across in pixels, half width in pixels, coverage of very thin
 ${TRAIL_GLSL}
 ${extra}
 vec3 look(vec3 p) {
+${flat ? '  return p;' : ''}
   vec3 q = uTurn * p;
   float s = 3.2 / max(3.2 - q.z, 0.6);
   return vec3(uCentre + q.xy * uSize * s, q.z);
@@ -70,6 +72,31 @@ export class Wires {
     gl.bindVertexArray(null);
   }
   dispose() { this.gl.deleteVertexArray(this.vao); }
+}
+
+/**
+ * A sheet to draw the lines on, then laid over their echo with the brightest winning:
+ * the light is the same at every frame rate and a slow frame never flickers.
+ */
+export class Sheet {
+  private t: Target | null = null;
+  private p: Program;
+  constructor(private ctx: ArtContext, name: string) {
+    this.p = ctx.program(name + '.lay', PRELUDE + `uniform sampler2D uSrc; void main() { fragColor = vec4(texture(uSrc, vUv).rgb, 1.0); }`);
+  }
+  resize(w: number, h: number) {
+    if (this.t && this.t.w === w && this.t.h === h) return;
+    this.t?.dispose(); this.t = new Target(this.ctx.gl, w, h, this.ctx.caps.floatRT);
+  }
+  begin() { this.t!.clear(); }
+  lay(onto: Target) {
+    const gl = this.ctx.gl;
+    onto.bind(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.blendEquation(gl.MAX);
+    this.p.use().tex('uSrc', this.t!.tex);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.blendEquation(gl.FUNC_ADD);
+  }
+  dispose() { this.t?.dispose(); }
 }
 
 /** Yaw about the vertical, then pitch toward the viewer, as a column-major mat3. */

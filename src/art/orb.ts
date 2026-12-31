@@ -6,12 +6,12 @@
 // Every form is a GLSL function (where does curve c run at u?), so each
 // sculpture is one draw call and perfectly smooth at any size.
 
-import { PRELUDE, Target, type Program } from '../gl/core';
+import type { Program } from '../gl/core';
 import type { ArtContext, ArtworkDef, Frame, Palette } from './types';
 import { FlowArt, type Warp } from './lib/flow';
 import { Hear } from './lib/hear';
 import { Echo } from './lib/echo';
-import { WIRE_FRAG, Wires, turn, wireVert } from './lib/wires';
+import { Sheet, WIRE_FRAG, Wires, turn, wireVert } from './lib/orbwires';
 
 const palettes: Palette[] = [
   // background, south (bass), north (treble)
@@ -193,27 +193,25 @@ vec4 ink(float c, float u, vec3 p, float z) {
   vec2 m = trail(v, ago);
   return vec4(tone(v, m.y) * (0.08 + 0.92 * n * n) * (0.15 + 0.55 * m.x + 0.7 * m.y), 0.75 + 0.55 * m.y);
 }` },
-  { // hundreds of filaments with a seed of light at the tip, wound like a sunflower from the low pole to the high one
-    name: 'Dandelion', seg: 40, count: 1100, width: 0.6, glow: 0.2, gain: 1, glsl: `
+  { // a band with a single side: low notes along its middle, high notes along its edge, running all the way round
+    name: 'Mobius', seg: 420, count: 45, width: 0.78, glow: 0.22, gain: 1, glsl: `
 vec3 curve(float c, float u) {
-  float v = (c + 0.5) / 1100.0, y = v * 2.0 - 1.0, q = sqrt(max(1.0 - y * y, 0.0)), a = c * 2.39996323;
-  vec3 n = vec3(cos(a) * q, y, sin(a) * q);
-  vec2 m = trail(v, 0.02 + 0.12 * tri(a / (2.0 * PI)));
-  float len = 0.8 + uAmt * (0.42 * m.x + 0.14 * m.y + 0.05 * swell(v)) + 0.03 * sin(c * 7.1);
-  vec3 sway = vec3(sin(uTime * 0.5 + y * 3.0), 0.0, cos(uTime * 0.43 + y * 2.0)) * 0.05;
-  u = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u);   // most steps near the seed, so it is round
-  return n * mix(0.2, len, u) + sway * u * u;
+  float s = (c - 22.0) / 22.0, t = u * 2.0 * PI, v = abs(s), ago = (1.0 - tri(u + 0.5)) * 1.9;
+  vec2 m = trail(v, ago);
+  float h = t * 0.5 + uTime * 0.16;
+  vec3 o = vec3(cos(t), 0.0, sin(t)), across = o * cos(h) + vec3(0.0, 1.0, 0.0) * sin(h);
+  vec3 n = vec3(0.0, 1.0, 0.0) * cos(h) - o * sin(h);
+  float lift = uAmt * (0.2 * m.x + 0.1 * m.y);
+  // the two halves of a loop are one thread, so it lifts to opposite sides where they meet
+  return o * 0.92 + across * s * 0.42 + n * lift * smoothstep(0.0, 0.2, v) * sign(s);
 }
 vec4 ink(float c, float u, vec3 p, float z) {
-  float v = (c + 0.5) / 1100.0, n = near(z);
-  u = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u);
-  vec2 m = trail(v, 0.02 + 0.3 * (1.0 - u));
-  float b = (u - 0.93) / 0.07, tip = sqrt(max(1.0 - b * b, 0.0));
-  return vec4(tone(v, m.y) * (0.06 + 0.94 * n * n) * (0.02 + 0.08 * u * u + 0.16 * (m.x + m.y) * u * u + step(0.001, tip) * (0.2 + 0.7 * m.x + 0.8 * m.y)) * smoothstep(0.0, 0.3, u), tip > 0.0 ? 0.3 + tip * (1.8 + 1.5 * m.y) : 0.6);
+  float s = (c - 22.0) / 22.0, v = abs(s), ago = (1.0 - tri(u + 0.5)) * 1.9, n = 0.12 + 0.88 * near(z);
+  vec2 m = trail(v, ago);
+  return vec4(tone(v, m.y) * n * n * (0.17 + 0.6 * m.x + 0.75 * m.y), 0.78 + 0.55 * m.y);
 }` },
 ];
 
-const COPY = PRELUDE + `uniform sampler2D uSrc; void main() { fragColor = vec4(texture(uSrc, vUv).rgb, 1.0); }`;
 const DROPS = 12;
 
 class Orb extends FlowArt {
@@ -226,13 +224,12 @@ class Orb extends FlowArt {
   private m = new Float32Array(9);
   private drops = new Float32Array(DROPS * 4);
   private form = 2;
-  private layer: Target | null = null;
-  private pCopy: Program;
+  private sheet: Sheet;
   constructor(ctx: ArtContext) {
     super(ctx, 'orb', palettes[0], 64);
     this.echo = new Echo(ctx.gl, 256);
     this.wires = new Wires(ctx.gl);
-    this.pCopy = ctx.program('orb.copy', COPY);
+    this.sheet = new Sheet(ctx, 'orb');
     this.prog = FORMS.map((k) => ctx.program('orb.' + k.name, WIRE_FRAG, wireVert(COMMON + k.glsl)));
     // where each pitch falls on the Tide: spread evenly over the ball, low notes south, high notes north
     for (let i = 0; i < DROPS; i++) {
@@ -241,7 +238,7 @@ class Orb extends FlowArt {
     }
   }
   resize(w: number, h: number, pxPerCss: number) {
-    if (w !== this.w || h !== this.h) { this.layer?.dispose(); this.layer = new Target(this.ctx.gl, w, h, this.ctx.caps.floatRT); }
+    this.sheet.resize(w, h);
     super.resize(w, h, pxPerCss);
   }
   private keep(f: Frame) { return 0.0003 + 0.008 * (f.params.trail ?? 0.4); }
@@ -273,17 +270,11 @@ class Orb extends FlowArt {
     const gl = this.ctx.gl, um = p.loc('uTurn'), ud = p.loc('uDrop[0]');
     if (um) gl.uniformMatrix3fv(um, false, this.m);
     if (ud) gl.uniform4fv(ud, this.drops);
-    // the wires are drawn on their own sheet and laid over their echo, brightest wins:
-    // so the light is the same at every frame rate and a slow frame never flickers
-    this.layer!.clear();
+    this.sheet.begin();
     this.wires.draw(p, F.seg, F.count);
-    this.fb.read.bind();
-    gl.blendEquation(gl.MAX);
-    this.pCopy.use().tex('uSrc', this.layer!.tex);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.blendEquation(gl.FUNC_ADD);
+    this.sheet.lay(this.fb.read);
   }
-  dispose() { super.dispose(); this.layer?.dispose(); this.echo.dispose(); this.wires.dispose(); }
+  dispose() { super.dispose(); this.sheet.dispose(); this.echo.dispose(); this.wires.dispose(); }
 }
 
 export const orb: ArtworkDef = {
@@ -310,10 +301,10 @@ export const orb: ArtworkDef = {
     { name: 'Spiral Shell', params: { form: 2, size: 0.95, trail: 0.5 }, palette: 'orchid' },
     { name: 'Classic Globe', params: { form: 0, size: 1.0, trail: 0.4 }, palette: 'ember' },
     { name: 'Tide', params: { form: 4, size: 1.1, trail: 0.2 }, palette: 'dusk' },
-    { name: 'Lantern', params: { form: 5, size: 1.05, trail: 0.4 }, palette: 'lagoon' },
+    { name: 'Lantern', params: { form: 5, size: 1.0, trail: 0.4 }, palette: 'lagoon' },
     { name: 'Gyroscope', params: { form: 1, size: 1.0, trail: 0.4 }, palette: 'glacier' },
     { name: 'Harmonic Torus', params: { form: 3, size: 1.05, trail: 0.5 }, palette: 'gold' },
     { name: 'Knot', params: { form: 6, size: 1.0, trail: 0.4 }, palette: 'dusk' },
-    { name: 'Dandelion', params: { form: 7, size: 1.05, trail: 0.3 }, palette: 'gold' },
+    { name: 'Mobius', params: { form: 7, size: 1.05, trail: 0.4 }, palette: 'glacier' },
   ],
 };
