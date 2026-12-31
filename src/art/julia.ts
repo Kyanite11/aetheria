@@ -58,6 +58,7 @@ uniform vec2 uW0, uBend;             // the point everything inside falls toward
 uniform vec4 uK;                     // log|lambda| (negative), its angle, trap radius, |K| at the crossing 0
 uniform int uIter;
 uniform float uPer, uFill, uLace, uRelief, uArms, uTwist, uSpin, uOut;
+uniform vec2 uCalm;                  // rest, and a slow clock for the light that keeps wandering then
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uRes) * uView.w;
   vec2 w = cm(p, uView.xy) - uOff;      // measured from a fixed point, so a deep zoom keeps its precision
@@ -98,13 +99,14 @@ void main() {
     vec2 l = vec2(0.0);
     for (int i = 0; i < 5 + uZero_; i++) { float o = (float(i) - 2.0) / 4.0; l += trail(q + o * 0.06, max(0.0, ago + 0.26 * o)); }
     l = vec2(l.x * 0.2, l.y * l.y * 0.06) * exp(-far * 0.3);
+    float cw0 = 0.5 + 0.5 * cos(a + far * 1.3 - uCalm.y * 0.5); l.x += uCalm.x * 0.20 * cw0 * cw0 * cw0 * exp(-far * 0.25);
     vec3 c = ramp(q), dc = deep(c);
     // the arms, cut round; they melt into one tone where they get too fine to draw
     float vis = 1.0 - smoothstep(0.35, 1.4, uArms * length(vec2(1.0, uTwist)) * gk * px), sw = sin(uArms * a), cw = cos(uArms * a);
     vec2 et = vec2(-e.y, e.x) + uTwist * e; et /= length(et);
     vec3 N = normalize(vec3(et * sw * 1.5 * uRelief * vis, 1.0));
     dc *= 1.0 + 0.7 * cw * vis; c *= 1.0 + 0.45 * cw * vis;
-    float dif = max(0.0, dot(N, SUN)), spec = pow(max(0.0, dot(N, normalize(SUN + vec3(0.0, 0.0, 1.0)))), 40.0);
+    float dif = max(0.0, dot(N, SUN)), spec = pow(max(0.0, dot(N, normalize(SUN + vec3(0.0, 0.0, 1.0)))), 24.0);
     float under = max(0.0, dot(N.xy, vec2(0.61, -0.79)));      // light gathers on the side away from the lamp, as in amber
     // deep in the eyes, and toward the outline, the stone gets darker
     float shade = (0.35 + 0.65 * smoothstep(-3.0, -0.3, lr)) * mix(0.2, 1.0, smoothstep(1.5, 30.0, d));
@@ -164,7 +166,7 @@ void main() {
     float el = length(e), n = clamp(-log2(rad) * 1.55, 0.0, 60.0), rp = rad / px;
     // size is pitch, and where it hangs in the window shifts it a little, so equal circles sing apart
     n = max(0.0, n * 1.25 + 1.6 * (0.5 + 0.5 * sin(atan(cen.y, cen.x))) * smoothstep(0.1, 0.5, length(cen)) - 0.8);
-    vec2 l = light(n);
+    vec2 l = light(n) * (1.0 - 0.45 * smoothstep(0.35, 0.9, rad));   // the largest circles shine more softly
     vec3 c = ramp(pitch(n)), dc = deep(c), lc = mix(dc, c, clamp(0.25 + l.x + l.y, 0.0, 1.0));
     float in0 = 1.0 - smoothstep(-0.7, 0.7, (el - 1.0) * rp);
     vec2 es = cm(e, back);
@@ -179,7 +181,7 @@ void main() {
     float dif = max(0.0, dot(N, SUN)), under = max(0.0, dot(N.xy, vec2(0.61, -0.79)));
     dc *= 1.0 + 0.5 * cw; lc *= 1.0 + 0.35 * cw;
     vec3 k = dc * uFill * (0.02 + 0.10 * dif * dif + 0.20 * under * under) + mix(uD, vec3(1.0), 0.3) * pow(max(0.0, dot(N, normalize(SUN + vec3(0.0, 0.0, 1.0)))), 40.0) * 0.07;
-    k += lc * l.x * (0.05 + 0.45 * h * h * h + 0.3 * under) + mix(lc, uE, 0.35) * l.y * (0.05 + 0.7 * h * h * h + 0.4 * dif * h);
+    k += lc * l.x * 0.75 * (0.05 + 0.45 * h * h * h + 0.3 * under) + mix(lc, uE, 0.35) * l.y * (0.05 + 0.7 * h * h * h + 0.4 * dif * h);
     k += lc * uLace * cov((el - 0.90) * rp, 0.55) * (0.06 + 0.5 * l.x + 0.4 * l.y);
     k += mix(dc, lc, 0.5) * uLace * cov((el - 1.0) * rp + 1.0, 1.0 + min(1.6, rp * 0.006)) * (0.16 + 0.45 * lamp + 1.0 * l.x + 0.6 * l.y);
     float seen = smoothstep(0.8, 3.0, rp);
@@ -272,7 +274,7 @@ class Julia implements ArtworkInstance {
   render(f: Frame, out: Target) {
     const H = this.hear, P = f.params, gl = this.ctx.gl, rest = f.rest ?? 0; H.update(f); this.trail.push(H, f.realDt);
     const form = Math.round(P.form), pace = (0.45 + 0.9 * H.energy) * (1 - 0.4 * rest) * f.dt, speed = 0.15 + 1.7 * P.change;
-    this.arg += pace * speed * 0.035; this.turn += pace * 0.012; this.breath += f.dt;
+    this.arg += pace * speed * 0.018; this.turn += pace * 0.012; this.breath += f.dt;
     const spread = 3 + 7 * P.depth;
     // struck notes light their level, and the light runs on inward
     const go = 6 * f.dt, die = Math.exp(-f.dt / 0.8), W = this.W, N = this.W2;
@@ -302,12 +304,12 @@ class Julia implements ArtworkInstance {
     if (form === 2) {
       this.flow = (this.flow + pace * speed * 0.022) % 1;
       const d = (this.flow - 0.5) * WALK.d, ch = Math.cosh(d), sh = Math.sinh(d), m = WALK.N.map((v, i) => v * sh + (i === 0 || i === 6 ? ch : 0));
-      common(this.pc, turn + this.turn * 0.6, 1.06 / zoom, 0).f('uM0', m[0], m[1], m[2], m[3]).f('uM1', m[4], m[5], m[6], m[7])
+      common(this.pc, turn + this.turn * 0.6, 1.06 / Math.sqrt(zoom), 0).f('uM0', m[0], m[1], m[2], m[3]).f('uM1', m[4], m[5], m[6], m[7])
         .f('uArms', Math.round(P.arms)).f('uTwist', P.twist).f('uSpin', this.breath * 0.02);
       blit(gl, out);
       return;
     }
-    const bud = BUDS[form], dive = form === 0, arg = this.arg + P.shape * 2 * Math.PI;
+    const bud = BUDS[form], dive = form === 0, arg = Math.PI - 2.15 * Math.cos(this.arg + P.shape * Math.PI); // there and back, easing at both ends, never near the plain round shapes
     if (this.which !== form) { this.which = form; this.heart = new Heart(bud, arg); }
     const Q = this.heart!; Q.go(bud.r, arg);
     const la = Math.log(bud.r), lx = Q.lx, ly = Q.ly;
@@ -333,7 +335,7 @@ class Julia implements ArtworkInstance {
     common(this.p, rot, s, level0).f('uFix', o[0], o[1]).f('uLam', 2 * o[0], 2 * o[1]).f('uOff', o[0] * off, o[1] * off)
       .f('uW0', Q.zx, Q.zy).f('uBend', bx, by).f('uK', la, Math.atan2(ly, lx), eps, cross).f('uPer', bud.per).i('uIter', dive ? 170 : 180)
       .f('uRelief', 0.2 + 1.6 * P.relief).f('uArms', Math.round(P.arms)).f('uTwist', P.twist).f('uSpin', this.breath * 0.03).f('uOut', dive ? level0 + 3 : 0)
-      .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
+      .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head).f('uCalm', rest, this.breath);
     blit(gl, out);
   }
   dispose() { this.trail.dispose(); }
@@ -360,7 +362,7 @@ export const julia: ArtworkDef = {
   finish: { grain: 0.035, bloom: 0.1, vignette: 0.2, lift: [0.002, 0.002, 0.003], gain: [1, 1, 1], gamma: 1, saturation: 1.05 },
   create: (ctx) => new Julia(ctx, palettes[0]),
   variants: [
-    { name: 'Whirlpools', params: { form: 1, shape: 0.38 }, palette: 'amethyst' },
+    { name: 'Whirlpools', params: { form: 1, shape: 0.39 }, palette: 'amethyst' },
     { name: 'Spiral', params: { form: 0, shape: 0.4, arms: 5, twist: 1.2 }, palette: 'peacock' },
     { name: 'Rose window', params: { form: 2, arms: 6, twist: 1 }, palette: 'lacquer' },
     { name: 'Marble', params: { form: 1, shape: 0.64, arms: 5, twist: 3.4, zoom: 2.5, relief: 0.7 }, palette: 'moonstone' },

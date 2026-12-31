@@ -119,18 +119,20 @@ class Lava implements ArtworkInstance {
       this.pg[i] = env(this.pg[i], 0.2 * H.at(pi) + 0.5 * H.hitAt(pi) * H.hitAt(pi), rdt, 0.07, 0.8);
       const L = this.pl[i], u = (i + 0.5) / pools, sw = Math.sin(this.t * 0.33 + i * 2.1), glow = 0.10 + this.pg[i];
       if (form === 1) put((u - 0.5) * 0.62 + 0.04 * sw, -1.16 + 0.05 * sw + 0.30 * L, 0.42 * (0.9 + 0.12 * P.wax), glow, 0, 1, 0, 0.05);
-      else if (form === 4) { const w = u * 2 * Math.PI + this.t * 0.05, r = 0.10 + 0.17 * L; put(Math.cos(w) * r, Math.sin(w) * r, 0.25 * size, glow, Math.cos(w), Math.sin(w), 0, 0.04 + 0.1 * u); }
+      else if (form === 4) { const w = u * 2 * Math.PI + this.t * 0.05, r = (0.08 + 0.17 * L) * (port ? 0.6 : 1); put(Math.cos(w) * r, Math.sin(w) * r, 0.22 * size, glow, Math.cos(w), Math.sin(w), 0, 0.04 + 0.1 * u); }
       else { const top = form === 5 ? -1 : 1; put((u * 2 - 1) * (a + 0.1) + 0.06 * sw, top * (-1.27 + 0.05 * sw + 0.40 * L), 0.50 * (port ? 0.62 : 1), glow, 0, 1, 0, 0.02 + 0.10 * u); }
     }
     for (let i = 0; i < n; i++) {
       const r1 = fr(i * 0.61803 + 0.13), r2 = fr(i * 0.41421 + 0.37), u = (i + 0.5) / n, x0 = 0.04 + 0.94 * u, pi = pools ? 0.17 + 0.81 * u : x0; // the lowest notes belong to the big wax
       // a pitch that never rests stops surprising its blob, so it can cool and come back down
-      const raw = Math.min(1, Math.max(0, H.hitAt(pi) - 0.16 - 0.6 * mh) * 1.9), hit = Math.max(0, raw - 0.95 * this.used[i]), sp = H.at(pi) * (1 - this.used[i]);
+      const raw = Math.min(1, Math.max(0, H.hitAt(pi) - 0.16 - 0.6 * mh) * 1.9), hit = Math.max(0, raw - 0.85 * this.used[i]), sp = H.at(pi) * (1 - this.used[i]);
       this.used[i] = env(this.used[i], raw, rdt, 3, 5);
       this.g[i] = env(this.g[i], Math.max(1.05 * hit + 0.25 * raw, 0.32 * sp), rdt, 0.045, 0.75);
       // warm wax is lighter than the liquid, cool wax heavier; a little lamp heat at the bottom keeps it going in silence
-      const h = this.h[i], lamp = (h < 0.2 ? 0.20 + 0.25 * r2 : 0.06) * (0.7 + 0.7 * rest);
-      this.T[i] = Math.min(1.25, this.T[i] + dt * (hit * 4.6 * heatUp * Math.max(0.1, 1 - h) + 0.10 * sp * heatUp + lamp - this.T[i] * (0.36 + 0.95 * h)));
+      const h = this.h[i], lamp = (h < 0.2 ? 0.30 + 0.25 * r2 : 0.05) * (0.7 + 0.7 * rest);
+      // rising wax keeps its warmth; up at the top it cools, and then it sinks all the way
+      const loss = 0.17 + 1.6 * Math.max(0, h - 0.45 - 0.3 * r1) + (this.v[i] < 0 ? 0.35 : 0) + (h < 0.12 ? 0.25 : 0);
+      this.T[i] = Math.min(1.1, this.T[i] + dt * (hit * 4 * heatUp * Math.max(0.15, 1.1 - 0.85 * h) + 0.12 * sp * heatUp + lamp - this.T[i] * loss));
       const up = this.T[i] - 0.42, want = up > 0 ? Math.min(0.42, up * 0.6) * Math.min(1, (1.02 - h) * 4) : Math.max(-0.17, up * 0.5) * Math.min(1, (h + 0.02) * 5);
       this.v[i] = env(this.v[i], want, dt, 0.28, 0.6); this.h[i] = Math.min(1.05, Math.max(-0.05, h + this.v[i] * dt));
       const st = Math.max(-0.12, Math.min(0.8, this.v[i] * 2.4)), sway = Math.sin(this.t * (0.21 + 0.13 * r1) + i * 1.7) * 0.5 + Math.sin(this.t * 0.13 + i * 4.1) * 0.5;
@@ -147,7 +149,7 @@ class Lava implements ArtworkInstance {
       } else if (form === 3) put((r1 * 2 - 1) * (a - 0.06) + 0.05 * sway, -1.0 + 1.9 * hh, r * 0.62, glow, 0, 1, st, hue);
       else if (form === 4) {
         // out from the middle instead of up; pitch runs around, low at the bottom on both sides meeting high at the top
-        const side = i % 2 ? 1 : -1, w = -Math.PI / 2 + side * Math.PI * (0.03 + 0.94 * u) + 0.05 * sway, R = 0.20 + (Math.min(1, port ? a * 0.98 : 1) - 0.30) * Math.max(0, hh) * 0.95;
+        const side = i % 2 ? 1 : -1, w = -Math.PI / 2 + side * Math.PI * (0.03 + 0.94 * u) + 0.05 * sway, R = (port ? 0.13 : 0.24) + (Math.min(1, port ? a * 0.98 : 1) - (port ? 0.18 : 0.34)) * Math.max(0, hh) * 0.95;
         put(Math.cos(w) * R, Math.sin(w) * R, r * 0.72, glow, Math.cos(w), Math.sin(w), st, hue);
       } else put((x0 * 2 - 1) * (a - 0.12) + 0.03 * sway, 1.02 - 1.6 * hh, r * 0.85, glow, 0, -1, 0.2 + 1.3 * Math.max(0, hh) + Math.max(0, st), hue);
     }
