@@ -308,7 +308,7 @@ void main() {
   vec3 T = vec3(1.0 - F), d = refract(rd, nb, 0.647);
   vec3 sigR = -log(clamp(uRootCol, 0.02, 0.98)), sigT = -log(clamp(uTipCol, 0.02, 0.98));
   if (vM.z < 0.0) { sigR += vec3(0.42, 0.47, 0.5); sigT += vec3(0.42, 0.47, 0.5); }  // the big one is deep and a little smoky
-  float dens = mix(0.95, 0.3, uClear), milkK = mix(1.5, 0.08, uClear) * (0.7 + 0.6 * seed) * (1.0 + abs(vM.z) * 0.5);
+  float dens = mix(0.95, 0.3, uClear), milkK = mix(1.5, 0.08, uClear) * (0.7 + 0.6 * seed) * (vM.z < 0.0 ? 0.45 : 1.0 + vM.z * 0.5);
   vec3 glowC = mix(uGlowA, uGlowB, vS.z), amb = 0.2 * uSky + 0.07 * uKeyCol;
   // one cloudy veil per crystal, a healed fracture
   vec3 vn = normalize(vec3(hash1(seed) - 0.5, hash1(seed + 1.7) - 0.5, 0.9 * hash1(seed + 3.1) + 0.15));
@@ -382,6 +382,8 @@ void main() {
   // dark where they grow out of the ground
   float root = smoothstep(0.0, 0.32, hs * lenW * uCrowd * 1.5);
   col *= 0.25 + 0.75 * root;
+  // in the cave they melt into the rock they come out of
+  if (uNear > 0.0) col = mix(mix(uRootCol, uTipCol, 0.65) * 0.07 * gSide + mix(uTipCol, glowC, 0.15) * spill * 0.625, col, smoothstep(0.0, 0.34, hs * lenW - 1.1 * vRoot.w - 0.02));
   if (uNear > 0.0) col = mix(uHaze * 0.7, col, smoothstep(0.3, 1.1, dist * vRoot.w));
   col = mix(uHaze, col, exp(-uHazeK * max(0.0, dist * vRoot.w - 0.8)));
   fragColor = vec4(max(col, 0.0), 1.0);

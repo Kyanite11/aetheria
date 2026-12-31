@@ -200,8 +200,13 @@ function cave(b: Bed) {
     b.add([-n[0] * (r + sink), -n[1] * (r + sink), z], b.tilt([n[0], n[1], 0.25], 0.13), { R: thick * f, len: 0.5 * f + sink, pitch: x, up: n, delay: rng.next() * 0.05, ...k });
   };
   b.sheet(72, 90, (u, v) => { const a = u * TAU, z = -v * RUN, r = wall(a, z) * 1.01; return [[Math.cos(a) * r, Math.sin(a) * r, z], [-Math.cos(a), -Math.sin(a), 0], around(a), -1]; });
-  for (let i = 0; i < 620; i++) add(i * G, -RUN * ((i * 0.7549) % 1), rng.range(0.55, 1.1) * (rng.chance(0.12) ? 1.5 : 1), 0.09, { rank: rng.next() * 0.85, reach: 0.9 });
-  for (let i = 0; i < 2700; i++) add(i * G + 0.5, -RUN * ((i * 0.7549 + 0.31) % 1), rng.range(0.2, 0.46), 0.19, { rank: rng.next() * 0.5, lead: 0.5, reach: 0.4, pale: 0.3 });
+  // each big one stands in a collar of small ones
+  for (let i = 0; i < 560; i++) {
+    const a = i * G, z = -RUN * ((i * 0.7549) % 1), s = rng.range(0.55, 1.1) * (rng.chance(0.12) ? 1.4 : 1), rank = rng.next() * 0.85;
+    add(a, z, s, 0.09, { rank, reach: 0.9 });
+    for (let k = 0; k < 3; k++) { const q = (k + rng.next() * 0.7) / 3 * TAU, d = 0.115 * s; add(a + Math.cos(q) * d, z + Math.sin(q) * d, s * rng.range(0.3, 0.55), 0.15, { rank: Math.min(rank, 0.6), lead: 0.7, reach: 0.6, pale: 0.2 }); }
+  }
+  for (let i = 0; i < 1360; i++) add(i * G + 0.5, -RUN * ((i * 0.7549 + 0.31) % 1), rng.range(0.2, 0.46), 0.19, { rank: rng.next() * 0.5, lead: 0.5, reach: 0.4, pale: 0.3 });
 }
 
 /** One tall point on a bed of small ones. The whole scale is stacked inside it, bass at the root, treble at the tip. */
@@ -373,7 +378,7 @@ class Crystals implements ArtworkInstance {
     } else if (form === CAVE) {
       fov = 1.05 / Math.min(1.25, Math.max(0.8, zoom)); const y = 0.7 * Math.sin(oy) + 0.12 * Math.sin(this.t * 0.13), p = 0.6 * op + (tilt - 0.4) * 0.5 + 0.06 * Math.sin(this.t * 0.17 + 2);
       eye = [0.1 * Math.sin(this.t * 0.09), 0.08 * Math.sin(this.t * 0.12), -0.05]; at = [eye[0] + Math.sin(y), eye[1] + p, eye[2] - Math.cos(y)];
-    } else if (form === POINT) { fov = 0.62; at = [0, -0.06, 0]; eye = [0, -0.06, back(1.72, 1.3, zoom)]; ya = this.yaw * 0.8 + oy; ti = lerp(-0.05, 0.75, tilt) + clamp(op, -0.5, 0.9); }
+    } else if (form === POINT) { fov = 0.62; at = [0, -0.12, 0]; eye = [0, -0.12, back(1.72, 1.3, zoom)]; ya = this.yaw * 0.8 + oy; ti = lerp(-0.05, 0.75, tilt) + clamp(op, -0.5, 0.9); }
     else if (form === CROWN) { fov = 0.62; at = [0, 0.14, 0]; eye = orbitEye(at, back(1.62, 1.95, zoom), 0, clamp(lerp(0.16, 1.05, tilt) + op, 0.1, 1.45)); ya = oy + 0.5 * Math.sin(this.t * 0.04); }
     else { fov = 0.62; eye = [0, 0, back(1.95, 1.85, zoom)]; ya = 0.55 * Math.sin(this.t * 0.13) + oy; ti = (tilt - 0.4) * 1.6 + 0.3 * Math.sin(this.t * 0.1 + 1) + op; ro = this.yaw * 0.7; }
     const near = form === CAVE ? 0.02 : 0.1, vp = mul(perspective(fov, wide, near, 40), lookAt(eye, at));
@@ -381,7 +386,7 @@ class Crystals implements ArtworkInstance {
     const cy = Math.cos(ya), sy = Math.sin(ya), cx = Math.cos(ti), sx = Math.sin(ti), cz = Math.cos(ro), sz = Math.sin(ro);
     const X: V3 = [cy, sx * sy, -cx * sy], Y: V3 = [0, cx, sx], Z: V3 = [sy, -sx * cy, cx * cy];
     const rot = new Float32Array([...mixc((i) => X[i] * cz + Y[i] * sz), ...mixc((i) => Y[i] * cz - X[i] * sz), ...Z]);
-    const hazeK = form === CAVE ? 0.5 : form === CROWN ? 0.1 : 0, sharp = lerp(0.75, 2.3, P.sharp ?? 0.4), inner = lerp(0.2, 1.8, P.inner ?? 0.5);
+    const hazeK = form === CAVE ? 0.5 : form === CROWN ? 0.35 / Math.hypot(...eye) : 0, sharp = lerp(0.75, 2.3, P.sharp ?? 0.4), inner = lerp(0.2, 1.8, P.inner ?? 0.5);
     const pxA = 2 * Math.tan(fov / 2) / rt.h;
 
     rt.begin(0, 0, 0, 1);
@@ -413,7 +418,7 @@ class Crystals implements ArtworkInstance {
       place(this.pG, flip).tex('uTrail', this.trail.tex).tex('uPrev', rt.tex).tex('uStudio', this.studio.tex).tex('uNoise', this.noise.tex).f('uTrailHead', ...this.trail.head)
         .v3('uSky', sky).v3('uKeyCol', warm).v3('uRootCol', c[1]).v3('uTipCol', c[2]).v3('uGlowA', c[3]).v3('uGlowB', c[4]).v3('uHaze', haze)
         .f('uClear', P.clear ?? 0.5).f('uInner', inner).f('uClimb', form === GEODE || form === CAVE ? 0.4 : form === FLAKE ? 0.3 : 0.6).f('uPx', pxA).f('uNear', form === CAVE ? 1 : 0).f('uIrid', this.pal.id === 'aura' ? (form === CAVE ? 0.4 : 0.75) : 0).f('uHazeK', hazeK)
-        .f('uCrowd', [2.2, 2.6, 2.6, 2.6, 4, 9][form]).i('uBounce', this.ctx.preview || this.ctx.tier < 1 || flip ? 2 : 3);
+        .f('uCrowd', [2.2, 2.6, 2.6, 2.6, 4, 9][form]).i('uBounce', this.ctx.preview || this.ctx.tier < 1 || flip || form === CAVE ? 2 : 3);
       this.bed.draw(this.n);
       gl.depthMask(true);
     };
