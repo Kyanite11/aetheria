@@ -24,6 +24,13 @@ Stefan went through every artwork and asked for a version to look at before anyt
 - Bounce: balls 0.20, ripples 0.05. Crystals start on Kyanite (was Aqua aura). No art style is named in the app.
 - Checked: build, all 55 open without errors, sliders of 8 at both ends, phone size, silence, hits and drops on a selection. Night Drive Downtown still has the highest flash number, 2.5 to 5.7. Not tested: a real phone, Safari, a slow laptop.
 
+### Night Drive's cars, again (2026-12-31)
+- Stefan's references: the DeLorean-like car in Horizon Chase Turbo, boxy, retro 80s, a bit cyberpunk. The car you follow should be the coolest one.
+- `src/art/lib/cars.ts`: four cars out of flat panels with hard edges (the smooth lofted car is gone): a steel wedge with louvers and a grid of lamps (only ever the lead car), a hatchback, a sedan, a winged supercar. Each lamp cell, slat and strip is its own panel, so the shader only knows materials. Proportions come from real cars of the time, none is a copy.
+- Free models were checked and not used: "80s Car" on poly.pizza is CC-BY and rough, the DeLorean there is a real car. Nothing was downloaded.
+- Checked: all six scenes, drop, hits, silence, phone size, slider ends, build and the tour of all 55. Downtown is still the scene that changes brightness most (flash up to 5.8 with loud music).
+- After Stefan's yes, the case study gets a light touch only: one of the prominent recordings with the new artworks (jellyfish first, then silk, slipstream, crystals), not a rewrite.
+
 ### Second pass, after Stefan looked at it (2026-12-31)
 - **Fluid** is the original again (loose pressure, strong curls, fine grid), with light through the smoke and clearer notes. An exact pressure solve made it creamy ("melted ice cream"). The thick version lives on as **Liquid Paint** with its three best currents: Pour, Ribbons, Whirlpool.
 - **Smooth lines:** straight lines between the 64 pitches showed as corners. `trailRound` (cubic B-spline) in `lib/hear.ts` is for anything whose shape the music bends. Wave, Light Fall and Contours use it. Contours also has its own round noise, because plain value noise puts a corner in every line that crosses its grid.

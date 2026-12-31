@@ -9,8 +9,9 @@ import { blit, Target, type GL, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { env } from '../audio/features';
 import { Hear, Trail } from './lib/hear';
-import { Mesh, SmoothTarget, lookAt, mul, perspective, norm, cross, sub, setM4, type M4, type V3 } from './lib/solid';
+import { Mesh, SmoothTarget, lookAt, mul, perspective, norm, setM4, type M4, type V3 } from './lib/solid';
 import * as G from './lib/nightgl';
+import { carShapes, type CarShape } from './lib/cars';
 
 const { PN, PBACK } = G;
 const BN = 128;
@@ -60,72 +61,6 @@ function lampMesh(gl: GL) {
     }
   });
   return new Mesh(gl, new Float32Array(v), [3, 4], new Uint16Array(ix), [4, 4], MAXT);
-}
-
-const crom = (p: number[][], t: number, k: number) => {
-  const n = p.length - 1; let i = 0; while (i < n - 1 && t > p[i + 1][0]) i++;
-  const a = p[Math.max(0, i - 1)], b = p[i], c = p[i + 1], d = p[Math.min(n, i + 2)], u = clamp((t - b[0]) / (c[0] - b[0]));
-  const m1 = (c[k] - a[k]) / Math.max(1e-3, c[0] - a[0]) * (c[0] - b[0]), m2 = (d[k] - b[k]) / Math.max(1e-3, d[0] - b[0]) * (c[0] - b[0]);
-  const u2 = u * u, u3 = u2 * u;
-  return (2 * u3 - 3 * u2 + 1) * b[k] + (u3 - 2 * u2 + u) * m1 + (-2 * u3 + 3 * u2) * c[k] + (u3 - u2) * m2;
-};
-/** A low coupe: a body with haunches, cabin glass set into it, open wheel arches, tires on spoked rims.
- *  Every vertex says which part it belongs to: 0 flank, 1 tire, 2 rim, 3 dark insides, 4..4.9 cabin (how far up and over), 5 mirror, 6 tail, 7 nose, 8 deck and hood. */
-function carMesh(gl: GL) {
-  // z from the rear bumper: half width, belt height, floor
-  const st = [[0, 0.915, 0.895, 0.30], [0.3, 0.945, 0.90, 0.25], [0.86, 0.975, 0.905, 0.20], [1.5, 0.945, 0.89, 0.18], [2.3, 0.93, 0.865, 0.18], [3.0, 0.945, 0.84, 0.18], [3.45, 0.95, 0.79, 0.19], [4.0, 0.92, 0.69, 0.20], [4.5, 0.84, 0.57, 0.23]];
-  const flank = [[0, 0.90], [0.12, 0.955], [0.35, 0.99], [0.52, 1], [0.70, 0.985], [0.84, 0.955], [0.94, 0.91], [1, 0.86]];
-  // how far the tail and the nose stand back at each height
-  const tail = [[0.28, 0.20], [0.37, 0.07], [0.44, 0.0], [0.60, 0.0], [0.655, 0.035], [0.685, 0.07], [0.80, 0.075], [0.835, 0.03], [0.87, 0.0], [0.92, 0.0]];
-  const nose = [[0.2, 0.10], [0.32, 0.0], [0.44, 0.02], [0.58, 0.12], [0.7, 0.2]];
-  const L = 4.5, v: number[] = [], ix: number[] = [];
-  const shape = (x: number, y: number, z: number, w: number): V3 => {
-    const a = clamp(1 - z / 1.25), b = clamp(1 - (L - z) / 1.5), e = Math.abs(x) / w;
-    return [x, y, z + a * a * (crom(tail, y, 1) + 0.24 * Math.pow(e, 4)) - b * b * (crom(nose, y, 1) + 0.42 * Math.pow(e, 2.6))];
-  };
-  const surf = (n: number, m: number, at: (a: number, b: number) => V3, part: (a: number, b: number) => number, out: V3) => {
-    const o = v.length / 7, P: V3[] = [];
-    for (let a = 0; a <= n; a++) for (let b = 0; b <= m; b++) P.push(at(a / n, b / m));
-    for (let a = 0; a <= n; a++) for (let b = 0; b <= m; b++) {
-      const g = (x: number, y: number) => P[clamp(x, 0, n) * (m + 1) + clamp(y, 0, m)], p = g(a, b);
-      let q = norm(cross(sub(g(a, b + 1), g(a, b - 1)), sub(g(a + 1, b), g(a - 1, b))));
-      const c: V3 = out[0] === 9 ? [p[0], p[1] - 0.8, (p[2] - 2.1) * 0.4] : out;
-      if (q[0] * c[0] + q[1] * c[1] + q[2] * c[2] < 0) q = [-q[0], -q[1], -q[2]];
-      v.push(...p, ...q, part(a / n, b / m));
-      if (a && b) { const k = o + a * (m + 1) + b; ix.push(k - m - 2, k - m - 1, k, k - m - 2, k, k - 1); }
-    }
-  };
-  const W = (z: number) => crom(st, z, 1), B = (z: number) => crom(st, z, 2), Y = (z: number) => crom(st, z, 3);
-  // stations closer together at both ends
-  const along = (t: number) => L * (t - 0.11 * Math.sin(t * Math.PI * 2));
-  for (const sd of [-1, 1]) surf(44, 16, (a, b) => { const z = along(a), w = W(z), y = Y(z) + (B(z) - Y(z)) * b; return shape(sd * w * crom(flank, b, 1), y, z, w); }, () => 0, [sd, 0, 0]);
-  surf(44, 14, (a, b) => { const z = along(a), w = W(z), e = b * 2 - 1; return shape(e * w * 0.86, B(z) + 0.022 * (1 - e * e), z, w); }, () => 8, [0, 1, 0]);
-  surf(12, 2, (a, b) => { const z = along(a), w = W(z); return shape((b * 2 - 1) * w * 0.9, Y(z), z, w); }, () => 3, [0, -1, 0]);
-  for (const [z, part] of [[0, 6], [L, 7]]) surf(32, 28, (a, b) => { const w = W(z), y = Y(z) + (B(z) - Y(z)) * a, e = b * 2 - 1; return shape(e * w * crom(flank, a, 1), y + 0.022 * (1 - e * e) * smooth(0.8, 1, a), z, w); }, () => part, [0, 0, z ? 1 : -1]);
-  // the cabin
-  const cb = [[0.42, 0.70, 0.0, 0.62], [0.75, 0.755, 0.115, 0.60], [1.15, 0.79, 0.27, 0.575], [1.5, 0.80, 0.365, 0.56], [1.95, 0.80, 0.415, 0.555], [2.35, 0.795, 0.42, 0.555], [2.75, 0.785, 0.345, 0.565], [3.15, 0.75, 0.185, 0.585], [3.55, 0.69, 0.0, 0.60]];
-  surf(48, 32, (a, b) => {
-    const z = 0.42 + 3.13 * a, e = b * 2 - 1, t = 1 - Math.abs(e), bw = crom(cb, z, 1), h = Math.max(0, crom(cb, z, 2)), tw = crom(cb, z, 3), y0 = B(z) + 0.004;
-    // up the side window, round the corner, over the roof
-    const u = Math.min(1, t / 0.46), over = Math.max(0, (t - 0.46) / 0.54), rnd1 = smooth(0, 1, Math.min(1, over * 2.2));
-    const x = over > 0 ? tw * (1 - over) * (1 + 0.10 * over * (1 - over)) : bw + (tw - bw) * u, y = y0 + h * (over > 0 ? 0.90 + 0.10 * Math.sin(Math.min(1, over * 1.6) * Math.PI / 2) : 0.90 * u) + 0.02 * rnd1;
-    const ez = x / bw; return [Math.sign(e || 1) * x, y, z + ez * ez * (0.17 * smooth(1.7, 0.6, z) - 0.26 * smooth(2.5, 3.4, z))];
-  }, (_, b) => 4 + 0.9 * (1 - Math.abs(b * 2 - 1)), [9, 0, 0]);
-  // mirrors
-  for (const sd of [-1, 1]) surf(8, 12, (a, b) => { const p = a * Math.PI, q = b * Math.PI * 2; return [sd * (0.965 + 0.10 * Math.sin(p) * Math.cos(q)), 0.935 + 0.060 * Math.cos(p), 2.72 + 0.075 * Math.sin(p) * Math.sin(q)]; }, () => 5, [0, 0, -1]);
-  for (const sd of [-1, 1]) surf(3, 8, (a, b) => { const q = b * Math.PI * 2; return [sd * (0.72 + 0.20 * a), 0.875 + 0.045 * a + 0.018 * Math.sin(q), 2.76 + 0.03 * Math.cos(q)]; }, () => 3, [0, 1, 0]);
-  // wheels: a turned profile (distance out from the car, radius, part), and the dark well around each
-  const M = 36, turned = (sd: number, z: number, prof: number[][]) => {
-    for (let k = 1; k < prof.length; k++) {
-      const p = prof[k - 1], q = prof[k], o = v.length / 7, dx = q[0] - p[0], dr = q[1] - p[1], l = Math.hypot(dx, dr) || 1;
-      for (let j = 0; j <= M; j++) { const a = j / M * Math.PI * 2, c = Math.cos(a), n = Math.sin(a); for (const r of [p, q]) v.push(sd * r[0], 0.335 + n * r[1], z + c * r[1], sd * -dr / l, n * dx / l, c * dx / l, q[2]); if (j) { const e = o + j * 2; ix.push(e - 2, e - 1, e, e, e - 1, e + 1); } }
-    }
-  };
-  for (const sd of [-1, 1]) for (const z of [0.88, 3.44]) {
-    turned(sd, z, [[0.665, 0.2, 1], [0.665, 0.30, 1], [0.682, 0.325, 1], [0.70, 0.335, 1], [0.905, 0.335, 1], [0.925, 0.325, 1], [0.94, 0.30, 1], [0.94, 0.245, 1], [0.935, 0.238, 2], [0.915, 0.228, 2], [0.885, 0.215, 2], [0.90, 0.06, 2], [0.915, 0.05, 2], [0.915, 0.0, 2]]);
-    turned(sd, z, [[0.60, 0.0, 3], [0.60, 0.40, 3], [0.93, 0.40, 3]]);
-  }
-  return new Mesh(gl, new Float32Array(v), [3, 4], new Uint16Array(ix), [4, 4], MAXC);
 }
 
 type Prof = [number, number, number, number?][]; // u, h, material of the strip that ends here, distance
@@ -187,11 +122,11 @@ interface Drop { x: number; y: number; r: number; v: number; age: number; life: 
 class NightDrive implements ArtworkInstance {
   private pSky: Program; private pBox: Program; private pSweep: Program; private pWater: Program; private pTube: Program; private pCar: Program;
   private pGlow: Program; private pLine: Program; private pSmear: Program; private pLens: Program; private pFinal: Program; private pDrop: Program;
-  private box: Mesh; private lamp: Mesh; private car: Mesh; private line: Mesh; private glow: Mesh; private water: Mesh; private drop: Mesh; private sweep: Mesh | null = null;
+  private box: Mesh; private lamp: Mesh; private cars: CarShape[]; private line: Mesh; private glow: Mesh; private water: Mesh; private drop: Mesh; private sweep: Mesh | null = null;
   private sweepFor = -1;
   private bA = new Float32Array(MAXB * 12); private nB = 0;
   private tA = new Float32Array(MAXT * 8); private nT = 0;
-  private cA = new Float32Array(MAXC * 8); private nC = 0;
+  private cA = [0, 1, 2, 3].map(() => new Float32Array(MAXC * 8)); private nC = [0, 0, 0, 0];
   private gA = new Float32Array(MAXG * 12); private nG = 0;
   private lA = new Float32Array(MAXL * 16); private nL = 0;
   private dA = new Float32Array(MAXD * 8);
@@ -214,7 +149,7 @@ class NightDrive implements ArtworkInstance {
     this.pSky = P('sky', G.SKY_F); this.pBox = P('box', G.BOX_F, G.BOX_V); this.pSweep = P('sweep', G.SWEEP_F, G.SWEEP_V); this.pWater = P('water', G.WATER_F, G.WATER_V);
     this.pTube = P('tube', G.TUBE_F, G.TUBE_V); this.pCar = P('car', G.CAR_F, G.CAR_V); this.pGlow = P('glow', G.GLOW_F, G.GLOW_V); this.pLine = P('line', G.LINE_F, G.LINE_V);
     this.pSmear = P('smear', G.SMEAR_F); this.pLens = P('lens', G.LENS_F); this.pFinal = P('final', G.FINAL_F); this.pDrop = P('drop', G.DROP_F, G.DROP_V);
-    this.box = boxMesh(gl); this.lamp = lampMesh(gl); this.car = carMesh(gl); this.line = lineMesh(gl);
+    this.box = boxMesh(gl); this.lamp = lampMesh(gl); this.cars = carShapes(gl, MAXC); this.line = lineMesh(gl);
     this.glow = new Mesh(gl, quad, [2], undefined, [4, 4, 4], MAXG);
     this.drop = new Mesh(gl, quad, [2], undefined, [4, 4], MAXD);
     const wv: number[] = [], wi: number[] = [], M = 24; // finer near us, so the horizon stays straight
@@ -359,8 +294,10 @@ class NightDrive implements ArtworkInstance {
       for (let i = 0; i < 8; i++) this.ours.push({ s: 40 + i * far / 8 + rnd(i, 1) * 30, lane: d.lanes === 2 ? 1.9 : 5.4, v: 0, seed: rnd(i, 2) });
       for (let i = 0; i < 10; i++) this.theirs.push({ s: 30 + i * far / 10 + rnd(i, 3) * 30, lane: d.lanes === 2 ? -1.9 : -5.4, v: 0, seed: rnd(i, 5) });
     }
-    const carAt = (u: number, s: number, dir: number, light: number, seed: number, turn = 0) => {
-      if (this.nC >= MAXC || s > 260) return; const o = this.nC++ * 8, A = this.cA;
+    // which of the cars it is: the first one is only ever the one you follow
+    const kindOf = (seed: number) => seed < 0.40 ? 1 : seed < 0.82 ? 2 : 3;
+    const carAt = (kind: number, u: number, s: number, dir: number, light: number, seed: number, turn = 0) => {
+      if (this.nC[kind] >= (kind ? MAXC : 2) || s > 260) return; const o = this.nC[kind]++ * 8, A = this.cA[kind];
       A[o] = u; A[o + 1] = s; A[o + 2] = dir; A[o + 3] = light; A[o + 4] = seed; A[o + 5] = this.roll * 0.5; A[o + 6] = turn; A[o + 7] = 0.010 * Math.sin(this.t * 5.3 + seed * 40) * Math.sin(this.t * 1.9 + seed * 9) - 0.012 * this.kick * this.react;
     };
     const kick = this.kick * this.react;
@@ -368,8 +305,9 @@ class NightDrive implements ArtworkInstance {
       const t = this.t, u = 1.8 + 0.85 * Math.sin(t * 0.23) * Math.sin(t * 0.071 + 1) + 0.16 * Math.sin(t * 0.53), s = this.lead, b = 0.6 + 0.9 * kick;
       const drift = this.leadB >= 0 ? clamp((u - this.leadU) / Math.max(dt, 1e-3) * 0.05, -0.06, 0.06) : 0;
       this.steer = env(this.steer, drift, f.realDt, 0.3, 0.3);
-      carAt(u, s, 1, b, 0.1, this.steer);
-      for (const x of [-0.74, 0.74]) { this.addGlow(u + x, 0.725, s - 0.06, 0.085, c[5], 1.1 * b, 0, 0.5, 0.0); if (streak > 0.02) this.addLine(u + x, 0.725, s, s - streak * 10, c[5], 0.4 * streak * b, 0.045, 0, 0); }
+      carAt(0, u, s, 1, b, 0, this.steer);
+      const [tx, ty] = this.cars[0].tail;
+      for (const x of [-tx, tx]) { this.addGlow(u + x, ty, s - 0.10, 0.17, c[5], 0.17 * b, 0, 0.3, 0.0); if (streak > 0.02) this.addLine(u + x, ty, s, s - streak * 10, c[5], 0.4 * streak * b, 0.045, 0, 0); }
       this.leadU = u; this.leadB = b;
     } else this.leadB = -1;
     const move = (list: Car[], own: boolean) => {
@@ -386,11 +324,11 @@ class NightDrive implements ArtworkInstance {
         const a = smooth(far, far * 0.8, q.s) * smooth(-14, -4, q.s); if (a <= 0) return;
         if (own) {
           const b = 0.55 + 0.35 * kick;
-          carAt(q.lane, q.s, 1, b, q.seed);
-          for (const x of [-0.74, 0.74]) { this.addGlow(q.lane + x, 0.725, q.s - 0.06, 0.09, c[5], 1.35 * b * a, 0, 0.5, 0, 0.6); if (streak > 0.02) this.addLine(q.lane + x, 0.725, q.s, q.s - streak * 26, c[5], 0.55 * b * a, 0.05, 0, 0); }
+          const kind = kindOf(q.seed), [tx, ty] = this.cars[kind].tail; carAt(kind, q.lane, q.s, 1, b, q.seed);
+          for (const x of [-tx, tx]) { this.addGlow(q.lane + x, ty, q.s - 0.10, 0.09, c[5], (0.45 + 0.9 * smooth(16, 50, q.s)) * b * a, 0, 0.5, 0, 0.6); if (streak > 0.02) this.addLine(q.lane + x, ty, q.s, q.s - streak * 26, c[5], 0.55 * b * a, 0.05, 0, 0); }
         } else {
-          carAt(q.lane, q.s, -1, 1, q.seed);
-          for (const x of [-0.70, 0.70]) { this.addGlow(q.lane + x, 0.54, q.s - 4.5, 0.13, [1, 0.93, 0.8], 2.0 * a * smooth(1, 9, q.s), 0, 0.6, 0, 0.55); if (streak > 0.02) this.addLine(q.lane + x, 0.54, q.s - 4.5, q.s - 4.5 + streak * 46, [1, 0.9, 0.74], 0.75 * a, 0.06, 0, 0); }
+          const kind = kindOf(q.seed), { head: [hx, hy], length } = this.cars[kind], hs = q.s - length - 0.06; carAt(kind, q.lane, q.s, -1, 1, q.seed);
+          for (const x of [-hx, hx]) { this.addGlow(q.lane + x, hy, hs, 0.13, [1, 0.93, 0.8], 2.0 * a * smooth(1, 9, q.s), 0, 0.6, 0, 0.55); if (streak > 0.02) this.addLine(q.lane + x, hy, hs, hs + streak * 46, [1, 0.9, 0.74], 0.75 * a, 0.06, 0, 0); }
         }
       });
     };
@@ -497,7 +435,7 @@ class NightDrive implements ArtworkInstance {
     this.v = env(this.v, want, f.realDt, 1.6, 2.2);
     const go = this.v * f.dt * f.motion;
     this.s0 += go;
-    this.lead = env(this.lead, 10.6 + 1.5 * Math.sin(this.t * 0.083) - 1.2 * this.hear.energy, f.realDt, 2.5, 2.5);
+    this.lead = env(this.lead, 9.4 + 1.3 * Math.sin(this.t * 0.083) - 1.2 * this.hear.energy, f.realDt, 2.5, 2.5);
     this.layPath(d, bend);
     this.wx += Math.sin(this.H0) * go; this.wz -= Math.cos(this.H0) * go;
 
@@ -519,7 +457,7 @@ class NightDrive implements ArtworkInstance {
     const az = Math.atan(this.tan[0]) * 1.05;
 
     // ---- set the scene
-    this.nB = this.nT = this.nC = this.nG = this.nL = 0;
+    this.nB = this.nT = this.nG = this.nL = 0; this.nC.fill(0);
     if (this.sweepFor !== k) { this.sweep?.dispose(); this.sweep = sweepMesh(gl, profiles(k), far); this.sweepFor = k; }
     if (k === S.city) { this.city(0, c, false); this.skyline(-6, c, az, 1500, 380, 0.8); }
     if (k === S.high) { this.city(-18, c, true); this.skyline(-18, c, az, 1500, 330, 0.8); }
@@ -529,7 +467,7 @@ class NightDrive implements ArtworkInstance {
     if (k === S.coast) this.town(c, d.water);
     if (d.lamps > 0) this.lampRow(d, k, c, far * 0.8);
     this.drive(f, d, k, c, Math.min(far * 0.9, 900));
-    this.box.setInstances(this.bA, this.nB); this.lamp.setInstances(this.tA, this.nT); this.car.setInstances(this.cA, this.nC); this.glow.setInstances(this.gA, this.nG); this.line.setInstances(this.lA, this.nL);
+    this.box.setInstances(this.bA, this.nB); this.lamp.setInstances(this.tA, this.nT); this.cars.forEach((q, i) => q.mesh.setInstances(this.cA[i], this.nC[i])); this.glow.setInstances(this.gA, this.nG); this.line.setInstances(this.lA, this.nL);
 
     const cityAz = -0.12 - this.H0, glowDir: V3 = [Math.sin(cityAz), 0, -Math.cos(cityAz)];
     const moon = d.moon && d.moonSize ? norm([Math.sin(d.moon[0] - this.H0 * 0.35), d.moon[1], -Math.cos(d.moon[0] - this.H0 * 0.35)]) : ([0, 1, 0] as V3);
@@ -539,7 +477,7 @@ class NightDrive implements ArtworkInstance {
     const mus = (q: Program) => q.tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head).tex('uBeat', this.beatTex);
     const solids = (flip: number) => {
       if (this.nB) { mus(cam(this.pBox, flip)).f('uDens', P.windows === undefined ? 1 : 0.25 + 1.5 * P.windows); this.box.draw(this.nB); }
-      if (this.nC) { cam(this.pCar, flip).f('uLampGap', d.gap).f('uLampU', d.lampU).f('uLampOn', d.lamps || (k === S.tunnel ? 0.6 : 0.15)).f('uTunnel', k === S.tunnel ? 1 : 0); this.car.draw(this.nC); }
+      if (this.nC.some((n) => n > 0)) { cam(this.pCar, flip).f('uLampGap', d.gap).f('uLampU', d.lampU).f('uLampOn', d.lamps || (k === S.tunnel ? 0.6 : 0.15)).f('uTunnel', k === S.tunnel ? 1 : 0); this.cars.forEach((q, i) => { if (this.nC[i]) { this.pCar.f('uAxle', ...q.axles); q.mesh.draw(this.nC[i]); } }); }
     };
     const lights = (flip: number) => {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
@@ -591,7 +529,7 @@ class NightDrive implements ArtworkInstance {
   }
   dispose() {
     this.free(); this.trail.dispose(); this.ctx.gl.deleteTexture(this.beatTex);
-    for (const m of [this.box, this.lamp, this.car, this.line, this.glow, this.water, this.drop, this.sweep]) m?.dispose();
+    for (const m of [this.box, this.lamp, ...this.cars.map((q) => q.mesh), this.line, this.glow, this.water, this.drop, this.sweep]) m?.dispose();
   }
 }
 
