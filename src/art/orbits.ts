@@ -101,7 +101,7 @@ class Orbits implements ArtworkInstance {
     draw(); p.cut(-nx, -ny, -off); p.flush({ keep: true, tint: [la, la] }); p.noClip(); p.cut(nx, ny, off); p.flush({ sent: true, tint: [lb, lb] }); p.noClip();
   }
   private cardioid(x: Ctx) {
-    const { p, A, W, D, L, I, a, b, reach } = x, k = W * x.size, R = 0.43 * k, cx = A * 0.5, cy = 0.5;
+    const { p, A, W, D, L, I, a, b, reach } = x, k = W * x.size, R = Math.min(0.41 * k, A * 0.42), cx = A * 0.5, cy = 0.5;
     this.field(x, -0.02 * A, 0.62, b);
     p.ink(a); p.disc(cx, cy, R * 1.0); p.flush();
     const m = 2.5 - 0.5 * Math.cos(this.hear.travel * 0.045), n = Math.round(150 + x.count * 130), ink = legible(a, L, I);

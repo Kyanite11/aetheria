@@ -88,7 +88,7 @@ class Solstice implements ArtworkInstance {
     }
   }
   private phases(x: Ctx) {
-    const { p, A, F, P, S, C, reach } = x, cols = Math.max(4, Math.round((6 + x.count * 6) * Math.min(1, 0.25 + 0.5 * A))), cell = Math.min((A - 0.14) / cols, 0.2), rows = Math.max(3, Math.min(9, Math.floor(0.9 / cell))), r = cell * 0.4 * Math.min(1.12, x.scale);
+    const { p, A, F, P, S, C, reach } = x, cols = Math.max(4, Math.round((6 + x.count * 6) * Math.min(1, 0.25 + 0.5 * A))), cell = Math.min((A - Math.min(0.14, 0.12 * A)) / cols, 0.2), rows = Math.max(3, Math.min(9, Math.floor(0.9 / cell))), r = cell * 0.4 * Math.min(1.12, x.scale);
     const x0 = A / 2 - (cols - 1) / 2 * cell, y0 = 0.5 - (rows - 1) / 2 * cell, ground = this.pal.dark ? P : F, back = this.pal.dark ? mixc(P, F, 0.9) : mixc(F, P, 0.07);
     p.ink(ground); p.rect(-1, -1, A + 1, 2);
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
@@ -109,7 +109,7 @@ class Solstice implements ArtworkInstance {
     p.ink(P); p.rect(-1, -1, A + 1, by); p.ink(I); p.rect(cx - R - 0.05, by - 0.006, cx + R + 0.05, by);
   }
   private target(x: Ctx) {
-    const { p, A, W, P, F, S, I, C, reach } = x, n = Math.round(9 + x.count * 10), R = 0.42 * W * x.scale, cx = A / 2, cy = 0.5, dt = x.f.realDt, h = 2 * R / n, room = Math.max(0.04, A / 2 - R - 0.03);
+    const { p, A, W, P, F, S, I, C, reach } = x, n = Math.round(9 + x.count * 10), R = Math.min(0.42 * W, A * 0.38) * x.scale, cx = A / 2, cy = 0.5, dt = x.f.realDt, h = 2 * R / n, room = Math.max(0.04, A / 2 - R - 0.03);
     p.ink(F); p.rect(-1, -1, A + 1, 2);
     const rings: RGB[] = [S, P, S, P, C, P, I === P ? F : S];
     for (let i = 0; i < n; i++) {

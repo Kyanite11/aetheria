@@ -13,7 +13,7 @@
 import type { Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { Hear } from './lib/hear';
-import { Past, Print, TAU, clamp01, ease, mixc, slot, type RGB } from './lib/print';
+import { Past, Print, TAU, clamp01, ease, legible, lum, mixc, slot, type RGB } from './lib/print';
 import { env } from '../audio/features';
 
 const palettes: Palette[] = [
@@ -26,7 +26,7 @@ const palettes: Palette[] = [
   { id: 'rose', name: 'Rosewood', colors: ['#4a2033', '#2a1220', '#f0866a', '#f4c58f', '#1a0b15', '#fbead6'], dark: true },
 ];
 
-interface Ctx { p: Print; f: Frame; A: number; W: number; S: RGB; G: RGB; C: RGB; B: RGB; D: RGB; L: RGB; count: number; reach: number; weight: number; size: number; t: number }
+interface Ctx { p: Print; f: Frame; A: number; W: number; S: RGB; G: RGB; C: RGB; B: RGB; D: RGB; L: RGB; count: number; reach: number; weight: number; size: number; t: number; night: boolean }
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const rnd = (i: number) => { const x = Math.sin(i * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
 
@@ -44,7 +44,7 @@ class Voyage implements ArtworkInstance {
     this.hear.update(f); this.past.push(this.hear, f.dt);
     const c = this.pal.colors.map(lin), P = f.params, A = f.aspect;
     const x: Ctx = { p: this.p, f, A, W: Math.min(1, 0.42 + 0.5 * A), S: c[0], G: c[1], C: c[2], B: c[3], D: c[4], L: c[5] ?? mixc(c[0], [1, 1, 1], 0.5),
-      count: P.count ?? 0.5, reach: 0.35 + 1.3 * (P.reach ?? 0.5), weight: 0.5 + (P.weight ?? 0.5), size: 0.78 + 0.44 * (P.size ?? 0.5), t: this.hear.travel };
+      count: P.count ?? 0.5, reach: 0.35 + 1.3 * (P.reach ?? 0.5), weight: 0.5 + (P.weight ?? 0.5), size: 0.78 + 0.44 * (P.size ?? 0.5), t: this.hear.travel, night: lum(c[0]) < 0.3 };
     this.p.begin(f, out, x.S);
     [this.sun, this.planet, this.express, this.bridge, this.palm, this.city, this.liner, this.summit][Math.round(P.form ?? 0)]?.call(this, x);
     this.p.finish(P.border ?? 0, mixc(this.pal.dark ? x.D : x.L, x.S, 0.12), x.D);
@@ -58,7 +58,7 @@ class Voyage implements ArtworkInstance {
     return [0.05, 0.07, 0.085][j] * v * reach + (0.004 + 0.003 * j) * Math.sin(x * (9 - 2 * j) + t * 0.8 + j * 2.1) + 0.003 * Math.sin(x * 17 - t * 0.6 + j);
   }
   private sun(x: Ctx) {
-    const { p, A, W, S, G, C, B, D, L, reach } = x, hz = 0.27, R = 0.37 * W * x.size, cx = A * 0.6, cy = hz + R * 0.8, room = Math.max(0.03, Math.min(R * 0.62, A - 0.04 - cx - R));
+    const { p, A, W, S, G, C, B, D, L, reach } = x, hz = 0.27, R = Math.min(0.37 * W, A * 0.38) * x.size, cx = A * (A < 1 ? 0.52 : 0.6), cy = hz + R * 0.8, room = Math.max(0.03, Math.min(R * 0.62, A - 0.04 - cx - R));
     p.ink(mixc(S, B, 0.14)); p.disc(cx, cy, R * 1.62);
     p.ink(mixc(S, B, 0.3)); p.disc(cx, cy, R * 1.29);
     const n = 9 + x.count * 11, H = (cy + R - hz) / n, chord = (y: number) => Math.sqrt(Math.max(0, R * R - (y - cy) * (y - cy)));
@@ -108,17 +108,17 @@ class Voyage implements ArtworkInstance {
   private planet(x: Ctx) {
     const { p, A, W, S, G, C, B, D, L, reach } = x, cx = A * (A < 1 ? 0.46 : 0.335), cy = 0.43, R = 0.235 * W * x.size, tilt = 0.36, e = 0.235, ct = Math.cos(tilt), st = Math.sin(tilt);
     // stars, sparse, and a few with points
-    p.ink(mixc(S, L, 0.8)); for (let i = 0; i < 70; i++) p.disc(rnd(i) * A, rnd(i + 200), 0.0009 + 0.0016 * Math.pow(rnd(i + 400), 4));
-    for (let i = 0; i < 5; i++) this.star(p, A * [0.09, 0.9, 0.56, 0.72, 0.2][i], [0.86, 0.3, 0.9, 0.1, 0.12][i], [0.026, 0.02, 0.014, 0.012, 0.012][i], L, L, 4);
+    p.ink(mixc(S, legible(S, L, D), 0.8)); for (let i = 0; i < 70; i++) p.disc(rnd(i) * A, rnd(i + 200), 0.0009 + 0.0016 * Math.pow(rnd(i + 400), 4));
+    for (let i = 0; i < 5; i++) this.star(p, A * [0.09, 0.9, 0.56, 0.72, 0.2][i], [0.86, 0.3, 0.9, 0.1, 0.12][i], [0.026, 0.02, 0.014, 0.012, 0.012][i], legible(S, L, D), legible(S, L, D), 4);
     const n = 12 + x.count * 26, r0 = 1.34 * R, r1 = 2.95 * R, step = (r1 - r0) / n;
     const at = (r: number, th: number, front: boolean, hwr: (u: number) => number, N: number, a0: number, a1: number) => {
       for (let k = 0; k <= N; k++) { const q = a0 + (a1 - a0) * k / N, c = Math.cos(q), s = Math.sin(q), px = r * c, py = r * e * s; let u = (q - th) / TAU; u -= Math.floor(u); p.to(cx + px * ct - py * st, cy + px * st + py * ct, hwr(u) * e / Math.sqrt(s * s + e * e * c * c)); } p.stroke(!front);
     };
-    const rings = (front: boolean) => {
+    const pale = legible(S, L, D), rings = (front: boolean) => {
       for (let i = 0; i < Math.ceil(n); i++) {
         const u = (i + 0.5) / n; if (u > 0.5 && u < 0.5 + 1.6 / n) continue; // the dark gap between the two broad rings
         const pitch = (i + 0.5) / Math.ceil(n), r = r0 + (i + 0.5) * step, grow = clamp01(n - i);
-        p.ink(u < 0.18 ? mixc(S, L, 0.5) : u < 0.5 ? B : u < 0.86 ? L : C, grow);
+        p.ink(u < 0.18 ? mixc(S, pale, 0.5) : u < 0.5 ? legible(S, B, C) : u < 0.86 ? pale : legible(S, C, B, D), grow);
         const w = (q: number) => { const v = this.past.soft(pitch, q * 4.2, 0.07) * (1 - 0.7 * q) * ease(0, 0.03, q) * ease(1, 0.9, q); return step * Math.min(0.46, 0.05 * x.weight + 0.62 * reach * v * Math.min(1, 0.35 + 1.3 * v)); };
         const N = Math.min(220, Math.max(60, Math.round(r / p.px * 0.4)));
         if (front) at(r, -0.35, true, w, N >> 1, Math.PI, TAU); else at(r, -0.35, false, w, N, 0, TAU * (1 - 1 / (N + 1)));
@@ -208,7 +208,7 @@ class Voyage implements ArtworkInstance {
       if (amp > 0.0006) { for (let k = 0; k <= 24; k++) { const q = k / 24; p.to(lerp(ax, bx, q), lerp(ay, by, q), amp * Math.sin(Math.PI * q), 0.2 * a); } p.stroke(); }
       for (let k = 0; k <= 24; k++) { const q = k / 24, o = amp * sw * Math.sin(Math.PI * q); p.to(lerp(ax, bx, q) + nx * o, lerp(ay, by, q) + ny * o, 0.0009 * x.weight + 0.0052 * v * Math.min(1, 0.25 + 1.2 * v) * reach, a); } p.stroke();
     }
-    p.clipDisc(sx, sy, R, false); p.flush({ keep: true, tint: [D, D] }); p.clipDisc(sx, sy, R); p.flush({ tint: [mixc(D, C, 0.08), D], sent: true }); p.noClip();
+    p.clipDisc(sx, sy, R, false); p.flush({ keep: true, tint: x.night ? [mixc(L, S, 0.2), L] : [D, D] }); p.clipDisc(sx, sy, R); p.flush({ tint: [mixc(D, C, 0.08), D], sent: true }); p.noClip();
     // deck, a tram, lamp posts
     p.ink(D); for (let i = 0; i < 16; i++) { const q = fx + 0.06 * A + (i * A * 0.9) / 14; p.seg(q, deck(q), q, deck(q) + 0.036, 0.0009); p.seg(q - 0.0005, deck(q) + 0.036, q + 0.008, deck(q) + 0.038, 0.0009); }
     const span = A + 0.4, tq = A + 0.2 - ((x.t * 0.055 + 0.55 * A) % span);
@@ -217,7 +217,7 @@ class Voyage implements ArtworkInstance {
     p.ink(L); for (let k = 0; k <= 60; k++) { const q = -0.02 + (A + 0.04) * k / 60; p.to(q, deck(q) + 0.0035, 0.0014); } p.stroke();
     // the pylon: one leaning blade, its lit side and its shaded side
     const N = 40, wid = (q: number) => lerp(0.052, 0.013, Math.pow(q, 0.8)) * (0.8 + 0.2 * W), X = (q: number) => lerp(fx, tx, q) + 0.03 * Math.pow(1 - q, 3);
-    for (const s of [0, 1]) { p.ink(s ? mixc(D, G, 0.8) : D); for (let k = 0; k <= N; k++) { const y = lerp(-0.02, ty, k / N), q = (y - fy) / (ty - fy), xx = X(q), w = wid(clamp01(q)) * (1 + 0.5 * Math.pow(Math.max(0, -q), 1)); p.a(xx - w * 0.6, y).b(xx + w * (s ? -0.14 : 0.55), y); } p.fill(); }
+    for (const s of [0, 1]) { p.ink(s ? (x.night ? L : mixc(D, G, 0.8)) : x.night ? mixc(L, S, 0.45) : D); for (let k = 0; k <= N; k++) { const y = lerp(-0.02, ty, k / N), q = (y - fy) / (ty - fy), xx = X(q), w = wid(clamp01(q)) * (1 + 0.5 * Math.pow(Math.max(0, -q), 1)); p.a(xx - w * 0.6, y).b(xx + w * (s ? -0.14 : 0.55), y); } p.fill(); }
     p.flush();
   }
 
@@ -230,7 +230,7 @@ class Voyage implements ArtworkInstance {
     const n = Math.round(20 + x.count * 20);
     // far leaf in shade, then the big one the music plays
     this.leaf(x, A * 1.0, 0.03, 2.35, 0.40 * W, 17, 3.0, mixc(D, G, 0.35), D, D, 0.0, [A * 1.1, -0.2]);
-    this.leaf(x, A * (A < 1 ? 0.4 : 0.37), 0.42, 1.05, 0.40 * W, n, 4.9, mixc(G, S, 0.2), mixc(G, D, 0.6), L, reach, [A * 0.1, -0.12]);
+    this.leaf(x, A * (A < 1 ? 0.4 : 0.37), 0.42, 1.05, 0.40 * W, n, 4.9, x.night ? mixc(G, L, 0.26) : mixc(G, S, 0.2), x.night ? mixc(G, L, 0.08) : mixc(G, D, 0.6), L, reach, [A * 0.1, -0.12]);
     p.flush();
   }
   private leaf(x: Ctx, hx: number, hy: number, dir: number, len: number, n: number, sweep: number, la: RGB, lb: RGB, rib: RGB, reach: number, root: number[]) {
@@ -295,9 +295,10 @@ class Voyage implements ArtworkInstance {
     const { p, A, W, S, G, C, D, L, reach } = x, cx = A * (A < 1 ? 0.56 : 0.635), wy = 0.15, s = 0.77 * x.size * (A < 1 ? 0.8 : 1), X = (u: number) => cx + u * s, Y = (v: number) => wy + v * s;
     // smoke: strands of the spectrum blown away from the funnel, low notes underneath
     const fx = X(0), fy = Y(0.955), n = 10 + x.count * 14;
+    const smoke = x.night ? L : D;
     for (let i = 0; i < Math.ceil(n); i++) {
       const k = (i + 0.5) / n - 0.5, pitch = (i + 0.5) / Math.ceil(n);
-      p.ink(mixc(D, S, i % 2 ? 0.34 : 0.08), clamp01(n - i));
+      p.ink(mixc(smoke, S, i % 2 ? 0.34 : 0.08), clamp01(n - i));
       for (let j = 0; j <= 90; j++) {
         const q = j / 90, open = 0.03 * s + (0.36 + 0.05 * Math.sin(x.t * 0.2)) * Math.pow(q, 1.15), v = this.past.soft(pitch, q * 3.4, 0.09) * ease(0, 0.08, q);
         const X1 = fx - 0.02 * s - q * (fx + 0.12), Y1 = fy - 0.004 + 0.012 * Math.sin(q * 3) - 0.26 * Math.pow(q, 1.7) + k * open + 0.022 * q * Math.sin(q * 9 - x.t * 0.9 + k * 1.5);
@@ -317,7 +318,7 @@ class Voyage implements ArtworkInstance {
     box(0.215, 0.47, 0.602, 0.22);
     // hull: a tall black prow. The deck edge climbs to the stem, the sides flare and run down to the water
     const M = 80, edge = (t: number): [number, number] => { if (t < 0.4) { const q = t / 0.4; return [0.262 * Math.sin(q * Math.PI / 2), 0.6 - 0.085 * Math.pow(q, 1.6)]; } const q = (t - 0.4) / 0.6; return [0.262 - 0.012 * q - 0.115 * Math.pow(q, 2.6), 0.515 * (1 - q) - 0.01]; };
-    for (const t of [-1, 1]) { p.ink(t < 0 ? mixc(D, G, 0.42) : D); for (let k = 0; k <= M; k++) { const e = edge(k / M); p.a(X(t < 0 ? 0 : 0), Y(e[1])).b(X(t * e[0]), Y(e[1])); } p.fill(); }
+    for (const t of [-1, 1]) { p.ink(t < 0 ? (x.night ? mixc(G, L, 0.17) : mixc(D, G, 0.42)) : x.night ? mixc(G, L, 0.04) : D); for (let k = 0; k <= M; k++) { const e = edge(k / M); p.a(X(t < 0 ? 0 : 0), Y(e[1])).b(X(t * e[0]), Y(e[1])); } p.fill(); }
     // boot topping, a white line, the bright stem, anchors
     for (const t of [-1, 1]) { p.ink(t < 0 ? C : mixc(C, D, 0.42)); for (let k = 0; k <= 10; k++) { const q = 0.9 + 0.1 * k / 10, e = edge(q); p.a(X(0), Y(e[1] - 0.004)).b(X(t * e[0]), Y(e[1])); } p.fill(); }
     p.ink(L, 0.95); for (const t of [-1, 1]) { for (let k = 0; k <= 24; k++) { const e = edge(0.385 * k / 24); p.to(X(t * e[0]), Y(e[1] - 0.006), 0.0022 * s); } p.stroke(); }
@@ -330,7 +331,7 @@ class Voyage implements ArtworkInstance {
       p.ink(i % 3 === 1 ? mixc(G, L, 0.5) : L);
       for (let k = 0; k <= 36; k++) { const q = k / 36; p.to(X(0) + t * (w0 * s * 1.1 + q * len), y0 + rise * 3.1 * q * Math.pow(1 - q, 2.2) - 0.03 * q * u, (0.0013 + 0.0032 * u + 0.004 * v) * Math.pow(Math.sin(Math.PI * Math.pow(q, 0.55)), 0.8)); } p.stroke();
     }
-    p.ink(mixc(D, S, 0.12)); for (let i = 0; i < 6; i++) { const q = A * [0.1, 0.165, 0.2, 0.275, 0.9, 0.945][i], y = [0.4, 0.46, 0.36, 0.42, 0.52, 0.47][i] + 0.008 * Math.sin(x.t * 0.7 + i), z = [0.03, 0.022, 0.019, 0.016, 0.022, 0.017][i], fl = 0.22 + 0.16 * Math.sin(x.f.time * 2.6 + i * 1.9); for (const t of [-1, 1]) { for (let k = 0; k <= 14; k++) { const u = k / 14; p.to(q + t * z * u, y + z * (fl * 1.7 * Math.sin(u * 2.2) - 0.5 * u * u), 0.0024 * Math.pow(1 - u, 0.7) * (z / 0.024)); } p.stroke(); } }
+    p.ink(mixc(smoke, S, 0.12)); for (let i = 0; i < 6; i++) { const q = A * [0.1, 0.165, 0.2, 0.275, 0.9, 0.945][i], y = [0.4, 0.46, 0.36, 0.42, 0.52, 0.47][i] + 0.008 * Math.sin(x.t * 0.7 + i), z = [0.03, 0.022, 0.019, 0.016, 0.022, 0.017][i], fl = 0.22 + 0.16 * Math.sin(x.f.time * 2.6 + i * 1.9); for (const t of [-1, 1]) { for (let k = 0; k <= 14; k++) { const u = k / 14; p.to(q + t * z * u, y + z * (fl * 1.7 * Math.sin(u * 2.2) - 0.5 * u * u), 0.0024 * Math.pow(1 - u, 0.7) * (z / 0.024)); } p.stroke(); } }
     p.flush();
   }
 
