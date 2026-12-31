@@ -175,7 +175,7 @@ class Rings implements ArtworkInstance {
     this.cam += f.dt * (0.16 + 0.42 * orbit);
     this.azim += f.dt * (0.06 + 0.34 * orbit);
 
-    const userZoom = 0.62 + 0.86 * (f.params.zoom ?? 0.45);
+    const userZoom = (0.62 + 0.86 * (f.params.zoom ?? 0.45)) * Math.min(1, 0.36 + 0.64 * f.aspect);   // on a phone the rings still fit
     const zoom = userZoom * (1.0 + (0.05 + 0.20 * orbit) * Math.sin(this.cam * 0.72) + 0.04 * Math.sin(this.cam * 0.31 + 1));
     const roll = -0.18 + (0.05 + 0.36 * orbit) * Math.sin(this.cam * 0.48);
     const panX = orbit * 0.11 * f.aspect * Math.sin(this.cam * 0.36 + 1.2);

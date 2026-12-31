@@ -263,7 +263,19 @@ class Studio implements ArtworkInstance {
         g.fillText(t, X(x0 + (x1 - x0) * u) + 5, Y(y) - 6);
       }
     };
-    if (layout === 0) {
+    if (layout === 0 && A < 1) {
+      const sz = (A - 0.1) / 2.1;
+      g.fillText('SPECTRUM', X(0.05), Y(0.92) - 10);
+      freq(0.05, A - 0.05, 0.76);
+      g.fillText('LAST SECONDS', X(0.05), Y(0.7) - 10);
+      g.textAlign = 'center';
+      g.fillText('LOW', X(A * 0.5 - sz * 0.54), Y(0.42 - sz * 0.34) + fs + 10);
+      g.fillText('HIGH', X(A * 0.5 + sz * 0.54), Y(0.42 - sz * 0.34) + fs + 10);
+    } else if (layout === 1 && A < 1) {
+      const sz = (A - 0.1) / 2.1;
+      g.textAlign = 'center';
+      ['LOW', 'LOW MID', 'HIGH MID', 'HIGH'].forEach((t, i) => g.fillText(t, X(A * 0.5 + (i % 2 ? 0.54 : -0.54) * sz), Y((i < 2 ? 0.7 : 0.5) - sz * 0.34) + fs + 12));
+    } else if (layout === 0) {
       const split = A * 0.62;
       g.fillText('SPECTRUM', X(m), Y(0.9) - 10);
       freq(m, split, 0.5);
@@ -352,7 +364,15 @@ class Studio implements ArtworkInstance {
     const scope = (x: number, y: number, r: number) => quad(this.pScope, x - r * 1.55, y - r * 1.55, x + r * 1.55, y + r * 1.55, [x, y, r, 0]);
     const an = (x0: number, y0: number, x1: number, y1: number) => quad(this.pAn, x0, y0, x1, y1, [x0, y0, x1, y1]);
     const sp = (x0: number, y0: number, x1: number, y1: number) => quad(this.pSp, x0 - 0.01, y0 - 0.01, x1 + 0.01, y1 + 0.01, [x0, y0, x1, y1]);
-    if (layout === 0) {
+    if (layout === 0 && A < 1) {   // upright: the instruments stand on top of each other
+      const sz = (A - 0.1) / 2.1;
+      an(0.05, 0.76, A - 0.05, 0.92); sp(0.05, 0.53, A - 0.05, 0.7);
+      vu(A * 0.5 - sz * 0.54, 0.42, sz, 0); vu(A * 0.5 + sz * 0.54, 0.42, sz, 3); scope(A * 0.5, 0.18, Math.min(0.1, A * 0.24));
+    } else if (layout === 1 && A < 1) {
+      const sz = (A - 0.1) / 2.1;
+      for (let i = 0; i < 4; i++) vu(A * 0.5 + (i % 2 ? 0.54 : -0.54) * sz, i < 2 ? 0.7 : 0.5, sz, i);
+      an(0.05, 0.2, A - 0.05, 0.34);
+    } else if (layout === 0) {
       const split = A * 0.62, rx = (split + A - m) * 0.5 + 0.02, sz = Math.min((A - m - split - 0.06) * 0.48, 0.24);
       an(m, 0.5, split, 0.9); sp(m, 0.1, split, 0.4);
       vu(rx - sz * 0.55, 0.73, sz, 0); vu(rx + sz * 0.55, 0.73, sz, 3); scope(rx, 0.29, 0.14);
@@ -360,7 +380,7 @@ class Studio implements ArtworkInstance {
       const sz = Math.min(A * 0.21, 0.42);
       for (let i = 0; i < 4; i++) vu(A * 0.5 + (i - 1.5) * sz * 1.08, 0.56, sz, i);
       an(A * 0.5 - sz * 2.1, 0.12, A * 0.5 + sz * 2.1, 0.28);
-    } else if (layout === 2) scope(A * 0.5, 0.5, 0.3);
+    } else if (layout === 2) scope(A * 0.5, 0.5, Math.min(0.3, A * 0.37));
     else { sp(m, 0.08, A - m, 0.7); an(m, 0.73, A - m, 0.94); }
     this.pLab.use().tex('uLabels', this.labels).v3('uLine', c[1]).v3('uGrid', c[4]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, out.fbo);
