@@ -421,7 +421,6 @@ export const ferrofluid: ArtworkDef = {
     { name: 'Ring', params: { form: 1, spikes: 0.5, size: 0.35 }, palette: 'mercury' },
     { name: 'Tower', params: { form: 2, spikes: 0.6, size: 0.3 }, palette: 'gold' },
     { name: 'Hourglass', params: { form: 3, spikes: 0.5, size: 0.35 }, palette: 'oil' },
-    { name: 'Pool', params: { form: 4, spikes: 0.6, size: 0.5 }, palette: 'tide' },
     { name: 'Ink', params: { form: 0, spikes: 0.45, size: 0.1 }, palette: 'paper' },
   ],
 };
