@@ -321,6 +321,5 @@ export const currents: ArtworkDef = {
     { name: 'Magnet', params: { form: 2, length: 0.6 }, palette: 'ember' },
     { name: 'Wind', params: { form: 3 }, palette: 'sea' },
     { name: 'Stones', params: { form: 4, length: 0.45 }, palette: 'fern' },
-    { name: 'Flower', params: { form: 5, length: 0.45 }, palette: 'rose' },
   ],
 };

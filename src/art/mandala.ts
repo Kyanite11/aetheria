@@ -422,6 +422,13 @@ class Mandala implements ArtworkInstance {
     const at = (b: number) => { const o = ((this.head - b + PAST * 2) % PAST) * SPEC_N; return Math.max(this.past[o + k], 0.45 * this.past[o + k - 1], 0.45 * this.past[o + k + 1]); };
     return at(i) * (1 - t) + at(i + 1) * t;
   }
+  /** Remembers the struck pitches. When a whole band is struck at once, only the ones that stand out count, so a loud beat never lights every petal. */
+  private keep(hit: Float32Array, at: number) {
+    let mean = 0;
+    for (let k = 0; k < SPEC_N; k++) mean += hit[k] / SPEC_N;
+    const floor = Math.max(0, mean - 0.12) * 1.15;
+    for (let k = 0; k < SPEC_N; k++) this.past[at + k] = Math.max(0, hit[k] - floor) / Math.max(0.35, 1 - floor * 0.6);
+  }
   private ripple(ago: number) {
     const f = Math.min(PAST - 2, Math.max(0, ago * 60)), i = Math.floor(f), t = f - i;
     return this.kicks[(this.head - i + PAST * 2) % PAST] * (1 - t) + this.kicks[(this.head - i - 1 + PAST * 2) % PAST] * t;
@@ -432,7 +439,7 @@ class Mandala implements ArtworkInstance {
     h.update(f);
     this.kick = env(this.kick, Math.min(1, f.audio.kick) * (1 - rest), f.realDt, 0.03, 0.22);
     this.clock += Math.min(f.realDt, 0.1) * 60;
-    while (this.clock >= 1) { this.clock--; this.head = (this.head + 1) % PAST; this.past.set(h.hit, this.head * SPEC_N); this.kicks[this.head] = this.kick; }
+    while (this.clock >= 1) { this.clock--; this.head = (this.head + 1) % PAST; this.keep(h.hit, this.head * SPEC_N); this.kicks[this.head] = this.kick; }
     const form = Math.round(P.form ?? 0), lay = LAYOUTS[form] ?? LAYOUTS[0], folds = Math.round(P.folds ?? 8), bloom = P.bloom ?? 0.5, wave = P.ripple ?? 0.5;
     this.turn += dt * f.motion * (0.35 + 0.9 * h.energy) * 0.16 * (P.turn ?? 0.5) * 2;
     this.flow += dt * f.motion * (0.05 + 0.12 * h.energy) * (0.2 + 1.6 * (P.unfold ?? 0.5));
@@ -447,12 +454,12 @@ class Mandala implements ArtworkInstance {
       let sp = 0;
       for (let j = -2; j <= 2; j++) sp = Math.max(sp, h.at(g.p + j * 0.022));
       const rr = Math.max(0, g.r), rip = this.ripple(0.02 + rr * 1.9) * wave * Math.exp(-rr * 1.2), idle = 0.22 * (0.4 + 0.6 * rest) * (0.5 + 0.5 * Math.sin(f.time * 0.55 - rr * 9));
-      this.open[i] = env(this.open[i], Math.min(1, sp * lively * 0.8), f.realDt, 0.07, 0.5);
+      this.open[i] = env(this.open[i], Math.min(1, sp * lively * 0.8), f.realDt, form === DAHLIA ? 0.2 : 0.09, form === DAHLIA ? 0.8 : 0.5);
       const op = Math.min(1.05, this.open[i] * 0.85 + rip * 0.55 + idle);
       const grow = (op - 0.35) * bloom, petal = g.m <= ARCH;
       const len = petal ? g.l * (1 + 0.2 * grow) : g.l, rot = Math.PI / 2 + this.turn * (g.s ?? 0) + (g.o ? cell : 0);
       const per = Math.max(1, Math.round(n / sym)), span = Math.min(0.3, 0.05 * per);
-      const amp = lively * Math.min(1, 0.4 + 0.07 / g.l) * (form === DAHLIA || form === ROSETTE ? 0.72 : 1);   // large ones light more softly
+      const amp = lively * Math.min(1, 0.4 + 0.07 / g.l) * (form === DAHLIA ? 0.6 : form === ROSETTE ? 0.72 : 1);   // large ones light more softly
       const roundish = g.m === BEAD || g.m === ROUNDEL || g.m === STAR;
       const w = g.hw ? g.hw : g.m === BAND || g.m >= DISC ? 0 : roundish ? g.l / 2 : (g.r + g.l * 0.55) * Math.tan(Math.min(cell, 1.2)) * g.w * (1 + 0.16 * grow);
       for (let k = 0; k < n && c < this.inst.max; k++) {
