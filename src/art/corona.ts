@@ -1,127 +1,138 @@
-// Corona — a total eclipse in four atmospheric forms: classic Totality rays,
-// Diamond Ring bead with diffraction cross, Magnetic Dipole polar streamers,
-// and an outer Ice Halo ring. The spectrum shapes the corona around the limb;
-// beats throw rose prominences.
+// Corona: a total eclipse. The corona around the black disc is the spectrum, bass at
+// the bottom and treble at the top, the same on both sides: a ray grows while its
+// pitch plays, and a struck note is a wave of light that leaves the limb there and
+// travels outward along its ray. Strong notes also throw a rose loop off the limb.
+//
+// One pass over the frame; the light's journey outward is read from Trail.
 
-import { PRELUDE, blit, type Program } from '../gl/core';
-import type { ArtContext, ArtworkDef, Frame, Palette } from './types';
-import { FlowArt, type Warp } from './lib/flow';
-import { env, SPEC_N } from '../audio/features';
+import { PRELUDE, blit, type Program, type Target } from '../gl/core';
+import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
+import { SPEC_N } from '../audio/features';
+import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
 
 const MAXP = 6;
 
-const RAYS = PRELUDE + `
-uniform float uAspect, uTime, uGain, uR;
+const FRAG = PRELUDE + TRAIL_GLSL + `
+uniform float uAspect, uTime, uR, uPx, uReach, uTail;
 uniform int uStyle;
 uniform float uSpec[${SPEC_N}];
-uniform vec4 uProm[${MAXP}];     // angle, life (0..1), size, seed
-uniform vec3 uCorona, uRose;
+uniform vec4 uProm[${MAXP}];     // angle, height now, width, brightness
+uniform vec3 uBg, uCorona, uRose, uSky;
 float spec(float x) {
   float fx = clamp(x, 0.0, 1.0) * ${(SPEC_N - 1).toFixed(1)};
   int i = min(int(fx), ${SPEC_N - 2});
   float t = clamp(fx - float(i), 0.0, 1.0);
   return mix(uSpec[i], uSpec[i + 1], t * t * (3.0 - 2.0 * t));
 }
-void main() {
-  vec2 p = vec2(vUv.x * uAspect, vUv.y) - vec2(uAspect * 0.5, 0.5);
-  float r = length(p);
-  float a = atan(p.y, p.x);
-  float m = clamp(1.0 - abs(mod(a + 1.5708, 6.2832) - 3.1416) / 3.1416, 0.0, 1.0);   // 0 bottom .. 1 top
-  float v = spec(pow(max(m, 1e-5), 1.1));
-  float reach = 0.03 + 0.32 * v * v;
-  float d = max(r - uR, 0.0);
-
-  // Style-specific coronal architecture
-  float rays = 0.45 + 0.55 * vnoise(vec2(a * 70.0, d * 6.0 - uTime * 0.2)) * vnoise(vec2(a * 23.0 + 4.0, d * 2.0));
-  if (uStyle == 2) {
-    // Magnetic dipole: sweeping equatorial wings + fine polar plumes
-    float ca = abs(cos(a));
-    float sa = abs(sin(a));
-    float wing = pow(max(ca, 1e-4), 1.6);
-    float plume = sa * sa * sa * (0.4 + 0.6 * vnoise(vec2(a * 110.0, d * 8.0)));
-    reach *= (0.55 + 1.15 * wing + 0.35 * plume);
-    rays *= (0.7 + 0.7 * wing + 0.5 * plume);
-  }
-  float cor = exp(-d / max(reach, 0.01)) * rays * (0.25 + 1.2 * v) * step(uR, r);
-  vec3 col = uCorona * cor;
-  // Bright thin inner corona right at the limb
-  col += uCorona * exp(-d * 90.0) * 0.62 * step(uR, r);
-
-  if (uStyle == 1) {
-    // Diamond Ring: brilliant luminous bead at upper-right limb with delicate 4-point diffraction spikes
-    float beadA = 0.65 + 0.06 * sin(uTime * 0.12);
-    vec2 bp = vec2(cos(beadA), sin(beadA)) * (uR + 0.002);
-    vec2 dp = p - bp;
-    float bd = length(dp);
-    float bead = exp(-bd * 55.0) * 1.45 + exp(-bd * 14.0) * 0.35;
-    float sp1 = exp(-abs(dp.x) * 140.0) * exp(-abs(dp.y) * 6.5);
-    float sp2 = exp(-abs(dp.y) * 140.0) * exp(-abs(dp.x) * 6.5);
-    float sp3 = exp(-abs(dp.x + dp.y) * 110.0) * exp(-abs(dp.x - dp.y) * 9.0) * 0.5;
-    float sp4 = exp(-abs(dp.x - dp.y) * 110.0) * exp(-abs(dp.x + dp.y) * 9.0) * 0.5;
-    col += mix(uCorona, vec3(1.0), 0.55) * (bead + (sp1 + sp2 + sp3 + sp4) * (0.45 + 0.65 * v));
-  }
-
-  if (uStyle == 3) {
-    // Outer atmospheric 22-degree ice halo ring modulated by the spectrum
-    float haloR = uR * 2.15 + 0.035 * v;
-    float hd = abs(r - haloR);
-    float hd1 = hd / 0.011;
-    float hd2 = hd / 0.045;
-    float ring = exp(-(hd1 * hd1)) * (0.28 + 0.95 * v);
-    float outerSoft = exp(-(hd2 * hd2)) * 0.16;
-    col += mix(uCorona, uRose, 0.35) * (ring + outerSoft);
-  }
-
-  // Prominences: rose arcs thrown up on the beat
-  for (int i = 0; i < ${MAXP}; i++) {
-    vec4 P = uProm[i];
-    if (P.y <= 0.0) continue;
-    float da = abs(mod(a - P.x + 3.1416, 6.2832) - 3.1416) * r;
-    float h = P.z * (1.0 - P.y * 0.3);
-    float dw = da / (0.012 + 0.01 * P.z * 8.0);
-    float arc = exp(-(dw * dw)) * exp(-d / max(h, 0.003)) * step(uR, r);
-    col += uRose * arc * P.y * 1.45;
-  }
-  fragColor = vec4(max(col * uGain, vec3(0.0)), 1.0);
-}`;
-
-const SHOW = PRELUDE + `
-uniform sampler2D uSrc;
-uniform vec3 uBg, uSky;
-uniform float uAspect, uR, uExposure, uTime;
-uniform vec3 uRoseC;
+// a star never gets smaller than a pixel: it gets fainter instead, so the field doesn't flicker
 vec3 starLayer(vec2 q, float scale, float thr, float size, float seed) {
-  vec2 sp = q * scale;
-  vec2 cell = floor(sp);
+  vec2 sp = q * scale, cell = floor(sp);
   float h = hash12(cell + seed);
   if (h < thr) return vec3(0.0);
-  vec2 o = vec2(hash12(cell + seed + 7.0), hash12(cell + seed + 13.0)) - 0.5;
-  float d = length(fract(sp) - 0.5 - o * 0.6);
-  float tw = 0.65 + 0.35 * sin(uTime * (0.5 + h * 1.5) + h * 60.0);
-  vec3 tint = mix(vec3(1.0, 0.86, 0.72), vec3(0.75, 0.85, 1.0), hash12(cell + seed + 3.0));
-  return tint * (1.0 - smoothstep(0.0, size, d)) * tw;
+  vec2 o = hash22(cell + seed + 7.0) - 0.5;
+  float d = length(fract(sp) - 0.5 - o * 0.5), s = max(size, uPx * scale * 1.3);
+  float tw = 0.7 + 0.3 * sin(uTime * (0.4 + fract(h * 911.0)) + h * 6000.0);
+  vec3 tint = mix(vec3(1.0, 0.86, 0.72), vec3(0.75, 0.85, 1.0), fract(h * 5077.0));
+  return tint * (1.0 - smoothstep(0.0, s, d)) * tw * min(1.0, 1.6 * size * size / (s * s));
+}
+// a wave front with a soft face, about a tenth of a second deep
+vec2 soft(float pitch, float ago) {
+  vec2 h = vec2(0.0);
+  for (int i = 0; i < 6 + uZero_; i++) h += trail(pitch, ago + (float(i) - 1.5) * 0.045) * (i == 0 || i == 5 ? 0.09 : 0.205);
+  return h;
 }
 void main() {
   vec2 p = vec2(vUv.x * uAspect, vUv.y) - vec2(uAspect * 0.5, 0.5);
-  float r = length(p);
-  vec3 sky = mix(uSky, uBg, smoothstep(-0.5, 0.5, p.y));
-  float rot = uTime * 0.004;
-  vec2 q = mat2(cos(rot), -sin(rot), sin(rot), cos(rot)) * p;
-  float bdAxis = dot(q, normalize(vec2(0.45, 1.0))) / 0.16;
-  float band = exp(-(bdAxis * bdAxis));
+  float r = length(p), d = max(r - uR, 0.0);
+  vec2 dir = p / max(r, 1e-4);
+  float m = 1.0 - acos(clamp(dir.y, -0.99999, 0.99999)) / 3.14159265;   // 0 bottom (bass) .. 1 top (treble)
+  float pitch = 0.03 + 0.95 * m;
+
+  // night sky
+  vec3 col = mix(uSky, uBg, smoothstep(-0.5, 0.5, p.y));
+  float rot = uTime * 0.004, cr = cos(rot), sr = sin(rot);
+  vec2 q = mat2(cr, -sr, sr, cr) * p;
+  float bx = dot(q, vec2(0.4104, 0.9119)) / 0.16, band = exp(-bx * bx);
   float dust = fbm(q * 5.0 + 3.0, 5);
-  sky += mix(uSky, vec3(0.75, 0.72, 0.85), 0.5) * band * smoothstep(0.35, 0.75, dust) * 0.09;
-  sky += starLayer(q, 380.0, 0.9975, 0.12, 0.0) * 0.35 * (1.0 + band * 2.0);
-  sky += starLayer(q, 160.0, 0.996, 0.16, 50.0) * 0.5;
-  sky += starLayer(q, 60.0, 0.993, 0.11, 90.0) * 0.8;
-  vec2 v1 = vec2(-0.42, 0.21), v2 = vec2(0.37, -0.16);
-  sky += vec3(1.0, 0.95, 0.85) * exp(-length(p - v1) * 260.0) * 1.6 + vec3(1.0, 0.95, 0.85) * exp(-length(p - v1) * 30.0) * 0.04;
-  sky += uRoseC * exp(-length(p - v2) * 300.0) * 1.1;
-  vec3 c = sky + texture(uSrc, vUv).rgb * uExposure;
-  float disc = smoothstep(uR + 0.0015, uR - 0.0015, r);
-  c = mix(c, uBg * 0.6, disc);
-  c = c / (1.0 + max(c - 0.75, 0.0) * 0.9);
-  fragColor = vec4(c, 1.0);
+  col += mix(uSky, vec3(0.75, 0.72, 0.85), 0.5) * band * smoothstep(0.35, 0.75, dust) * 0.09;
+  for (int i = 0; i < 3 + uZero_; i++) {
+    float k = float(i);
+    col += starLayer(q, 300.0 / (1.0 + k * k), 0.9975 - 0.0022 * k, 0.3 / (1.0 + 0.8 * k), 50.0 * k) * (0.4 + 0.2 * k) * (i == 0 ? 1.0 + band * 2.0 : 1.0);
+  }
+  vec2 v1 = p - vec2(-0.42 * min(1.0, uAspect / 1.2), 0.21), v2 = p - vec2(0.37 * min(1.0, uAspect / 1.2), -0.16);
+  col += vec3(1.0, 0.95, 0.85) * (exp(-length(v1) * 260.0) * 1.6 + exp(-length(v1) * 30.0) * 0.04) + vec3(1.0, 0.75, 0.6) * exp(-length(v2) * 300.0) * 1.1;
+
+  // the corona's threads: noise around the circle (no seam), softer further out
+  float n1 = vnoise(dir * 13.0 + vec2(uTime * 0.03, d * 1.2)), n2 = vnoise(dir * 34.0 + vec2(7.0 - uTime * 0.04, d * 2.0)), n3 = vnoise(dir * 4.0 + vec2(3.0, uTime * 0.05));
+  float rays = 0.34 + 1.05 * n1 * (0.45 + 0.75 * n2) + 0.25 * n3 * n3;
+  rays = mix(rays, 0.62 + 0.4 * (n1 - 0.5), smoothstep(0.05, 0.6, d) * 0.55);
+  float v = spec(pitch), reach = (0.045 + 0.05 * n3 + 0.2 * v * v) * uReach;
+  float carry = 2.1;     // seconds for the light to travel one frame height
+  float glow = 0.0, wave = 0.0;
+  vec3 light = vec3(0.0);
+  if (uStyle == 2) {
+    // a magnetic field: every line leaves the limb, arches over the equator and comes back. The line's
+    // height is the pitch (bass close, treble far out), and a struck note runs up both feet of its line
+    float ca = max(abs(dir.x), 1e-3), L = r / (uR * ca * ca);          // a field line has one L
+    float open = smoothstep(3.0, 7.0, L);
+    float x = log(max(L, 1.0)) / log(6.5);
+    float ln = 0.35 + 0.65 * vnoise(vec2(x * 46.0, 2.0)) + 0.5 * vnoise(vec2(x * 15.0, 9.0 + uTime * 0.05));
+    float top = sqrt(max(1.0 - 1.0 / max(L, 1.0001), 1e-4)), along = 1.0 - min(1.0, abs(dir.y) / top);   // 0 foot .. 1 crown
+    vec2 h = soft(x, along * 0.75);
+    float arch = exp(-d * 5.5) * (1.0 - open) * smoothstep(0.0, 0.02, d);
+    light += uCorona * arch * ln * (0.2 + 0.75 * h.x * h.x + 0.9 * h.y * h.y);
+    light += mix(uCorona, uRose, 0.55) * arch * ln * h.y * h.y * 0.8;
+    // plumes from both poles, where the lines never close
+    float pole = pow(abs(dir.y), 5.0);
+    rays = 0.4 + 1.5 * n2 * n1; reach *= 0.5 + 0.9 * pole;
+    glow = exp(-d / max(reach, 0.01)) * rays * (0.22 + 0.55 * pole) * (0.5 + 0.9 * v);
+  } else {
+    glow = exp(-d / max(reach, 0.01)) * rays * (0.31 + 0.5 * v) + 0.03 * rays / (1.0 + d * d * 50.0);
+    vec2 h = soft(pitch, d * carry * (0.8 + 0.5 * n1 + 0.15 * n3));     // some threads carry it faster, so the front is feathered
+    wave = (h.y * h.y * 0.95 + h.x * h.x * 0.22) * rays * exp(-d * uTail);
+  }
+  light += uCorona * (glow + wave);
+  light += uCorona * exp(-d * 90.0) * 0.62;                                  // the bright thin ring at the limb
+
+  if (uStyle == 1) {
+    // diamond ring: the last bead of sunlight, with the lens's faint cross
+    float ba = 0.65 + 0.06 * sin(uTime * 0.12);
+    vec2 dp = p - vec2(cos(ba), sin(ba)) * (uR + 0.002), ad = abs(dp);
+    float bd = length(dp), e = 1.0 / max(uPx * 1.5, 0.0045);
+    float cross = exp(-ad.x * e) * exp(-ad.y * 6.5) + exp(-ad.y * e) * exp(-ad.x * 6.5);
+    vec2 di = abs(vec2(dp.x + dp.y, dp.x - dp.y)) * 0.7071;
+    cross += 0.4 * (exp(-di.x * e) * exp(-di.y * 14.0) + exp(-di.y * e) * exp(-di.x * 14.0));
+    light += mix(uCorona, vec3(1.0), 0.55) * (exp(-bd * 55.0) * 1.7 + exp(-bd * 14.0) * 0.45 + cross * 0.7);
+  } else if (uStyle == 3) {
+    // a halo of ice crystals around it: a note's light reaches the halo a moment later and makes it glint there
+    float hr = uR * 2.15, x = (r - hr) / 0.012, y = (r - hr) / 0.05;
+    vec2 h = trail(pitch, (hr - uR) * carry + 0.02), h2 = trail(pitch, (hr - uR) * carry + 0.07);
+    float g = 0.5 * (h.y * h.y + h2.y * h2.y), k = 0.34 + 0.45 * h.x + 1.1 * g;
+    light += mix(uCorona, uRose, 0.35) * (exp(-x * x) * k + exp(-y * y) * (0.12 + 0.35 * g) * (r > hr ? 1.0 : 0.6));
+    light += uCorona * exp(-max(r - hr, 0.0) * 9.0) * step(hr, r) * 0.05;
+  } else if (uStyle == 4) {
+    // ring of fire: the sun is wider than the moon. Its rim is the spectrum, and struck notes are beads on it
+    vec2 h = 0.5 * (trail(pitch, 0.0) + trail(pitch, 0.05));
+    float w = 0.008 + 0.014 * v * v + 0.011 * h.y * h.y, x = d / w;
+    light *= 0.55;
+    light += mix(uCorona, vec3(1.0), 0.35) * exp(-x * x * 0.8) * (1.5 + 0.9 * h.y * h.y) + mix(uCorona, uRose, 0.5) * exp(-d / (w * 3.2)) * (0.4 + 0.7 * h.y * h.y);
+  }
+
+  // prominences: rose loops thrown up at the limb, rooted at both feet
+  float ang = atan(p.y, p.x);
+  for (int i = 0; i < ${MAXP} + uZero_; i++) {
+    vec4 P = uProm[i];
+    if (P.w <= 0.001) continue;
+    float da = (mod(ang - P.x + 3.14159265, 6.2831853) - 3.14159265) * uR;
+    if (abs(da) > 0.12) continue;
+    vec2 e = vec2(da / P.z, d / max(P.y, 1e-3));
+    float el = length(e), t1 = (el - 1.0) * P.y / 0.0035, t2 = (el - 0.62) * P.y / 0.0026;
+    float loop = exp(-t1 * t1) + 0.16 * exp(-t2 * t2) + 0.4 * exp(-el * el * 1.6) + 0.5 * exp(-d * 160.0 - e.x * e.x);
+    light += uRose * loop * P.w * (0.35 + 1.1 * vnoise(vec2(da * 110.0 + P.x * 50.0, d * 90.0 - uTime * 1.2)));
+  }
+  float disc = smoothstep(uR + uPx * 0.8, uR - uPx * 0.8, r);
+  vec3 c = mix(col + light, uBg * 0.6, disc);
+  fragColor = vec4(c / (1.0 + max(c - 0.75, 0.0) * 0.9), 1.0);
 }`;
 
 const palettes: Palette[] = [
@@ -130,76 +141,74 @@ const palettes: Palette[] = [
   { id: 'gold', name: 'Gold', colors: ['#060403', '#ffd9a0', '#ff5a3c', '#2a1c12'], dark: true },
   { id: 'ice', name: 'Ice', colors: ['#020509', '#cdeaff', '#9d7bff', '#0e2236'], dark: true },
   { id: 'rose', name: 'Rose', colors: ['#07040a', '#ffd6e6', '#ff8a5c', '#2a1430'], dark: true },
+  { id: 'fire', name: 'Ring of fire', colors: ['#050304', '#ffc27a', '#ff4a2c', '#241019'], dark: true },
+  { id: 'jade', name: 'Jade', colors: ['#020706', '#d6ffe9', '#ffb067', '#0c2a28'], dark: true },
 ];
 
-class Corona extends FlowArt {
-  private pRays: Program;
+class Corona implements ArtworkInstance {
+  private p: Program;
+  private hear = new Hear(0.3, 0.26);
+  private trail: Trail;
   private sm = new Float32Array(SPEC_N);
-  private prom = new Float32Array(MAXP * 4);
-  private kickPrev = 0;
-  private lastR = 0.145;
-  constructor(ctx: ArtContext) {
-    super(ctx, 'corona', palettes[0], 64, SHOW);
-    this.pRays = ctx.program('corona.rays', RAYS);
+  private prom = new Float32Array(MAXP * 4);                                    // what the shader gets
+  private loops: { a: number; age: number; h: number; s: number }[] = [];
+  private wait = 0;
+  private pal = palettes[0];
+  constructor(private ctx: ArtContext) {
+    this.p = ctx.program('corona', FRAG);
+    this.trail = new Trail(ctx.gl, 512);
   }
-  private R(f: Frame) { return 0.11 + 0.06 * (f.params.size ?? 0.5); }
-  private keep(f: Frame) { return 0.002 + 0.06 * (f.params.trail ?? 0.5); }
-  protected warp(f: Frame): Warp {
-    const a = f.audio;
-    const style = Math.round(f.params.style ?? 0);
-    return {
-      zoom: 1.04 + 0.08 * a.energySlow,
-      rot: style === 2 ? 0.005 : 0.015,
-      swirl: style === 0 ? 0.06 : 0,
-      dx: 0, dy: 0, flow: 0.004, flowScale: 3, keep: this.keep(f), soften: 0.15,
-    };
-  }
-  protected draw(f: Frame) {
-    const a = f.audio;
-    const lively = 0.4 + f.shared.lively * 1.2;
-    for (let k = 0; k < SPEC_N; k++) this.sm[k] = env(this.sm[k], a.spectrum[k], f.realDt, 0.04, 0.25);
-    const kickHit = a.kick > 0.35 && a.kick > this.kickPrev + 0.1;
-    this.kickPrev = a.kick;
-    if (kickHit) {
-      for (let i = 0; i < MAXP; i++) if (this.prom[i * 4 + 1] <= 0) {
-        this.prom.set([Math.random() * Math.PI * 2, 1, 0.01 + 0.032 * a.kick * lively, Math.random()], i * 4);
-        break;
-      }
+  resize() {}
+  setPalette(p: Palette) { this.pal = p; }
+  render(f: Frame, out: Target) {
+    const h = this.hear, lively = 0.4 + f.shared.lively * 1.2, trail = f.params.trail ?? 0.5, style = Math.round(f.params.style ?? 0);
+    h.ring = 0.14 + 0.3 * trail;
+    h.update(f);
+    this.trail.push(h, f.dt);
+    // rays grow quickly and shrink slowly
+    for (let k = 0; k < SPEC_N; k++) {
+      const v = 0.25 * h.spec[Math.max(0, k - 1)] + 0.5 * h.spec[k] + 0.25 * h.spec[Math.min(SPEC_N - 1, k + 1)];
+      this.sm[k] += (v - this.sm[k]) * (1 - Math.exp(-f.realDt / (v > this.sm[k] ? 0.1 : 0.75)));
     }
-    for (let i = 0; i < MAXP; i++) {
-      const o = i * 4;
-      if (this.prom[o + 1] > 0) this.prom[o + 1] = Math.max(0, this.prom[o + 1] - f.realDt / 1.6);
+    // the strongest note just struck throws a loop at its own place on the limb
+    this.wait -= f.realDt;
+    let best = 0, at = 0;
+    for (let k = 0; k < SPEC_N; k++) if (h.hit[k] > best) { best = h.hit[k]; at = k; }
+    if (best > 0.8 && this.wait <= 0 && this.loops.length < MAXP) {
+      this.wait = 0.32;
+      const m = at / (SPEC_N - 1), side = Math.random() < 0.5 ? -1 : 1;
+      this.loops.push({ a: -Math.PI / 2 + side * (0.12 + m * (Math.PI - 0.24)), age: 0, h: (0.02 + 0.02 * Math.random()) * (1.25 - 0.55 * m) * Math.min(1.3, lively), s: 0.75 + 0.5 * Math.random() });
     }
-    const c1 = this.col(1), c2 = this.col(2);
-    const gain = (0.5 + 0.4 * lively) * (1 - Math.pow(this.keep(f), Math.max(f.dt, 1e-4)));
-    this.pRays.use().f('uAspect', this.aspect).f('uTime', this.t).f('uGain', gain).f('uR', this.R(f))
-      .i('uStyle', Math.round(f.params.style ?? 0))
+    this.prom.fill(0);
+    for (const l of this.loops) l.age += f.dt;
+    this.loops = this.loops.filter((l) => l.age < 2.6);
+    this.loops.forEach((l, i) => {
+      const rise = 1 - Math.exp(-l.age * 3.2);
+      this.prom.set([l.a, l.h * (0.25 + 0.75 * rise) * (1 + 0.12 * l.age), l.h * l.s * (0.55 + 0.45 * rise), 1.25 * Math.min(1, l.age / 0.09) * Math.pow(Math.max(0, 1 - l.age / 2.6), 1.5)], i * 4);
+    });
+    const c = this.pal.colors.map(lin);
+    this.p.use().f('uAspect', f.aspect).f('uTime', f.time).f('uPx', 1 / out.h).f('uR', (0.11 + 0.06 * (f.params.size ?? 0.5)) * Math.min(1, 0.55 + 0.45 * f.aspect))
+      .f('uReach', (0.7 + 0.5 * lively) * (0.75 + 0.5 * trail)).f('uTail', 6.6 - 4.4 * trail).i('uStyle', style)
       .fv('uSpec', this.sm).v4('uProm', this.prom)
-      .f('uCorona', c1[0], c1[1], c1[2]).f('uRose', c2[0], c2[1], c2[2]);
-    blit(this.ctx.gl, this.fb.read);
+      .v3('uBg', c[0]).v3('uCorona', c[1]).v3('uRose', c[2]).v3('uSky', c[3])
+      .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
+    blit(this.ctx.gl, out);
   }
-  protected showExtra() {
-    const sky = this.col(3);
-    this.pShow.f('uSky', sky[0], sky[1], sky[2]).f('uAspect', this.aspect).f('uR', this.lastR).f('uTime', this.t).f('uRoseC', 1, 0.75, 0.6);
-  }
-  render(f: Frame, out: import('../gl/core').Target) {
-    this.lastR = this.R(f);
-    super.render(f, out);
-  }
+  dispose() { this.trail.dispose(); }
 }
 
 export const corona: ArtworkDef = {
   id: 'corona',
   name: 'Corona',
   collection: 'Cosmos',
-  blurb: 'A total eclipse in four forms: full totality, diamond ring, magnetic dipole plumes or an outer ice halo. Beats throw rose prominences.',
+  blurb: 'A total eclipse whose corona is the music: bass at the bottom, treble at the top. Each note sends light outward along its ray, and strong ones throw a loop of fire.',
   palettes,
   roles: ['Zenith', 'Corona', 'Prominences', 'Horizon'],
   tint: 2,
   controls: [
-    { id: 'style', label: 'Phase', hint: 'Form of the eclipse corona', min: 0, max: 3, step: 1, default: 0, hidden: true, format: (v) => ['Totality', 'Diamond ring', 'Dipole', 'Ice halo'][Math.round(v)] ?? '' },
+    { id: 'style', label: 'Phase', hint: 'Form of the eclipse corona', min: 0, max: 4, step: 1, default: 0, hidden: true, format: (v) => ['Totality', 'Diamond ring', 'Dipole', 'Ice halo', 'Ring of fire'][Math.round(v)] ?? '' },
     { id: 'size', label: 'Size', hint: 'Size of the eclipsed sun', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'trail', label: 'Trail', hint: 'How long the light lingers as it drifts out', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'trail', label: 'Trail', hint: 'How far the light travels out before it fades', min: 0, max: 1, step: 0.01, default: 0.5 },
   ],
   finish: { grain: 0.045, bloom: 0.12, vignette: 0.22, lift: [0.002, 0.002, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
   ambientFps: 30,
@@ -209,6 +218,7 @@ export const corona: ArtworkDef = {
     { name: 'Diamond ring', params: { style: 1, size: 0.58, trail: 0.65 }, palette: 'gold' },
     { name: 'Magnetic dipole', params: { style: 2, size: 0.42, trail: 0.72 }, palette: 'rose' },
     { name: 'Ice halo', params: { style: 3, size: 0.38, trail: 0.48 }, palette: 'ice' },
-    { name: 'Large totality', params: { style: 0, size: 0.85, trail: 0.35 }, palette: 'gold' },
+    { name: 'Ring of fire', params: { style: 4, size: 1, trail: 0.4 }, palette: 'fire' },
+    { name: 'Large totality', params: { style: 0, size: 0.9, trail: 0.35 }, palette: 'gold' },
   ],
 };

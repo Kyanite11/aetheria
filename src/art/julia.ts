@@ -7,7 +7,7 @@
 import type { ArtContext, ArtworkDef, ArtworkInstance, Frame, Palette } from './types';
 import { lin } from './types';
 import { PRELUDE, Target, blit, type Program } from '../gl/core';
-import { Hear } from './lib/hear';
+import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
 
 const palettes: Palette[] = [
   // background, outer (bass), middle (melody), inner (highs), struck
@@ -52,91 +52,96 @@ vec3 pearl(vec2 q, vec3 c, vec2 l) {
   return body + glow + mix(uD, vec3(1.0), 0.4) * spec * 0.45;
 }
 `;
-const LOOK = HEAD + `
-uniform vec2 uFix, uLam, uOff;
+// The set itself. Inside, every chamber is a polished stone: its height is how long a point takes
+// to settle, which is smooth everywhere. Outside is velvet, where the notes travel away as rings.
+const LOOK = HEAD + TRAIL_GLSL + `
+uniform vec2 uFix, uLam, uOff, uC;   // where the view hangs, twice that, start offset, c
+uniform vec2 uW0, uBend;             // the point everything inside falls toward, and how its neighborhood bends
+uniform vec4 uK;                     // log|lambda| (negative), its angle, trap radius, level of the crossing at 0
 uniform int uIter;
-uniform float uFill, uLace, uPearl, uForm;
-const float LR = 3.0;     // log of the escape radius
+uniform float uPer, uFill, uLace, uRelief, uForm, uArms, uSpin;
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uRes) * uView.w;
   vec2 w = cm(p, uView.xy) - uOff;      // measured from a fixed point, so a deep zoom keeps its precision
   float sc = length(uView.xy), px = uView.w * sc;
   vec2 back = vec2(uView.x, -uView.y) / sc;
-  vec2 z = uFix + w, dz = vec2(1.0, 0.0);
-  float n = 0.0, r2 = dot(z, z), T = 1.0;
-  vec3 pearls = vec3(0.0);
+  vec2 z = uFix + w, z0 = z, dz = vec2(1.0, 0.0), u = z - uW0;
+  float n = 0.0, r2 = dot(z, z), t2 = uK.z * uK.z;
   for (int i = 0; i < uIter + uZero_; i++) {
-    if (r2 > 400.0 || T < 0.01) break;
-    // pearls: every point that will land on the centre; the deeper it lies the smaller it is
-    float ld = length(dz), s = ld * px, R = uPearl;
-    if (r2 < R * R * 1.3 && R > 0.0) {
-      float d = sqrt(r2);
-      float cv = (1.0 - smoothstep(R / s - 0.7, R / s + 0.7, d / s)) * smoothstep(0.5, 1.8, R / s);
-      vec2 q = cm(cm(z, vec2(dz.x, -dz.y)) / (ld * R), back);
-      pearls += T * cv * pearl(q, ramp(pitch(n)), light(n));
-      T *= 1.0 - cv;
-    }
+    if (r2 > 1e5 || dot(u, u) < t2) break;
     dz = 2.0 * cm(z, dz);
     w = cm(w, w + uLam);
-    z = uFix + w; r2 = dot(z, z);
+    z = uFix + w; r2 = dot(z, z); u = z - uW0;
     n += 1.0;
   }
-  vec3 col = uBg;
-  if (r2 > 400.0) {
-    float lr = 0.5 * log(r2);
-    float g = length(dz) / sqrt(r2) * px; // log units per pixel
-    float th = atan(z.y, z.x);
-    float u = fract(th / TAU * 2.0 + 0.5);  // two scales around
-    float cx = (u - 0.5) * TAU * 0.5;       // log units from the middle of the scale
-    float y = lr - LR;                    // 0 at the scale's root .. 3
-    float fine = 1.0 - smoothstep(0.3, 1.0, g);
-    // direction of growing log|z| and angle on screen, for the light
-    vec2 er = cm(cm(z, vec2(dz.x, -dz.y)), back); er /= max(length(er), 1e-20);
-    vec2 et = vec2(-er.y, er.x);
-    // rim of the scale: an arch from root to root
-    float hw = 1.5708, H = 2.35;
-    vec2 eq = vec2(cx / hw, max(y, 0.0) / H), eg = vec2(eq.x / hw, eq.y / H);
-    float el = length(eq), gl = max(length(eg), 1e-4);
-    float rimD = (el - 1.0) * max(el, 0.2) / gl;   // < 0 inside
-    vec2 nr = (er * eg.y + et * eg.x) / gl;        // outward normal of the rim, on screen
-    float inside = 1.0 - smoothstep(-0.7, 0.7, rimD / g);
-    float edge = 1.0 - smoothstep(1.8, 3.0, y);
-    float lamp = 0.5 + 0.5 * dot(nr, SUN.xy) / 0.784;
-    vec2 l0 = light(n), l1 = light(n - 1.0);
-    vec3 c0 = ramp(pitch(n)), c1 = deep(ramp(pitch(n - 1.0))), d0 = deep(c0);
-    float f0 = smoothstep(0.0, 2.0, n - uLevel0), f1 = smoothstep(0.0, 2.0, n - 1.0 - uLevel0);
-    // the scale itself: enamel, deep at the root, catching light toward the rim
-    float bev = exp(rimD * 2.2);
-    vec3 in0 = d0 * f0 * uFill * (0.035 + 0.05 * bev * (0.3 + lamp) + (0.14 * l0.x + 0.16 * l0.y) * smoothstep(2.6, 0.2, y));
-    // under it, the root of the scale one level out, in its shadow
-    float sh = 1.0 - 0.8 * exp(-max(rimD, 0.0) * 2.0) * edge;
-    vec3 out0 = c1 * f1 * uFill * (0.035 + 0.14 * l1.x + 0.16 * l1.y) * sh;
-    vec3 scale = mix(out0, in0, inside);
-    // threads
-    vec3 th0 = mix(d0, mix(c0, uD, 0.25), clamp(0.2 + l0.x + l0.y, 0.0, 1.0));
-    scale += th0 * f0 * uLace * smoothstep(0.0, 0.3, y) * cov(rimD / g, 0.75 + 0.6 * l0.x) * (0.05 + 0.15 * lamp + 1.15 * l0.x + 1.0 * l0.y);
-    scale += th0 * f0 * uLace * cov((rimD + 0.34) / g, 0.7) * (0.04 + 0.35 * l0.x) * smoothstep(0.1, 0.8, y);
-    if (uForm > 0.5) {
-      // Lace: only thread. More arches inside the first, and a fan of ribs from the root
-      for (int k = 0; k < 4 + uZero_; k++) {
-        float dk = rimD + 0.62 + float(k) * 0.28;
-        scale += th0 * f0 * uLace * inside * cov(dk / g, 0.65) * (0.03 + 0.4 * l0.x + 0.35 * l0.y) * smoothstep(0.1, 0.9, y);
+  vec3 thread = mix(uD, uE, 0.3), col;
+  if (r2 > 1e5) {
+    float lr = 0.5 * log(r2), nu = n - log2(lr), sl = length(dz) / (sqrt(r2) * lr * 0.6931);  // level, and levels per unit
+    vec2 e = cm(cm(z, vec2(dz.x, -dz.y)), back); e /= max(length(e), 1e-20);    // away from the set, on screen
+    float d = 1.0 / (sl * px);                  // pixels to the set
+    vec3 lit; float ln;
+    float G = exp2(-(uForm > 1.5 ? nu - uLevel0 - 3.0 : nu));
+    if (uForm > 1.5) {
+      vec2 l = light(nu); float q = pitch(nu);
+      lit = ramp(q) * (0.10 * l.x + 0.32 * l.y); ln = l.x * 0.5 + l.y;
+    } else {
+      // the angle at which a field line arrives from far away: that is the pitch
+      vec2 y = z0; float th = atan(y.y, y.x), k = 0.5;
+      for (int i = 0; i < 9 + uZero_; i++) {
+        vec2 y2 = cm(y, y), y1 = y2 + uC;
+        if (dot(y2, y2) > 1e6) break;
+        vec2 q = cm(y1, vec2(y2.x, -y2.y));
+        th += k * atan(q.y, q.x); k *= 0.5; y = y1;
       }
-      float fa = atan(cx, y + 0.55), rib = (abs(fract(fa * 6.0 + 0.5) - 0.5) / 6.0) * length(vec2(cx, y + 0.55));
-      scale += th0 * f0 * uLace * inside * cov(rib / g, 0.6) * (0.03 + 0.25 * l0.x) * smoothstep(-0.05, -0.4, rimD) * smoothstep(0.2, 1.0, y);
+      float q = 0.5 - 0.5 * cos(2.0 * th + uSpin);
+      float ago = 2.6 * pow(G, 0.7);
+      vec2 v = 0.4 * trail(q, ago) + 0.3 * trail(q, ago + 0.07) + 0.3 * trail(q, max(0.0, ago - 0.07));
+      float far = exp(-G * 1.5);
+      lit = ramp(q) * (0.16 * v.x + 0.34 * v.y * v.y + 0.1 * v.y) * far;
+      ln = v.x * 0.6 + v.y;
     }
-    // the eye of the feather: a drop that lights when its note is struck
-    vec2 q = vec2(cx, y - 1.15) / vec2(0.5, 0.72);
-    float qr = length(q), qd = (qr - 1.0) * 0.55;
-    float drop = 1.0 - smoothstep(-0.7, 0.7, qd / g);
-    scale += f0 * mix(c0, uE, 0.3) * l0.y * 0.22 * exp(-max(qd, 0.0) * 2.5) * smoothstep(0.0, 0.7, y) * inside;
-    scale = mix(scale, pearl(er * q.y + et * q.x, c0, l0) * f0, drop * (uForm > 0.5 ? 0.0 : 1.0));
-    if (uForm > 0.5) scale += f0 * drop * (1.0 - qr * qr) * mix(c0, uE, 0.4) * (0.25 * l0.x + 1.1 * l0.y);
-    // too fine to draw: the same light, averaged
-    vec3 avg = d0 * 0.05 + mix(d0, c0, clamp(l0.x + l0.y, 0.0, 1.0)) * (0.22 * l0.x + 0.32 * l0.y);
-    col += mix(avg, scale, fine);
+    vec3 N = normalize(vec3(e * min(sl * 0.012 * uRelief * sc, 3.0), 1.0));
+    float dif = max(0.0, dot(N, SUN));
+    col = uBg + deep(uA) * uFill * (0.05 * exp(-G * 2.0) + 0.09 * exp(-G * 7.0)) * (0.5 + 0.9 * dif) + lit * (0.55 + 0.7 * dif);
+    // the outline: a thin thread, and a breath of light around it
+    float line = 1.0 - smoothstep(0.5, 2.6, d);
+    col = mix(col, deep(thread) * 0.35 + thread * 0.45 * min(ln, 1.0), line * uLace);
+  } else {
+    vec2 bu = cm(uBend, u), K = u + cm(bu, u), dK = cm(dz, vec2(1.0, 0.0) + 2.0 * bu);
+    float lk = max(length(K), 1e-12), la = -uK.x, A = 0.5 / la;
+    float x = 1.0 + log(lk / uK.z) / la;                  // 0..1 through one turn, below 0 toward an eye
+    float ex = x < 0.0 ? exp(x / A) : 1.0;
+    float lv = n + uPer * (x < 0.0 ? -A * (1.0 - ex) : x);
+    float sl = uPer * ex * length(dK) / (lk * la);
+    vec2 e = cm(cm(K, vec2(dK.x, -dK.y)), back); e /= max(length(e), 1e-20);   // toward the rim
+    float g = sl * px, d = 1.4 * uPer / max(g, 1e-6);
+    float tilt = sl * 0.045 * uRelief * sc / uPer;
+    tilt = tilt / sqrt(1.0 + 0.12 * tilt * tilt);
+    vec3 N = normalize(vec3(e * tilt, 1.0));
+    vec2 l; vec3 c; float arm = 0.0;
+    if (uForm > 0.5 && uForm < 1.5) {
+      // whirlpools: pitch runs around each eye, and a note sinks from the crossing into all of them at once
+      float raw = n + x, a = atan(K.y, K.x) - n * uK.y;
+      float q = 0.5 - 0.5 * cos(a + uSpin), far = abs(raw - uK.w);
+      float ago = far * 0.16;
+      l = 0.4 * trail(q, ago) + 0.3 * trail(q, ago + 0.08) + 0.3 * trail(q, max(0.0, ago - 0.08));
+      l *= exp(-far * 0.03);
+      c = ramp(q);
+      float ga = uArms * length(dK) / lk * px;
+      arm = cos(uArms * a) * (1.0 - smoothstep(0.5, 1.6, ga));
+      N = normalize(N + vec3(vec2(-e.y, e.x) * sin(uArms * a) * 0.30 * (1.0 - smoothstep(0.3, 1.2, ga)), 0.0));
+    } else { l = light(lv); c = ramp(pitch(lv)); }
+    vec3 dc = deep(c);
+    float dif = max(0.0, dot(N, SUN)), spec = pow(max(0.0, dot(N, normalize(SUN + vec3(0.0, 0.0, 1.0)))), 70.0);
+    float under = max(0.0, dot(N.xy, vec2(0.61, -0.79)));      // light gathers on the side away from the lamp, as in amber
+    vec3 body = dc * uFill * (0.02 + 0.10 * dif * dif + 0.16 * under * under) * (1.0 + 0.35 * arm);
+    vec3 glow = c * l.x * (0.16 + 0.34 * N.z * N.z + 0.4 * under) + mix(c, uE, 0.35) * l.y * (0.15 + 0.75 * N.z * N.z);
+    col = uBg * 0.5 + body + glow * (0.85 + 0.3 * arm) + mix(uD, vec3(1.0), 0.4) * spec * 0.30;
+    float line = 1.0 - smoothstep(0.5, 2.6, d);
+    if (n >= float(uIter) - 0.5) line = 1.0;
+    col = mix(col, deep(thread) * 0.35 + thread * 0.45 * min(l.x * 0.6 + l.y, 1.0), line * uLace);
   }
-  fragColor = vec4(col * T + pearls, 1.0);
+  fragColor = vec4(col, 1.0);
 }`;
 
 // A rose window of circles that all touch (an Apollonian gasket). Each point is folded by mirror
@@ -216,17 +221,44 @@ void main() {
   fragColor = vec4(col, 1.0);
 }`;
 
-// Where c walks: just outside the coast of the Mandelbrot set, along its two prettiest stretches.
-const COASTS = [
-  [-0.2772,0.8025,-0.276,0.7536,-0.2913,0.7065,-0.332,0.6842,-0.3798,0.6786,-0.4199,0.657,-0.4661,0.651,-0.5045,0.678,-0.5351,0.6902,-0.5749,0.6833,-0.6113,0.6826,-0.6197,0.6616,-0.6144,0.6218,-0.6028,0.5773,-0.6061,0.5303,-0.6435,0.5024,-0.6849,0.4816,-0.7022,0.4482,-0.7085,0.3998,-0.7303,0.354,-0.749,0.3099,-0.7815,0.2745,-0.8151,0.2625],
-  [0.3715,0.5248,0.393,0.5598,0.405,0.5904,0.4031,0.6146,0.3827,0.6394,0.3742,0.6735,0.3591,0.6892,0.3455,0.6659,0.3185,0.6309,0.2733,0.6213,0.2298,0.6127,0.187,0.6286,0.156,0.6654,0.1218,0.6787,0.0755,0.6776,0.0333,0.7017,0.0213,0.7478,0.0275,0.7959],
+// Where c lives: inside one bud of the Mandelbrot set, circling its heart. `per` is how many chambers meet
+// at each joint, (x, y) the heart, `r` how far from it c circles (1 = the edge, where everything unravels).
+interface Bud { per: number; x: number; y: number; r: number; size: number; eps: number }
+const BUDS: Bud[] = [
+  { per: 3, x: -0.1226, y: 0.7449, r: 0.55, size: 1.22, eps: 0.05 },
+  { per: 2, x: -1, y: 0, r: 0.6, size: 1.12, eps: 0.05 },
+  { per: 5, x: 0.3795, y: 0.3349, r: 0.5, size: 1, eps: 0.02 },
+  { per: 1, x: 0, y: 0, r: 0.9, size: 1.2, eps: 0.035 },
 ];
-function coast(part: number, t: number): [number, number] {
-  const COAST = COASTS[part];
-  const n = COAST.length / 2, x = Math.min(0.9999, Math.max(0, t)) * (n - 1), i = Math.floor(x), f = x - i;
-  const at = (k: number, o: number) => COAST[Math.min(n - 1, Math.max(0, k)) * 2 + o];
-  const cr = (o: number) => { const a = at(i - 1, o), b = at(i, o), c = at(i + 1, o), d = at(i + 2, o); return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))); };
-  return [cr(0), cr(1)];
+/** Finds the c whose cycle has the given pull (lambda), starting from the last answer. */
+class Heart {
+  zx = 0; zy = 0; cx: number; cy: number; bx = 0; by = 0; lx = 0; ly = 0;
+  constructor(public bud: Bud, arg: number) {
+    this.cx = bud.x; this.cy = bud.y;
+    for (let i = 1; i <= 40; i++) this.go((bud.r * i) / 40, arg);
+  }
+  go(mag: number, arg: number) {
+    const lx = mag * Math.cos(arg), ly = mag * Math.sin(arg);
+    for (let it = 0; it < 4; it++) {
+      let zx = this.zx, zy = this.zy, ax = 1, ay = 0, ux = 0, uy = 0, azx = 0, azy = 0, acx = 0, acy = 0; // z, dz/dz, dz/dc, and the slopes of dz/dz
+      for (let k = 0; k < this.bud.per; k++) {
+        const nzx = 2 * (ax * ax - ay * ay + zx * azx - zy * azy), nzy = 2 * (2 * ax * ay + zx * azy + zy * azx);
+        const ncx = 2 * (ux * ax - uy * ay + zx * acx - zy * acy), ncy = 2 * (ux * ay + uy * ax + zx * acy + zy * acx);
+        const nax = 2 * (zx * ax - zy * ay), nay = 2 * (zx * ay + zy * ax), nux = 2 * (zx * ux - zy * uy) + 1, nuy = 2 * (zx * uy + zy * ux);
+        const x = zx * zx - zy * zy + this.cx, y = 2 * zx * zy + this.cy;
+        zx = x; zy = y; ax = nax; ay = nay; ux = nux; uy = nuy; azx = nzx; azy = nzy; acx = ncx; acy = ncy;
+      }
+      this.bx = azx / 2; this.by = azy / 2; this.lx = ax; this.ly = ay;
+      // solve [a-1, u; az, ac] (dz, dc) = -(z' - z, a - lambda)
+      const ex = zx - this.zx, ey = zy - this.zy, fx = ax - lx, fy = ay - ly, px = ax - 1;
+      const dx = px * acx - ay * acy - (ux * azx - uy * azy), dy = px * acy + ay * acx - (ux * azy + uy * azx), dd = dx * dx + dy * dy;
+      if (dd < 1e-18) return;
+      const zxn = -(ex * acx - ey * acy) + (ux * fx - uy * fy), zyn = -(ex * acy + ey * acx) + (ux * fy + uy * fx);
+      const cxn = -(px * fx - ay * fy) + (azx * ex - azy * ey), cyn = -(px * fy + ay * fx) + (azx * ey + azy * ex);
+      this.zx += (zxn * dx + zyn * dy) / dd; this.zy += (zyn * dx - zxn * dy) / dd;
+      this.cx += (cxn * dx + cyn * dy) / dd; this.cy += (cyn * dx - cxn * dy) / dd;
+    }
+  }
 }
 
 // 2x2 complex matrices as 8 numbers, for the flow of the rose window
@@ -254,27 +286,28 @@ const WALK = (() => {
   return { d, N: n.map((v, i) => (v - (i === 0 || i === 6 ? ch : 0)) / sh) };
 })();
 
-const FORMS = ['Jewel', 'Lace', 'Spiral', 'Rose window'];
+const FORMS = ['Jewel', 'Cathedral', 'Spiral', 'Whirlpools', 'Rose window'];
 
 class Julia implements ArtworkInstance {
   private p: Program; private pc: Program;
-  private hear = new Hear(0.35, 0.6);
+  private hear = new Hear(0.35, 0.6); private trail: Trail;
   private L = new Float32Array(LEVELS * 2); private W = new Float32Array(LEVELS); private W2 = new Float32Array(LEVELS);
   private w = 1; private h = 1;
-  private pos = 0;             // how far c has walked
+  private heart: Heart | null = null; private which = -1; private arg = 0;
   private turn = 0; private zoomS = 1e-3; private zoomR = 0; private flow = 0; private breath = 0;
   constructor(private ctx: ArtContext, private pal: Palette) {
     this.p = ctx.program('julia.look', LOOK); this.pc = ctx.program('julia.circles', CIRCLES);
+    this.trail = new Trail(ctx.gl);
   }
   resize(w: number, h: number) { this.w = w; this.h = h; }
   setPalette(p: Palette) { this.pal = p; }
   render(f: Frame, out: Target) {
-    const H = this.hear, P = f.params, gl = this.ctx.gl, rest = f.rest ?? 0; H.update(f);
-    const form = Math.round(P.form), pace = (0.35 + 1.1 * H.energy) * (1 - 0.5 * rest) * f.dt, speed = 0.15 + 1.7 * P.change;
-    this.pos += pace * speed * 0.0011; this.turn += pace * 0.012; this.breath += f.dt;
-    const spread = 4.5 + 8 * P.depth;
+    const H = this.hear, P = f.params, gl = this.ctx.gl, rest = f.rest ?? 0; H.update(f); this.trail.push(H, f.realDt);
+    const form = Math.round(P.form), pace = (0.45 + 0.9 * H.energy) * (1 - 0.4 * rest) * f.dt, speed = 0.15 + 1.7 * P.change;
+    this.arg += pace * speed * 0.035; this.turn += pace * 0.012; this.breath += f.dt;
+    const spread = 3 + 7 * P.depth;
     // struck notes light their level, and the light runs on inward
-    const go = 8 * f.dt, die = Math.exp(-f.dt / 0.75), W = this.W, N = this.W2;
+    const go = 6 * f.dt, die = Math.exp(-f.dt / 0.8), W = this.W, N = this.W2;
     // measured against everything else that is sounding, so a full band lights its peaks and not the whole picture
     let mh = 0, ms = 0;
     for (let k = 0; k < 64; k++) { mh += H.hit[k] / 64; ms += H.spec[k] / 64; }
@@ -285,53 +318,55 @@ class Julia implements ArtworkInstance {
       const hit = Math.min(1, Math.max(0, h - 0.24 - 0.75 * mh) * 2.1);
       N[i] = hit > v ? v + (hit - v) * up : v;
       // at rest a slow light keeps wandering inward
-      const calm = rest * 0.26 * Math.pow(0.5 + 0.5 * Math.sin(i * 0.55 - this.breath * 0.5), 3);
+      const calm = rest * 0.3 * Math.pow(0.5 + 0.5 * Math.sin(i * 0.55 - this.breath * 0.5), 3);
       this.L[i * 2] = Math.pow(Math.max(0, H.at(pi) - 0.35 * ms), 1.7) * 1.35 * gs + calm; this.L[i * 2 + 1] = N[i];
     }
     this.W = N; this.W2 = W;
     const port = this.w < this.h, small = Math.min(this.w, this.h), c = this.pal.colors.map(lin);
     const common = (p: Program, rot: number, s: number, level0: number) => {
       p.use().f('uRes', this.w, this.h).f('uView', Math.cos(rot) * s, Math.sin(rot) * s, 0, 2 / small).f('uLevel0', level0).f('uLevels', spread)
-        .f('uFill', 0.4 + 1.6 * P.fill).f('uLace', 0.35 + 1.3 * P.thread)
+        .f('uFill', 0.4 + 1.6 * P.fill).f('uLace', form === 4 ? 0.35 + 1.3 * P.thread : 0.25 + 0.75 * P.thread)
         .v3('uBg', c[0]).v3('uA', c[1]).v3('uB', c[2]).v3('uD', c[3]).v3('uE', c[4]);
       gl.uniform2fv(p.loc('uL[0]'), this.L);
       return p;
     };
     const turn = (P.turn * Math.PI) / 180, zoom = P.zoom * (f.orbit.zoom ?? 1);
-    if (form === 3) {
+    if (form === 4) {
       this.flow = (this.flow + pace * speed * 0.022) % 1;
       const d = (this.flow - 0.5) * WALK.d, ch = Math.cosh(d), sh = Math.sinh(d), m = WALK.N.map((v, i) => v * sh + (i === 0 || i === 6 ? ch : 0));
       common(this.pc, turn + this.turn * 0.6, 1.06 / zoom, 0).f('uM0', m[0], m[1], m[2], m[3]).f('uM1', m[4], m[5], m[6], m[7]);
       blit(gl, out);
       return;
     }
-    let cx: number, cy: number, fx: number, fy: number, s: number, rot: number, level0 = 1, off = 1;
-    // back and forth along the coast, easing at the ends
-    const place = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * x);
-    const start = Math.acos(1 - 2 * Math.min(1, Math.max(0, P.shape))) / Math.PI;
-    if (form === 2) {
-      // the spiral's own turn per level, chosen directly: from six slow arms to two
-      const ang = Math.PI * (0.36 + 0.5 * place(start + this.pos * 2.5)), mag = 1.17, lx = mag * Math.cos(ang), ly = mag * Math.sin(ang);
-      cx = lx / 2 - (lx * lx - ly * ly) / 4; cy = ly / 2 - (lx * ly) / 2; fx = lx / 2; fy = ly / 2; off = 0;
-      this.zoomS *= Math.exp(-pace * speed * 0.16);
+    const bud = BUDS[form], dive = form === 2, arg = this.arg + P.shape * 2 * Math.PI;
+    if (this.which !== form) { this.which = form; this.heart = new Heart(bud, arg); }
+    const Q = this.heart!; Q.go(bud.r, arg);
+    const la = Math.log(bud.r), lx = Q.lx, ly = Q.ly;
+    // second order of the fall: b / (lambda - lambda²)
+    const qx = lx - (lx * lx - ly * ly), qy = ly - 2 * lx * ly, qq = qx * qx + qy * qy, bx = (Q.bx * qx + Q.by * qy) / qq, by = (Q.by * qx - Q.bx * qy) / qq;
+    // the two fixed points; the outer one is where the ends of the figure lie, the inner one where the chambers meet
+    const a = 1 - 4 * Q.cx, b = -4 * Q.cy, m = Math.hypot(a, b), sr = Math.sqrt((m + a) / 2), si = (b < 0 ? -1 : 1) * Math.sqrt(Math.max(0, (m - a) / 2));
+    const inner: [number, number] = [(1 - sr) / 2, -si / 2], outer: [number, number] = [(1 + sr) / 2, si / 2], A = 0.5 / -la;
+    let s = bud.size / zoom, rot: number, level0 = -bud.per * A * 0.6, off = 1;
+    if (dive) {
+      const mag = 2 * Math.hypot(...inner), ang = Math.atan2(inner[1], inner[0]);
+      off = 0; this.zoomS *= Math.exp(-pace * speed * 0.10);
       // one level deeper looks the same, so the dive never ends
       while (this.zoomS < 1e-3) { this.zoomS *= mag; this.zoomR += ang; }
-      s = this.zoomS * 14; rot = this.zoomR + this.turn; level0 = Math.log(0.55 / s) / Math.log(mag) + 1;
-      s /= zoom;
-    } else {
-      [cx, cy] = coast(Math.round(P.part), place(start + this.pos * 2));
-      const a = 1 - 4 * cx, b = -4 * cy, m = Math.hypot(a, b), sr = Math.sqrt((m + a) / 2), si = (b < 0 ? -1 : 1) * Math.sqrt((m - a) / 2);
-      fx = (1 - sr) / 2; fy = -si / 2; s = 1.18 / zoom;
-      // lie along the long side: the two spirals sit at the fixed point and its mirror
-      rot = Math.atan2(fy, fx) + Math.PI + 0.32 * Math.sin(this.turn * 2.1);
-    }
-    rot += turn + (port ? Math.PI / 2 : 0);
-    const lace = form === 1 || P.pearls < 0.02, pearl = lace ? 0 : 0.05 + 0.24 * P.pearls;
-    common(this.p, rot, s, level0).f('uFix', fx, fy).f('uLam', 2 * fx, 2 * fy).f('uOff', fx * off, fy * off).i('uIter', form === 2 ? 110 : 80)
-      .f('uPearl', pearl).f('uForm', lace ? 1 : 0);
+      s = this.zoomS * 14; rot = this.zoomR + this.turn; level0 = Math.log(0.55 / s) / Math.log(mag) - 6; s /= zoom;
+    } else rot = Math.atan2(outer[1], outer[0]) + 0.12 * Math.sin(this.turn * 2.1);
+    rot += turn + (port && !dive ? Math.PI / 2 : 0);
+    // where the crossing at 0 lies, for the whirlpools
+    let zx = 0, zy = 0, n = 0; while (n < 400 && Math.hypot(zx - Q.zx, zy - Q.zy) > bud.eps) { const t = zx * zx - zy * zy + Q.cx; zy = 2 * zx * zy + Q.cy; zx = t; n++; }
+    const ux = zx - Q.zx, uy = zy - Q.zy, kx = 1 + bx * ux - by * uy, ky = bx * uy + by * ux, cross = n + 1 - Math.log((Math.hypot(ux, uy) * Math.hypot(kx, ky)) / bud.eps + 1e-12) / la;
+    const o = dive ? inner : outer;
+    common(this.p, rot, s, level0).f('uFix', o[0], o[1]).f('uLam', 2 * o[0], 2 * o[1]).f('uOff', o[0] * off, o[1] * off).f('uC', Q.cx, Q.cy)
+      .f('uW0', Q.zx, Q.zy).f('uBend', bx, by).f('uK', la, Math.atan2(ly, lx), bud.eps, cross).f('uPer', bud.per).i('uIter', dive ? 170 : form === 3 ? 180 : 110)
+      .f('uForm', dive ? 2 : form === 3 ? 1 : 0).f('uRelief', 0.3 + 1.4 * P.relief).f('uArms', Math.round(P.arms)).f('uSpin', this.breath * 0.03)
+      .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
     blit(gl, out);
   }
-  dispose() {}
+  dispose() { this.trail.dispose(); }
 }
 
 const is = (...k: number[]) => (p: Record<string, number>) => k.includes(Math.round(p.form));
@@ -340,25 +375,24 @@ export const julia: ArtworkDef = {
   blurb: 'A Julia set drawn in pearls and fine thread, slowly unfolding. Bass lights the big outer pieces and highs the finest lace; a struck note sends light inward along the arms.',
   palettes, roles: ['Background', 'Outer (bass)', 'Middle', 'Inner (highs)', 'Struck'], tint: 2,
   controls: [
-    { id: 'form', label: 'Form', hint: 'What is drawn', min: 0, max: 3, step: 1, default: 0, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
-    { id: 'part', label: 'Family', hint: 'Which family of shapes it wanders through', min: 0, max: 1, step: 1, default: 0, hidden: true, format: (v) => ['Spiral arms', 'Coral'][Math.round(v)] ?? '' },
-    { id: 'shape', label: 'Shape', hint: 'Which of the endless shapes you see. It keeps changing slowly from there', min: 0, max: 1, step: 0.001, default: 0.68, when: is(0, 1, 2) },
+    { id: 'form', label: 'Form', hint: 'What is drawn', min: 0, max: 4, step: 1, default: 0, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
+    { id: 'shape', label: 'Shape', hint: 'Which of the endless shapes you see. It keeps changing slowly from there', min: 0, max: 1, step: 0.001, default: 0.2, when: is(0, 1, 2, 3) },
     { id: 'change', label: 'Change', hint: 'How fast the shape unfolds', min: 0, max: 1, step: 0.01, default: 0.45 },
-    { id: 'pearls', label: 'Pearls', hint: 'Size of the pearls. At zero only thread is left', min: 0, max: 1, step: 0.01, default: 0.5, when: is(0, 2) },
-    { id: 'thread', label: 'Thread', hint: 'How bright the fine lines are drawn', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'fill', label: 'Enamel', hint: 'How much color lies between the lines', min: 0, max: 1, step: 0.01, default: 0.4 },
-    { id: 'depth', label: 'Depth', hint: 'How deep into the lace the high notes reach', min: 0, max: 1, step: 0.01, default: 0.45 },
+    { id: 'relief', label: 'Relief', hint: 'How round the stones are cut', min: 0, max: 1, step: 0.01, default: 0.5, when: is(0, 1, 2, 3) },
+    { id: 'arms', label: 'Arms', hint: 'How many arms each whirlpool has', min: 2, max: 14, step: 1, default: 8, when: is(3) },
+    { id: 'thread', label: 'Thread', hint: 'How bright the fine outlines are', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'fill', label: 'Color', hint: 'How much color the stones keep while they are silent', min: 0, max: 1, step: 0.01, default: 0.4 },
+    { id: 'depth', label: 'Depth', hint: 'How deep into the small stones the high notes reach', min: 0, max: 1, step: 0.01, default: 0.45, when: is(0, 1, 2, 4) },
     { id: 'zoom', label: 'Zoom', hint: 'Closer or farther away', min: 0.75, max: 2.2, step: 0.01, default: 1, group: 'camera' },
     { id: 'turn', label: 'Turn', hint: 'Turns the picture', min: -180, max: 180, step: 1, default: 0, group: 'camera', format: (v) => Math.round(v) + '°' },
   ],
   finish: { grain: 0.035, bloom: 0.1, vignette: 0.2, lift: [0.002, 0.002, 0.003], gain: [1, 1, 1], gamma: 1, saturation: 1.05 },
   create: (ctx) => new Julia(ctx, palettes[0]),
   variants: [
-    { name: 'Jewel', params: { form: 0, shape: 0.35 }, palette: 'lacquer' },
-    { name: 'Spiral', params: { form: 2, shape: 0.4, pearls: 0.5 }, palette: 'peacock' },
-    { name: 'Rose window', params: { form: 3 }, palette: 'amethyst' },
-    { name: 'Lace', params: { form: 1, shape: 0.8, fill: 0.15, thread: 0.7 }, palette: 'ivory' },
-    { name: 'Coral', params: { form: 0, part: 1, shape: 0.12, pearls: 0.25 }, palette: 'moonstone' },
-    { name: 'Nautilus', params: { form: 2, shape: 0.97, pearls: 0, thread: 0.65 }, palette: 'garnet' },
+    { name: 'Jewel', params: { form: 0, shape: 0.2 }, palette: 'lacquer' },
+    { name: 'Spiral', params: { form: 2, shape: 0.4 }, palette: 'peacock' },
+    { name: 'Whirlpools', params: { form: 3, shape: 0.38 }, palette: 'moonstone' },
+    { name: 'Cathedral', params: { form: 1, shape: 0.25 }, palette: 'garnet' },
+    { name: 'Rose window', params: { form: 4 }, palette: 'amethyst' },
   ],
 };

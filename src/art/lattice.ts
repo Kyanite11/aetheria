@@ -1,38 +1,12 @@
-// Lattice — mid-century retro-futurist poster sculptures of crossing woven
-// circles above a flat solar disc. Four structural forms: Woven Bowl,
-// Hourglass Spire, Crown Halo, and Double Helix Weave. Each circle belongs
-// to a band of the spectrum and swells as it plays.
+// Lattice — woven sculptures of crossing loops around a flat disc, on
+// lib/print. Every loop is a pitch (low to high and back round): it swells and
+// grows bolder as it plays, and a struck note runs round it as a bright bead of
+// ink. The far side of the weave passes behind the disc, the near side in front.
 
-import { PRELUDE, blit, type Program, type Target } from '../gl/core';
+import type { Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
-import { RIBBON_FRAG_HEAD, RIBBON_VERT, Ribbon, blendAlpha, blendOff } from './lib/gfx';
-import { env, SPEC_N } from '../audio/features';
-
-const CIRCLES = 36;
-
-const BG = PRELUDE + `
-uniform float uAspect, uDiscR;
-uniform vec2 uDisc, uOrbC;
-uniform vec3 uBg, uDiscC, uLine;
-uniform vec4 uOrb;     // two orbit angles, two radii
-float ring(vec2 p, vec2 c, float r, float w) { return smoothstep(w + 0.0012, w - 0.0012, abs(length(p - c) - r)); }
-void main() {
-  vec2 p = vec2(vUv.x * uAspect, vUv.y);
-  vec3 col = uBg * (0.97 + 0.05 * fbm(p * 6.0, 3));
-  col = mix(col, uDiscC * (0.96 + 0.06 * fbm(p * 8.0 + 2.0, 3)), smoothstep(uDiscR + 0.0015, uDiscR - 0.0015, length(p - uDisc)));
-  for (int i = 0; i < 2; i++) {
-    float r = i == 0 ? uOrb.z : uOrb.w;
-    float a = i == 0 ? uOrb.x : uOrb.y;
-    col = mix(col, uLine, ring(p, uOrbC, r, 0.0008) * 0.8);
-    vec2 pp = uOrbC + vec2(cos(a), sin(a)) * r;
-    col = mix(col, i == 0 ? uLine : uDiscC, smoothstep(0.011, 0.009, length(p - pp)));
-  }
-  fragColor = vec4(col, 1.0);
-}`;
-const LINE = RIBBON_FRAG_HEAD + `
-uniform float uPx;
-uniform vec3 uCol;
-void main() { fragColor = vec4(uCol, ribbonCoverage(uPx) * vData.z); }`;
+import { Hear } from './lib/hear';
+import { Print, TAU, clamp01, ease, legible, mixc } from './lib/print';
 
 const palettes: Palette[] = [
   // background, disc, lattice, orbit lines
@@ -40,144 +14,81 @@ const palettes: Palette[] = [
   { id: 'deco', name: 'Deco', colors: ['#e9dcc0', '#d4482d', '#1e2a36', '#1e2a36'] },
   { id: 'navy', name: 'Navy', colors: ['#16233a', '#f2c14e', '#f4ecdc', '#f2c14e'], dark: true },
   { id: 'rose', name: 'Rose', colors: ['#2a1a22', '#e86a7a', '#ffe8d6', '#ffe8d6'], dark: true },
+  { id: 'brick', name: 'Brick', colors: ['#c4472b', '#f0b548', '#fbeed8', '#fbeed8'] },
 ];
+const NPT = 132;
 
 class Lattice implements ArtworkInstance {
-  private pB: Program; private pL: Program;
-  private ribbon: Ribbon;
+  private p: Print;
+  private hear = new Hear(0.42, 0.7);
   private pal = palettes[0];
-  private lv = new Float32Array(CIRCLES);
-  private spin = 0; private orbA = 0.3; private orbB = 2.5;
-  private h = 1;
-  private pts: number[] = [];
-  constructor(private ctx: ArtContext) {
-    this.pB = ctx.program('lattice.bg', BG);
-    this.pL = ctx.program('lattice.line', LINE, RIBBON_VERT);
-    this.ribbon = new Ribbon(ctx.gl, 16384);
-  }
-  resize(_w: number, h: number) { this.h = h; }
+  private spin = 0; private orbA = 0.6; private orbB = 2.6; private t = 0;
+  private pts = new Float32Array(NPT * 6);
+  constructor(ctx: ArtContext) { this.p = new Print(ctx, 'lattice', 90000); }
+  resize() {}
   setPalette(p: Palette) { this.pal = p; }
   render(f: Frame, out: Target) {
-    const gl = this.ctx.gl;
-    const a = f.audio;
-    const lively = 0.4 + f.shared.lively * 1.2;
-    for (let i = 0; i < CIRCLES; i++) {
-      const m = i < CIRCLES / 2 ? i / (CIRCLES / 2) : (CIRCLES - i) / (CIRCLES / 2);
-      const k = Math.min(SPEC_N - 2, Math.floor(m * (SPEC_N - 2)));
-      this.lv[i] = env(this.lv[i], (a.spectrum[k] + a.spectrum[k + 1]) * 0.5, f.realDt, 0.04, 0.25);
-    }
-    this.spin += f.dt * (0.06 + 0.25 * a.energySlow * lively) * f.motion;
-    this.orbA += f.dt * (0.1 + 0.6 * a.bands[1] * lively);
-    this.orbB -= f.dt * (0.07 + 0.5 * a.bands[4] * lively);
-
-    const form = Math.round(f.params.form ?? 0);
-    const A = f.aspect, cx = A / 2;
-    const cy = form === 0 ? 0.6 : 0.5;
-    const discY = form === 0 ? 0.33 : 0.5;
-    const orbCY = form === 0 ? 0.58 : 0.5;
-    const c = this.pal.colors.map(lin);
-    const discR = (form === 2 ? 0.16 : 0.20) * (0.95 + 0.12 * (a.bands[0] + a.bands[1]) * 0.5 * lively);
-
-    this.pB.use().f('uAspect', A).f('uDiscR', discR).f('uDisc', cx, discY).f('uOrbC', cx, orbCY)
-      .v3('uBg', c[0]).v3('uDiscC', c[1]).v3('uLine', c[3]).f('uOrb', this.orbA, this.orbB, 0.38, 0.29);
-    blit(gl, out);
-
-    out.bind();
-    blendAlpha(gl);
-    const px = 1 / Math.max(1, this.h);
-    const R = 0.3 * (0.75 + 0.5 * (f.params.size ?? 0.5)) * (f.orbit.zoom ?? 1);
-    const count = form === 2 ? 42 : CIRCLES;
-
-    const cyw = Math.cos(f.orbit.yaw * 0.8), syw = Math.sin(f.orbit.yaw * 0.8);
-    const pitchOff = f.orbit.pitch * 0.6;
-    for (let i = 0; i < count; i++) {
-      const phi = this.spin + (i / count) * Math.PI * 2;
-      const v = this.lv[i % CIRCLES];
-      const r = R * (0.88 + 0.36 * v * lively);
-      const pts = this.pts;
-      pts.length = 0;
-
-      for (let k = 0; k <= 96; k++) {
-        const th = (k / 96) * Math.PI * 2;
-        let x = 0, y = 0, z = 0;
-        let tilt = 0.45;
-
-        if (form === 0) {
-          // 0: Woven Bowl (classic tilted shell above the solar disc)
-          const lx = Math.cos(th) * r * 0.55 + r * 0.5;
-          const ly = Math.sin(th) * r * 0.55;
-          x = lx * Math.cos(phi); z = lx * Math.sin(phi); y = ly - r * 0.2;
-          tilt = 0.45;
-        } else if (form === 1) {
-          // 1: Hourglass Spire — vertical pinched hyperbolic weave flaring top & bottom
-          const h = Math.sin(th) * r * 1.12;
-          const waist = 0.22 + 0.68 * Math.pow(Math.abs(Math.sin(th)), 1.35);
-          const lx = Math.cos(th) * r * waist;
-          const twist = phi + Math.sin(th) * 0.85;
-          x = lx * Math.cos(twist); z = lx * Math.sin(twist); y = h;
-          tilt = 0.22;
-        } else if (form === 2) {
-          // 2: Crown Halo — wide circular eclipse wreath of tilted rings framing the central disc
-          const ringR = r * 0.42;
-          const ringOff = r * 0.72;
-          const lx = ringOff + Math.cos(th) * ringR * 0.62;
-          const ly = Math.sin(th) * ringR;
-          const lz = Math.cos(th) * ringR * 0.78;
-          x = lx * Math.cos(phi) - lz * Math.sin(phi);
-          z = lx * Math.sin(phi) + lz * Math.cos(phi);
-          y = ly;
-          tilt = 1.15;
-        } else {
-          // 3: Möbius weave: each loop is a flat ellipse standing on a ring around the axis; going once
-          // round, the ellipses turn half a turn about their own centres, so together they trace a
-          // one-sided Möbius band (the loops never pass through the middle)
-          const u = Math.cos(th) * r * 0.36, w = Math.sin(th) * r * 0.1;
-          const tw = (phi - this.spin) * 0.5 + this.spin * 0.35;
-          const ru = u * Math.cos(tw) - w * Math.sin(tw);
-          const rv = u * Math.sin(tw) + w * Math.cos(tw);
-          const lx = r * 0.78 + ru;
-          x = lx * Math.cos(phi); z = lx * Math.sin(phi); y = rv;
-          tilt = 0.62;
+    const h = this.hear, P = f.params, A = f.aspect, p = this.p, c = this.pal.colors.map(lin), form = Math.round(P.form ?? 0); h.update(f);
+    const dt = f.dt * f.motion; this.t += dt; this.spin += dt * (0.05 + 0.1 * h.energy); this.orbA += dt * (0.08 + 0.7 * h.low * h.low); this.orbB -= dt * (0.06 + 0.8 * h.high * h.high);
+    const W = Math.min(1, 0.26 + 0.6 * A), R = 0.37 * W * (0.78 + 0.44 * (P.size ?? 0.5)) * (f.orbit.zoom ?? 1), reach = 0.3 + 1.4 * (P.reach ?? 0.5), n = Math.round((24 + 24 * (P.count ?? 0.5)) * (form === 3 ? 1.5 : 1)), cx = form === 1 ? A * 0.46 : A / 2, dx = form === 1 ? A * 0.46 + 0.2 * Math.min(1, A) : cx, cy = form === 0 ? 0.52 : 0.5, dy = form === 0 ? 0.37 : form === 1 ? 0.62 : 0.5;
+    const discR = [0.215, 0.27, 0.19, 0.17][form] * W * (0.85 + 0.3 * (P.size ?? 0.5)) * (1 + 0.04 * h.low);
+    p.begin(f, out, c[0]);
+    const orbit = (r: number, a: number, v: number, dot: number[]) => { p.ink(c[3], 0.55 + 0.45 * v); p.ring(cx, 0.5, r, 0.0009 + 0.0016 * v); p.ink(dot); p.disc(cx + Math.cos(a) * r, 0.5 + Math.sin(a) * r, 0.0085 + 0.004 * v); };
+    const o1 = 0.465 * W, o2 = 0.435 * W; if (form !== 1) orbit(o1, this.orbA, h.low, c[1]); if (form === 0 || form === 2) orbit(o2, this.orbB, h.high, c[2]);
+    const yaw = f.orbit.yaw * 0.8, cy0 = Math.cos(yaw), sy0 = Math.sin(yaw), tilt = [0.62, 0.2, 1.12, 0.66][form] + f.orbit.pitch * 0.6, ct = Math.cos(tilt), st = Math.sin(tilt), Q = this.pts;
+    const front = legible(c[1], c[2], c[0]), weave = (near: boolean) => {
+      for (let i = 0; i < n; i++) {
+        const u = i / n, phi = this.spin + u * TAU, pitch = 1 - Math.abs(u * 2 - 1), v = 0.4 * h.at(pitch) + 0.3 * (h.at(pitch - 0.035) + h.at(pitch + 0.035)), hit = h.hitAt(pitch), loud = v * Math.min(1, 0.35 + v), r = R * (0.86 + 0.2 * reach * loud);
+        let any = false;
+        for (let k = 0; k < NPT; k++) {
+          const th = (k / NPT) * TAU, C = Math.cos(th), S = Math.sin(th); let x = 0, y = 0, z = 0;
+          if (form === 0) { const lx = r * (0.6 + 0.5 * C), lz = r * 0.34 * S; x = lx * Math.cos(phi) - lz * Math.sin(phi); z = lx * Math.sin(phi) + lz * Math.cos(phi); y = r * 0.5 * S + 0.16 * R; }
+          else if (form === 1) { const w = 0.24 + 0.86 * Math.pow(Math.abs(S), 1.4), q = phi + S * 1.1; x = C * r * w * Math.cos(q); z = C * r * w * Math.sin(q); y = S * r * 1.12; }
+          else if (form === 2) { // two families of true circles on a torus (Villarceau's)
+            const a = 0.72 * r, b = 0.36 * r, s = Math.sqrt(a * a - b * b), fl = i % 2 ? 1 : -1, X = a * C, Y = fl * (b + a * S); x = X * s / a * Math.cos(phi) - Y * Math.sin(phi); z = X * s / a * Math.sin(phi) + Y * Math.cos(phi); y = b * C; }
+          else { const e = r * 0.44 * C, g = r * 0.17 * S, tw = u * Math.PI + this.spin * 0.4, a = e * Math.cos(tw) - g * Math.sin(tw), b = e * Math.sin(tw) + g * Math.cos(tw), lx = r * 0.76 + a; x = lx * Math.cos(phi); z = lx * Math.sin(phi); y = b; }
+          const xr = x * cy0 - z * sy0, zr = x * sy0 + z * cy0, yy = y * ct + zr * st, zz = -y * st + zr * ct, d = clamp01(0.5 - zz / (R * 2));
+          // the bead: a struck note going round its loop
+          let b = (k / NPT - this.t * 0.22 - i * 0.382) % 1; if (b < 0) b += 1; const bead = hit * Math.exp(-Math.pow((b - 0.5) / 0.11, 2)) * Math.min(1, reach);
+          const o = k * 6; Q[o] = cx + xr; Q[o + 1] = cy + yy; Q[o + 2] = (0.0007 + 0.0007 * d + 0.0017 * loud * reach) * (0.7 + 0.3 * W) + 0.0032 * bead; const side = near ? ease(0.5, 0.56, d) : 1; Q[o + 3] = (0.34 + 0.66 * d) * side; Q[o + 4] = bead; if (side > 0) any = true;
         }
-
-        // the viewer's camera: drifting (or dragged) yaw about the vertical axis, and a little more or less tilt
-        { const xr = x * cyw - z * syw; z = x * syw + z * cyw; x = xr; }
-        tilt += pitchOff;
-        const y2 = y * Math.cos(tilt) + z * Math.sin(tilt);
-        const z2 = -y * Math.sin(tilt) + z * Math.cos(tilt);
-        pts.push(cx + x, cy + y2, px * 0.9, 0.42 + 0.58 * Math.max(0, Math.min(1, z2 / (r * 1.2) * 0.5 + 0.5)));
+        if (!any) continue;
+        for (let k = 0; k < NPT; k++) { const o = k * 6; p.to(Q[o], Q[o + 1], Q[o + 2], Q[o + 3], clamp01(Q[o + 4] * 1.4)); } p.stroke(true);
       }
-      this.ribbon.reset();
-      this.ribbon.line(pts, px, 0);
-      this.pL.use().f('uAspect', A).f('uPx', px).f('uCol', c[2][0], c[2][1], c[2][2]);
-      this.ribbon.draw();
-    }
-    blendOff(gl);
+    };
+    const strike = legible(c[0], c[1], c[2]);
+    p.ink(c[2], 1, mixc(c[2], strike, 0.85)); weave(false); p.flush();
+    p.ink(c[1]); p.disc(dx, dy, discR); p.flush();
+    p.clipDisc(dx, dy, discR); p.ink(front); weave(true); p.flush(); p.noClip();
+    p.finish(P.border ?? 0, this.pal.dark ? mixc(c[0], c[2], 0.9) : mixc(c[0], [1, 1, 1], 0.3), c[2]);
   }
-  dispose() { this.ribbon.dispose(); }
+  dispose() { this.p.dispose(); }
 }
 
 export const lattice: ArtworkDef = {
   id: 'lattice',
   name: 'Lattice',
   collection: 'Poster',
-  blurb: 'Retro-futurist woven sculptures of crossing circles above a flat solar disc: Woven Bowl, Hourglass Spire, Crown Halo, or Mobius Weave.',
+  blurb: 'Woven sculptures of crossing loops around a flat disc. Every loop is a pitch: it swells as it plays, and a struck note runs round it.',
   palettes,
   roles: ['Background', 'Disc', 'Lattice', 'Orbits'],
   tint: 1,
   controls: [
-    { id: 'form', label: 'Sculpture', hint: 'Woven geometric structure', min: 0, max: 3, step: 1, default: 0, hidden: true, format: (v) => ['Bowl', 'Hourglass', 'Crown', 'Mobius'][Math.round(v)] ?? '' },
-    { id: 'size', label: 'Scale', hint: 'Size of the woven sculpture', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'form', label: 'Sculpture', hint: 'Woven structure', min: 0, max: 3, step: 1, default: 0, hidden: true, format: (v) => ['Bowl', 'Hourglass', 'Halo', 'Mobius'][Math.round(v)] ?? '' },
+    { id: 'reach', label: 'Swell', hint: 'How far a loop grows when its note plays', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'count', label: 'Loops', hint: 'An open weave or a dense one', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'size', label: 'Scale', hint: 'Size of the sculpture', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'border', label: 'Border', hint: 'Width of the paper around the picture', min: 0, max: 1, step: 0.01, default: 0 },
   ],
-  finish: { grain: 0.07, bloom: 0, vignette: 0.14, lift: [0.004, 0.004, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
+  finish: { grain: 0.06, bloom: 0, vignette: 0.1, lift: [0.004, 0.004, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
   ambientFps: 30,
   create: (ctx) => new Lattice(ctx),
   drift: 0.5,
   draggable: true,
   variants: [
-    { name: 'Woven Bowl', params: { form: 0, size: 0.5 }, palette: 'dusk' },
-    { name: 'Hourglass Spire', params: { form: 1, size: 0.55 }, palette: 'deco' },
-    { name: 'Crown Halo', params: { form: 2, size: 0.62 }, palette: 'navy' },
-    { name: 'Mobius Weave', params: { form: 3, size: 0.52 }, palette: 'rose' },
+    { name: 'Woven Bowl', params: { form: 0 }, palette: 'dusk' },
+    { name: 'Hourglass Spire', params: { form: 1 }, palette: 'deco' },
+    { name: 'Crown Halo', params: { form: 2 }, palette: 'navy' },
+    { name: 'Mobius Weave', params: { form: 3 }, palette: 'rose' },
   ],
 };
