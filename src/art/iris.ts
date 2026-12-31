@@ -58,7 +58,7 @@ void main() {
     if (abs(uNoteT[i].x - L.z) > 0.5) continue;
     vec2 d = (p - uNote[i].xy) / uNote[i].z;
     float g = exp(-dot(d, d) * 0.7) * uNote[i].w;
-    v += (vec2(-d.y, d.x) * uNoteT[i].y * 0.55 + d * 0.30 + vec2(0.0, -0.10)) * g * uStir;
+    v += (vec2(-d.y, d.x) * uNoteT[i].y * 0.34 + d * 0.22 + vec2(0.0, -0.10)) * g * mix(1.0, uStir, 0.6);
   }
   float wall = uWall > 0.5 ? 1.0 - smoothstep(0.98, 1.08, length(p)) : 1.0;
   vec2 b = smoothstep(vec2(0.0), vec2(0.06), uHalf - abs(p));
@@ -108,12 +108,12 @@ void main() {
     if (abs(uNoteT[i].x - L.z) > 0.5) continue;
     vec2 d = (p - uNote[i].xy) / uNote[i].z;
     float g = exp(-dot(d, d)) * uNote[i].w;
-    h += g * 0.24; fresh += g * 0.9;
+    h += g * 0.20; fresh += g * 0.6;
   }
   if (uReset > 0.5) { h = rest + 0.10 * (fbm(p * 2.0 + L.z * 3.7, 3) - 0.45); fresh = 0.0; }
   fragColor = vec4(clamp(h, 0.004, 1.5), min(fresh, 1.2), 0.0, 1.0);
 }`;
-// the shape of the surface: ripples that run out from struck notes, and the modes of a drumhead. (height, slope x, slope y)
+// the shape of the surface: ripples that run out from struck notes, and the modes of a drumhead. (height, slope x, slope y, crest of a running ring)
 const WAVE = PRELUDE + TILE + `
 uniform sampler2D uBes;
 uniform vec4 uRip[${RIPPLES}];   // x, y, age, strength
@@ -125,14 +125,14 @@ void main() {
   vec3 L = local(vUv); vec2 p = L.xy; float r = length(p);
   // on a ball, distances run along the surface
   vec2 s = uRound > 0.5 ? p * (asin(min(r, 0.999)) / max(r, 1e-3)) : p;
-  vec3 o = vec3(0.0);
+  vec4 o = vec4(0.0);
   for (int i = 0; i < uRips + uZero_; i++) {
     if (abs(uRipT[i].x - L.z) > 0.5) continue;
     vec2 d = s - uRip[i].xy; float l = length(d), age = uRip[i].z, w = uRipT[i].y * (1.0 + 0.5 * age);
-    float x = (l - 0.85 * age) / w, a = uRip[i].w * exp(-age * 1.7) / (1.0 + 1.2 * l) * smoothstep(0.0, 0.08, age);
-    float g = exp(-x * x * 0.5), cs = cos(x * 2.4), sn = sin(x * 2.4);
-    o.x += a * g * cs * w;
-    o.yz += a * g * (-x * cs - 2.4 * sn) * d / max(l, 0.02) * smoothstep(0.0, 0.5 * w, l);
+    float x = (l - 0.62 * age) / w, a = uRip[i].w * exp(-age * 1.15) / (1.0 + 0.8 * l) * smoothstep(0.0, 0.10, age);
+    float g = exp(-x * x * 0.5);
+    o.x += a * g * w; o.w += a * g;
+    o.yz += a * g * -x * d / max(l, 0.02) * smoothstep(0.0, 0.5 * w, l);
   }
   if (uModes > 0) {
     float th = atan(p.y, p.x), rr = min(r, 0.995);
@@ -144,7 +144,7 @@ void main() {
       o.yz += uMode[i].z * (er * j.y * cos(a) - et * j.x * uMode[i].x / max(rr, 0.04) * sin(a));
     }
   }
-  fragColor = vec4(o, 1.0);
+  fragColor = o;
 }`;
 
 // ---------------------------------------------------------------- light on the film
@@ -152,7 +152,8 @@ const LIGHT = `
 uniform sampler2D uLut, uFilm, uWave;
 uniform vec2 uFilmPx, uWavePx;
 uniform vec3 uKey, uFill, uBg;
-uniform float uGloss, uTurn;
+uniform float uGloss, uTurn, uBase;
+float gGloss = 1.0;
 vec4 smoothTex(sampler2D t, vec2 uv, vec2 px) {
   vec2 p = uv * px - 0.5, i = floor(p), f = p - i, f2 = f * f, f3 = f2 * f;
   vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3;
@@ -171,17 +172,17 @@ vec3 room(vec3 r) {
   const vec3 L = vec3(-0.560, 0.545, 0.624);
   const vec3 U = vec3(0.744, 0.0, 0.668), V = vec3(-0.364, -0.838, 0.406);
   float f = dot(r, L); vec2 q = vec2(dot(r, U), dot(r, V)) / max(f, 0.05);
-  float w = pane(q, vec2(0.36, 0.46), 0.06) * (1.0 - 0.75 * smoothstep(0.045, 0.012, abs(q.x))) * (1.0 - 0.75 * smoothstep(0.045, 0.012, abs(q.y + 0.08))) * step(0.05, f);
+  float w = pane(q, vec2(0.27, 0.36), 0.05) * (1.0 - 0.75 * smoothstep(0.045, 0.012, abs(q.x))) * (1.0 - 0.75 * smoothstep(0.045, 0.012, abs(q.y + 0.08))) * step(0.05, f);
   float soft = pow(max(f * 0.5 + 0.5, 0.0), 3.0);
   float side = pow(max(dot(r, vec3(0.80, -0.25, 0.545)) * 0.5 + 0.5, 0.0), 4.0);
-  return uKey * (w * 1.9 * uGloss + 0.62 * soft) + uFill * 0.55 * side + (uKey + uFill) * (0.05 + 0.05 * r.y);
+  return uKey * (w * 0.85 * uGloss * gGloss + 0.66 * soft) + uFill * 0.55 * side + (uKey + uFill) * (0.05 + 0.05 * r.y);
 }
 /** One wall of film. n points at the viewer; h thickness; fresh = colour that was just dropped. */
 vec3 wall(vec3 n, float h, float fresh) {
   float c = clamp(n.z, 0.02, 1.0);
   vec3 r = vec3(2.0 * n.z * n.xy, 2.0 * n.z * n.z - 1.0);
-  float fr = 0.52 + 0.48 * pow(1.0 - c, 2.2);
-  return interference(h, c) * room(r) * fr * (1.0 + 1.5 * fresh);
+  float fr = uBase + (1.0 - uBase) * pow(1.0 - c, 1.7);
+  return interference(h, c) * room(r) * fr * (1.0 + 1.9 * fresh);
 }
 `;
 
@@ -227,11 +228,11 @@ void main() {
   g /= e; gb /= e; g -= n * dot(g, n); gb -= nb * dot(gb, nb);
   vec3 N = normalize(n - g - vec3(wv.yz, 0.0) * 0.38 * z), Nb = -normalize(nb - gb);
   N.z = max(N.z, 0.02); Nb.z = max(Nb.z, 0.02);
-  float h = fm.r * (1.0 - 1.6 * wv.x), fresh = fm.g * vX.w;
+  float h = fm.r + 0.17 * wv.w, fresh = fm.g * vX.w + 0.8 * wv.w;
   vec3 col = wall(N, h, fresh);
   // the far wall, seen through the near one: its reflections are upside down
   vec4 fb = smoothTex(uFilm, tileUv(vec2(-q.x, q.y) * 0.96, id), uFilmPx);
-  col += wall(Nb, fb.r, 0.3 * fresh) * 0.42 * (1.0 - 0.35 * (1.0 - z));
+  col += wall(Nb, fb.r, 0.0) * 0.24 * (1.0 - 0.35 * (1.0 - z));
   float edge = exp(-(1.0 - rr) / 0.018) * 0.5;
   col += interference(h * 0.9 + 0.1, 0.3) * (uKey + uFill) * 0.16 * edge;
   float body = 0.10 + 0.55 * pow(1.0 - z, 3.0);
@@ -253,11 +254,11 @@ void main() {
     if (r1 < 1.1) for (int i = 0; i < 2 + uZero_; i++) p.y = (q.y - textureLod(uWave, tileUv(p, 0.0), 0.0).x * st * 0.6) / ct;
     float r = length(p), px = uPx / uScale;
     vec4 fm = smoothTex(uFilm, tileUv(p, 0.0), uFilmPx), wv = smoothTex(uWave, tileUv(p, 0.0), uWavePx);
-    vec3 n = normalize(vec3(-wv.yz * 0.42, 1.0)); n = vec3(n.x, n.y * ct + n.z * st, n.z * ct - n.y * st);
+    vec3 n = normalize(vec3(-wv.yz * 0.22, 1.0)); n = vec3(n.x, n.y * ct + n.z * st, n.z * ct - n.y * st);
     n.z = max(n.z, 0.05);
-    float h = fm.r * (1.0 - 1.1 * wv.x) + 0.02;
+    float h = max(fm.r + 0.36 * wv.x, 0.0) + 0.02 + 0.08 * wv.w;
     float cover = clamp((1.0 - r1) / px * ct + 0.5, 0.0, 1.0);
-    vec3 col = wall(n, max(h, 0.0), fm.g) * 2.1;
+    vec3 col = wall(n, max(h, 0.0), fm.g + 0.4 * wv.w) * 1.7;
     // liquid gathers where the film meets the wire
     float men = exp(-(1.0 - min(r1, 1.0)) / 0.02); col = mix(col, (uKey + uFill) * 0.16 * (0.6 + 0.5 * p.y), men * 0.7);
     float d = (length(vec2(q.x, q.y / ct)) - 1.012), g = ct / length(vec2(ct * p.x, p.y) / max(r1, 1e-3));
@@ -273,7 +274,7 @@ void main() {
   vec2 p = s * 2.0 * uScale;
   vec4 fm = smoothTex(uFilm, tileUv(p, 0.0), uFilmPx), wv = smoothTex(uWave, tileUv(p, 0.0), uWavePx);
   vec3 n = normalize(vec3(-wv.yz * 0.30 + s * vec2(0.30, 0.42), 1.0));
-  vec3 col = wall(n, max(fm.r * (1.0 - 1.3 * wv.x), 0.0), fm.g) * 2.3;
+  vec3 col = wall(n, fm.r + 0.17 * wv.w, fm.g + 0.5 * wv.w) * 1.75;
   fragColor = vec4(col, 1.0);
 }`;
 
@@ -301,7 +302,8 @@ void main() {
       float v = clamp(m / uPx * 0.8 + 0.5, 0.0, 1.0);
       if (v <= 0.0) continue;
       vec3 N = k == 0 ? normalize(n - vec3(wv.yz, 0.0) * 0.5 * z) : -n; N.z = max(N.z, 0.02);
-      vec3 c = wall(N, fm.r * (1.0 - 1.4 * wv.x * sg), fm.g * (k == 0 ? 1.0 : 0.3)) * (k == 0 ? 1.0 : 0.42);
+      gGloss = k == 0 ? 0.55 : 0.0;
+      vec3 c = wall(N, fm.r + 0.15 * wv.w, (fm.g + 0.5 * wv.w) * (k == 0 ? 1.0 : 0.3)) * (k == 0 ? 1.0 : 0.42);
       // liquid collects along the seams
       c += (uKey + uFill) * 0.055 * exp(-m * m / (0.0018 * 0.0018)) * (k == 0 ? 1.0 : 0.5);
       col += c * v * cover; al = max(al, cover * v * (0.08 + 0.5 * pow(1.0 - z, 3.0)));
@@ -322,6 +324,7 @@ void main() {
     if (v <= 0.0) continue;
     vec3 N = n.z < 0.0 ? -n : n; vec2 q = (P.xy - uS[i].xy) / uS[i].w; float id = float(i);
     float h = smoothTex(uFilm, tileUv(q * 0.9, id), uFilmPx).r;
+    gGloss = 0.0;
     vec3 cc = wall(N, h * 0.8 + 0.03, 0.0) * 0.85 * smoothstep(0.03, 0.15, abs(n.z));
     cc += (uKey + uFill) * 0.045 * exp(-m * m / (0.0018 * 0.0018));
     col += cc * v; al = max(al, 0.10 * v);
@@ -335,7 +338,7 @@ uniform float uAspect;
 void main() {
   vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
   vec2 a = q - vec2(-0.32 * uAspect, 0.30), b = q - vec2(0.34 * uAspect, -0.28);
-  fragColor = vec4(uBg * (0.8 + 0.4 * vUv.y) + uKey * 0.006 * exp(-dot(a, a) * 2.4) + uFill * 0.010 * exp(-dot(b, b) * 2.4), 1.0);
+  fragColor = vec4(uBg * (0.8 + 0.4 * vUv.y) + uFill * 0.007 * exp(-dot(a, a) * 2.4) + uFill * 0.010 * exp(-dot(b, b) * 2.4), 1.0);
 }`;
 
 // ---------------------------------------------------------------- colour of a thin film
@@ -365,11 +368,20 @@ function spectrumTable() {
   return (bare = out);
 }
 
+function toLab(c: ArrayLike<number>) {
+  const l = Math.cbrt(0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2]), m = Math.cbrt(0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2]), s = Math.cbrt(0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+function fromLab(q: number[]) {
+  const l = (q[0] + 0.3963377774 * q[1] + 0.2158037573 * q[2]) ** 3, m = (q[0] - 0.1055613458 * q[1] - 0.0638541728 * q[2]) ** 3, s = (q[0] - 0.0894841775 * q[1] - 1.291485548 * q[2]) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+}
+
 interface Look { kind: 'bubble' | 'ring' | 'macro' | 'cluster' | 'drift'; tiles: [number, number]; film: number }
 const LOOKS: Look[] = [
   { kind: 'bubble', tiles: [1, 1], film: 640 },
   { kind: 'ring', tiles: [1, 1], film: 640 },
-  { kind: 'cluster', tiles: [3, 2], film: 300 },
+  { kind: 'cluster', tiles: [2, 2], film: 400 },
   { kind: 'drift', tiles: [4, 3], film: 220 },
   { kind: 'macro', tiles: [1, 1], film: 640 },
 ];
@@ -397,7 +409,7 @@ class SoapFilm implements ArtworkInstance {
   private look = -1; private fresh = true; private macroW = 0;
   private col: [number, number, number][] = [];
   private t: number;
-  private cool = new Float32Array(SPEC_N); private was = new Float32Array(SPEC_N); private side = 1;
+  private cool = new Float32Array(SPEC_N); private was = new Float32Array(SPEC_N); private side = 1; private gap = 0;
   private rip: Ripple[] = [];
   private note = new Float32Array(NOTES * 4); private noteT = new Float32Array(NOTES * 2); private notes = 0;
   private ripA = new Float32Array(RIPPLES * 4); private ripT = new Float32Array(RIPPLES * 2);
@@ -431,15 +443,17 @@ class SoapFilm implements ArtworkInstance {
   }
   setPalette(p: Palette) {
     this.col = p.colors.map(lin);
-    // the real colours, drawn toward the palette's three bands
-    const src = spectrumTable(), o = new Float32Array(LUT_N * 4), L = (c: ArrayLike<number>) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    const band = [this.col[1], this.col[2], this.col[3]].map((c) => { const l = Math.max(0.02, L(c)); return c.map((x) => x / l); });
+    // The real colours, with their hue drawn toward the palette's three bands. Worked out in a perceptual space (OKLab),
+    // so a band of yellow stays gold instead of going olive, and later bands keep their depth.
+    const src = spectrumTable(), o = new Float32Array(LUT_N * 4), band = [this.col[1], this.col[2], this.col[3]].map(toLab);
     for (let i = 0; i < LUT_N; i++) {
-      const c = [src[i * 3], src[i * 3 + 1], src[i * 3 + 2]], y = L(c), d = i / (LUT_N - 1) * PATH_MAX;
-      const ph = ((2 * 1.33 * d / 0.55) % 1 + 1) % 1 * 3, k = Math.floor(ph), f = ph - k, s = f * f * (3 - 2 * f);
-      // the thinnest film stays silver
-      const amt = 0.45 * Math.min(1, d / 0.16), up = Math.pow(Math.max(y, 1e-4), -0.28);
-      for (let j = 0; j < 3; j++) { const t = (band[k % 3][j] + (band[(k + 1) % 3][j] - band[k % 3][j]) * s) * y; const v = c[j] + (Math.min(t, 1.6) - c[j]) * amt; o[i * 4 + j] = Math.max(0, Math.min(1.7, (y + (v - y) * 1.2) * (d < 0.08 ? 1 : up))); }
+      const c = toLab([src[i * 3], src[i * 3 + 1], src[i * 3 + 2]]), d = i / (LUT_N - 1) * PATH_MAX, order = 2 * 1.33 * d / 0.55;
+      const ph = (order % 1) * 3, k = Math.floor(ph), f = ph - k, s = f * f * (3 - 2 * f), A = band[k % 3], B = band[(k + 1) % 3];
+      // the thinnest film stays silver, and black where it is about to burst
+      const on = Math.min(1, Math.max(0, (order - 0.55) / 0.5)), amt = 0.68 * on;
+      const light = c[0] + (A[0] + (B[0] - A[0]) * s + 0.06 * Math.cos(order * Math.PI * 2) - c[0]) * 0.72 * on;
+      const q = [light, 0, 0]; for (let j = 1; j < 3; j++) q[j] = c[j] * 1.15 * (0.4 + 0.6 * on) * (1 - amt) + (A[j] + (B[j] - A[j]) * s) * 1.12 * amt;
+      const r = fromLab(q); for (let j = 0; j < 3; j++) o[i * 4 + j] = Math.max(0, Math.min(1.5, r[j] * 1.25));
       o[i * 4 + 3] = 1;
     }
     const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.lut); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, LUT_N, 1, 0, gl.RGBA, gl.FLOAT, o);
@@ -471,7 +485,7 @@ class SoapFilm implements ArtworkInstance {
     this.side = -this.side;
     if (this.notes < NOTES) { this.note.set([x, y, r, s], this.notes * 4); this.noteT.set([tile, this.side], this.notes * 2); this.notes++; }
     if (this.rip.length >= RIPPLES) this.rip.shift();
-    this.rip.push({ x, y, age: 0, a: s * (0.55 - 0.2 * p), tile, w: 0.13 - 0.06 * p });
+    this.rip.push({ x, y, age: 0, a: Math.min(1, s * (1.05 - 0.3 * p)), tile, w: 0.10 - 0.05 * p });
     if (L.kind === 'drift') this.kickBend(tile, s * 0.9); else if (L.kind === 'cluster') { this.kickBend(tile, s * 0.6); this.sizeV[tile] += s * 0.5; }
   }
   private kickBend(b: number, s: number) { const a = this.t * 1.7 + b; this.bendV[b * 8] -= s * 0.55; this.bendV[b * 8 + 1] += s * 0.5 * Math.sin(a); this.bendV[b * 8 + 2] += s * 0.4 * Math.cos(a); this.bendV[b * 8 + 4] += s * 0.35 * Math.sin(a * 1.3); this.bendV[b * 8 + 6] += s * 0.3 * Math.cos(a * 0.7); }
@@ -485,13 +499,14 @@ class SoapFilm implements ArtworkInstance {
     this.t += dt;
     const react = (P.react ?? 0.6) * 1.6;
     // ------------------------------------------------ the music
-    this.notes = 0;
+    this.notes = 0; this.gap -= rdt;
     for (let k = 0; k < SPEC_N; k++) {
       this.cool[k] -= rdt;
       const v = h.hit[k], top = v >= (h.hit[k - 1] ?? 0) && v >= (h.hit[k + 1] ?? 0);
-      if (top && v > 0.42 && v > this.was[k] + 0.04 && this.cool[k] <= 0) {
+      if (top && v > 0.45 && v > this.was[k] + 0.03 && this.cool[k] <= 0 && this.gap <= 0) {
+        this.gap = 0.07;
         this.strike(k, Math.min(1, v) * react * (0.55 + 0.45 * h.spec[k]), L, half);
-        for (let j = Math.max(0, k - 3); j <= Math.min(SPEC_N - 1, k + 3); j++) this.cool[j] = 0.24;
+        for (let j = Math.max(0, k - 5); j <= Math.min(SPEC_N - 1, k + 5); j++) this.cool[j] = 0.32;
       }
       this.was[k] = v;
     }
@@ -500,7 +515,7 @@ class SoapFilm implements ArtworkInstance {
     this.rip.forEach((r, i) => { this.ripA.set([r.x, r.y, r.age, r.a], i * 4); this.ripT.set([r.tile, r.w], i * 2); });
     this.wobble(f, L, react, dt);
     // ------------------------------------------------ the film
-    const film = this.film!, vel = this.vel!, prs = this.prs!, thick = 0.35 + 0.85 * (P.film ?? 0.5), stir = 0.25 + 1.5 * (P.swirl ?? 0.5) * (1 - 0.5 * rest);
+    const film = this.film!, vel = this.vel!, prs = this.prs!, thick = 0.35 + 0.85 * (P.film ?? 0.5), stir = 0.25 + 1.5 * (P.swirl ?? 0.5) * (1 - 0.5 * rest) * (L.kind === 'ring' ? 0.35 : 1);
     const tile = (p: Program) => p.f('uTiles', L.tiles[0], L.tiles[1]).f('uHalf', half[0], half[1]);
     const notes = (p: Program) => { p.i('uNotes', this.notes); gl.uniform4fv(p.loc('uNote[0]'), this.note); gl.uniform2fv(p.loc('uNoteT[0]'), this.noteT); };
     let p = tile(this.pFlow.use().tex('uVel', vel.read.tex).tex('uFilm', film.read.tex)).f('uDt', dt).f('uStir', stir).f('uThick', thick).f('uT', this.t).f('uWall', L.kind === 'macro' ? 0 : 1);
@@ -517,7 +532,7 @@ class SoapFilm implements ArtworkInstance {
     const c = this.col, px = 1 / f.height, zoom = (P.zoom ?? 1) * (f.orbit.zoom ?? 1), fit = Math.min(1, f.aspect / 1.05);
     this.pBack.use().v3('uBg', c[0]).v3('uKey', c[4]).v3('uFill', c[5]).f('uAspect', f.aspect); blit(gl, out);
     const light = (p: Program) => tile(p.tex('uLut', this.lut).tex('uFilm', film.read.tex).tex('uWave', this.wave!.tex)).f('uFilmPx', film.w, film.h).f('uWavePx', this.wave!.w, this.wave!.h)
-      .v3('uKey', c[4]).v3('uFill', c[5]).v3('uBg', c[0]).f('uGloss', 0.2 + 1.6 * (P.gloss ?? 0.5)).f('uTurn', 0.8 * Math.sin(f.orbit.yaw)).f('uPx', px).f('uAspect', f.aspect);
+      .v3('uKey', c[4]).v3('uFill', c[5]).v3('uBg', c[0]).f('uGloss', (0.15 + 1.7 * (P.gloss ?? 0.5)) * (L.kind === 'ring' ? 0.3 : L.kind === 'macro' ? 0 : 1)).f('uBase', L.kind === 'ring' || L.kind === 'macro' ? 0.55 : 0.36).f('uTurn', 0.8 * Math.sin(f.orbit.yaw)).f('uPx', px).f('uAspect', f.aspect);
     out.bind(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (L.kind === 'bubble' || L.kind === 'drift') {
       const n = this.place(f, L, zoom, fit);
@@ -527,10 +542,10 @@ class SoapFilm implements ArtworkInstance {
       gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); gl.bindVertexArray(null);
     } else if (L.kind === 'cluster') {
       this.foam(f, zoom, fit);
-      const p = light(this.pCluster.use()).i('uN', 6); gl.uniform4fv(p.loc('uS[0]'), this.bub);
+      const p = light(this.pCluster.use()).i('uN', 4); gl.uniform4fv(p.loc('uS[0]'), this.bub);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else {
-      light(this.pFlat.use()).f('uRing', L.kind === 'ring' ? 1 : 0).f('uTilt', Math.max(0.05, Math.min(1.2, 0.62 + ((P.tilt ?? 0.5) - 0.5) + f.orbit.pitch + 0.05 * Math.sin(this.t * 0.21))))
+      light(this.pFlat.use()).f('uRing', L.kind === 'ring' ? 1 : 0).f('uTilt', Math.max(0.05, Math.min(1.2, 0.52 + ((P.tilt ?? 0.5) - 0.5) + f.orbit.pitch + 0.05 * Math.sin(this.t * 0.21))))
         .f('uScale', L.kind === 'ring' ? 0.43 * zoom * Math.min(1, f.aspect / 0.98) : 1 / Math.max(1, zoom)).f('uRoll', 0.14 * Math.sin(this.t * 0.13) + 0.3 * Math.sin(f.orbit.yaw));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
@@ -547,10 +562,10 @@ class SoapFilm implements ArtworkInstance {
       b[4] += m * 2.0 * Math.sin(t * 1.3); b[5] += m * 2.0 * Math.cos(t * 1.1); b[6] += m * 1.8 * Math.sin(t * 0.8 + 1); b[7] += m * 1.5 * Math.cos(t * 0.6);
       void lo;
     }
-    const n = L.kind === 'drift' ? 12 : L.kind === 'cluster' ? 6 : 1, W = [6.2, 5.6, 6.6, 5.2, 10.5, 11.5, 15, 14];
+    const n = L.kind === 'drift' ? 12 : L.kind === 'cluster' ? 4 : 1, W = [4.6, 4.1, 4.9, 3.8, 7.6, 8.3, 11, 10];
     for (let i = 0; i < n; i++) for (let j = 0; j < 8; j++) {
       const o = i * 8 + j, w = W[j] * (1 + 0.06 * i), idle = 0.012 * Math.sin(this.t * (0.5 + 0.13 * j) + i * 1.7 + j * 2.1) * (j < 4 ? 1 : 0.4);
-      for (let s = 0; s < 2; s++) { const q = dt / 2; this.bendV[o] += (w * w * (idle - this.bend[o]) - 2 * 0.13 * w * this.bendV[o]) * q; this.bend[o] = Math.max(-0.13, Math.min(0.13, this.bend[o] + this.bendV[o] * q)); }
+      for (let s = 0; s < 2; s++) { const q = dt / 2; this.bendV[o] += (w * w * (idle - this.bend[o]) - 2 * 0.16 * w * this.bendV[o]) * q; this.bend[o] = Math.max(-0.13, Math.min(0.13, this.bend[o] + this.bendV[o] * q)); }
     }
     if (L.kind === 'ring') for (let i = 0; i < MODES; i++) {
       const x = (i + 0.5) / MODES, a = Math.max(h.at(x), h.at(x - 0.03), h.at(x + 0.03));
@@ -566,16 +581,16 @@ class SoapFilm implements ArtworkInstance {
     // far ones first; low pitches are the large bubbles
     for (let i = 0; i < 12; i++) {
       const p = i / 11, s = Math.sin(i * 12.99) * 43758.5, r1 = s - Math.floor(s), s2 = Math.sin(i * 78.2) * 24634.6, r2 = s2 - Math.floor(s2);
-      const depth = 0.55 + 0.75 * r2, rad = (0.165 - 0.105 * p) * depth * zoom * Math.min(1, 0.45 + 0.35 * f.aspect), span = 1.0 + 4 * rad;
-      const y = ((r1 + i * 0.382 + t * (0.010 + 0.010 * depth)) % 1) * span - span / 2;
+      const depth = 0.6 + 0.7 * r2, rad = (0.175 - 0.105 * p) * depth * zoom * Math.min(1, 0.45 + 0.35 * f.aspect), span = 1.0 + 4 * rad;
+      const y = ((i * 0.618 + 0.06 * r1 + t * 0.016) % 1) * span - span / 2;
       B.set([(p - 0.5) * (f.aspect - 0.12) * 0.94 + 0.05 * Math.sin(t * 0.17 * depth + i * 2) , y, rad, Math.max(0, Math.abs(depth - 0.95) - 0.16) * 0.5], i * 4);
       X.set([Math.min(1, 0.45 + 0.6 * depth), 0, 0, 1], i * 4);
     }
     return 12;
   }
-  /** Six bubbles sharing walls. Soap films always meet at 120 degrees, which fixes how far apart the centres are. */
+  /** Four bubbles sharing walls. Soap films always meet at 120 degrees, which fixes how far apart the centres are. */
   private foam(f: Frame, zoom: number, fit: number) {
-    const R = [1.0, 0.86, 0.78, 0.66, 0.6, 0.5], C: [number, number, number][] = [], dt = Math.min(0.04, f.dt);
+    const R = [1.0, 0.84, 0.72, 0.56], C: [number, number, number][] = [], dt = Math.min(0.04, f.dt);
     const r = R.map((x, i) => { this.sizeV[i] += (-49 * this.size[i] - 2.4 * this.sizeV[i]) * dt; this.size[i] += this.sizeV[i] * dt; return x * (1 + Math.max(-0.12, Math.min(0.16, this.size[i])) + 0.012 * Math.sin(this.t * 0.6 + i * 2)); });
     const D = (i: number, j: number) => Math.sqrt(r[i] * r[i] + r[j] * r[j] - r[i] * r[j]);
     C[0] = [0, 0, 0]; C[1] = [D(0, 1), 0, 0];
@@ -585,9 +600,9 @@ class SoapFilm implements ArtworkInstance {
       const x = (ra * ra - rb * rb + d * d) / (2 * d), y = (ra * ra - rc * rc + ii * ii + jj * jj) / (2 * jj) - ii / jj * x, z = Math.sqrt(Math.max(0, ra * ra - x * x - y * y)) * up;
       return [0, 1, 2].map((q) => a[q] + ex[q] * x + ey[q] * y + ez[q] * z) as V;
     };
-    C[3] = sit(0, 1, 2, 3, 1); C[4] = sit(0, 1, 2, 4, -1); C[5] = sit(0, 1, 3, 5, 1);
+    C[3] = sit(0, 1, 2, 3, 1);
     this.yaw += dt * 0.07;
-    const ya = this.yaw + f.orbit.yaw, pi = 0.35 + 0.12 * Math.sin(this.t * 0.11) + f.orbit.pitch, cy = Math.cos(ya), sy = Math.sin(ya), cp = Math.cos(pi), sp = Math.sin(pi), k = 0.27 * zoom * fit;
+    const ya = this.yaw + f.orbit.yaw, pi = 0.35 + 0.12 * Math.sin(this.t * 0.11) + f.orbit.pitch, cy = Math.cos(ya), sy = Math.sin(ya), cp = Math.cos(pi), sp = Math.sin(pi), k = 0.30 * zoom * fit;
     let m: V = [0, 0, 0], w = 0; C.forEach((c, i) => { const q = R[i] ** 3; w += q; m = [m[0] + c[0] * q, m[1] + c[1] * q, m[2] + c[2] * q]; });
     C.forEach((c, i) => { const x = c[0] - m[0] / w, y = c[1] - m[1] / w, z = c[2] - m[2] / w, x1 = x * cy + z * sy, z1 = z * cy - x * sy; this.bub.set([x1 * k, (y * cp - z1 * sp) * k, (y * sp + z1 * cp) * k, r[i] * k], i * 4); });
   }
@@ -609,8 +624,8 @@ export const iris: ArtworkDef = {
     { id: 'form', label: 'Form', hint: 'What the film is stretched over', min: 0, max: 4, step: 1, default: 0, hidden: true },
     { id: 'react', label: 'Touch', hint: 'How strongly notes strike the film', min: 0, max: 1, step: 0.01, default: 0.6 },
     { id: 'film', label: 'Thickness', hint: 'Thin film is silver and gold, thick film has many bands of color', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'swirl', label: 'Swirl', hint: 'How much the film is stirred', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'drain', label: 'Drain', hint: 'How quickly color sinks back into level bands', min: 0, max: 1, step: 0.01, default: 0.4 },
+    { id: 'swirl', label: 'Swirl', hint: 'How much the film is stirred', min: 0, max: 1, step: 0.01, default: 0.4 },
+    { id: 'drain', label: 'Drain', hint: 'How quickly color sinks back into level bands', min: 0, max: 1, step: 0.01, default: 0.55 },
     { id: 'gloss', label: 'Window', hint: 'How bright the window is that the film mirrors', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'zoom', label: 'Zoom', hint: 'Closer or farther', min: 0.7, max: 1.6, step: 0.01, default: 1, group: 'camera' },
     { id: 'tilt', label: 'Tilt', hint: 'Look at the ring from the front or along the film', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera', when: (p) => Math.round(p.form ?? 0) === 1 },
