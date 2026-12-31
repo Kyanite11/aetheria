@@ -95,7 +95,7 @@ class Lava implements ArtworkInstance {
   constructor(private ctx: ArtContext, private pal: Palette) {
     this.p = ctx.program('lava.wax', WAX);
     // begin in the middle of things, not with everything on the floor
-    for (let i = 0; i < MAX; i++) { this.h[i] = fr(i * 0.618 + 0.2) * 0.75; this.T[i] = 0.35 + 0.6 * fr(i * 0.382); this.spent[i] = i % 2; }
+    for (let i = 0; i < MAX; i++) { this.h[i] = fr(i * 0.7549 + i * i * 0.137 + 0.2) * 0.75; this.T[i] = 0.35 + 0.6 * fr(i * 0.382); this.spent[i] = (i >> 1) % 2; }
   }
   resize() {}
   setPalette(p: Palette) { this.pal = p; }
