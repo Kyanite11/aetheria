@@ -46,7 +46,7 @@ void main() {
 
 const FRAG = PRELUDE.replace('in vec2 vUv;', 'in vec2 vP;\nflat in vec4 vA, vB, vC;') + `
 uniform float uPx, uFine, uTime, uLine;
-uniform int uStyle;
+const int uStyle = STYLE;
 uniform vec3 uGround, uDeep, uPetal, uGold, uAccent;
 const float PI = 3.14159265;
 float fill(float d) { return clamp(0.5 + d / uPx, 0.0, 1.0); }
@@ -60,7 +60,14 @@ float outline(float u, float m) {
   float t = max((u - 0.48) / 0.52, 0.0);
   return (1.0 - t * t) * smoothstep(0.0, 0.03, u);                                                                       // a pointed window
 }
+// deeper shadows, so that what sounds stands out
+vec3 depth(vec3 c) { return uStyle == ${GLASS} ? c : c * mix(0.5, 1.12, smoothstep(0.0, 0.6, dot(c, vec3(0.3, 0.5, 0.2)))); }
 vec3 stone(vec2 p) { return uDeep * 0.3 + uGround; }
+// distance to a petal k times as large, sharing the point u0 of its middle line
+float petalAt(vec2 p, float L, float W, float m, float k, float u0) {
+  float u = (p.x / L - u0) / k + u0, w = outline(u, m) * W * k, s = (outline(u + 0.015, m) * W * k - w) / (0.015 * L * k);
+  return min((w - abs(p.y)) / sqrt(1.0 + s * s), min(u, 1.0 - u) * L * k);
+}
 void main() {
   float m = vB.x, L = vA.z, W = vA.w, open = vB.w, tone = vC.x, th = uLine;
   vec2 p = vP;
@@ -106,6 +113,12 @@ void main() {
     // ---- a round ground
     float r = length(p); d = L - r;
     col = uStyle == ${GLASS} ? stone(p) : mix(uGround, uDeep, 0.28 + 0.3 * tone);
+    if (uStyle == ${GLASS}) {
+      // small panes fill what the lights leave open
+      float rs = 0.0145, ring_ = floor(r / rs), n = 16.0 * max(1.0, floor(ring_ * 0.36)), g = (atan(p.y, p.x) / (2.0 * PI) + 0.5) * n, h = hash12(vec2(ring_, 5.0) + mod(floor(mod(g, n / 8.0)), 97.0) * vec2(0.0, 1.7));
+      float e = min((0.5 - abs(fract(r / rs) - 0.5)) * rs, (0.5 - abs(fract(g) - 0.5)) * 2.0 * PI * r / n);
+      col = mix(uGround * 0.5, (h > 0.8 ? uAccent * 0.8 : h > 0.72 ? uGold * 0.6 : mix(uDeep, uPetal, h)) * (0.16 + 0.3 * open), fill(e - th * 0.9));
+    }
     col = mix(col, uStyle == ${GLASS} ? stone(p) * 2.6 : ink * 0.6, line(d - th * 2.0, th * 1.4));
     a = fill(d);
   } else {
@@ -125,10 +138,13 @@ void main() {
       w = W; v = abs(p.y) / W;
     } else {
       // ---- petals
-      float w0 = outline(u, m) * W, slope = (outline(u + 0.012, m) - outline(u - 0.012, m)) * W / (0.024 * L);
+      float w0 = outline(u, m) * W, slope = (outline(u + 0.012, m) * W - w0) / (0.012 * L);
       w = max(w0, 1e-5); d = (w0 - abs(p.y)) / sqrt(1.0 + slope * slope); v = clamp(abs(p.y) / w, 0.0, 1.0);
       d = min(d, min(p.x, L - p.x));
     }
+    // neighbors meet on a clean line halfway between them, so a ring has no first or last petal
+    float seam = 1.0;
+    if (m < ${ARCH + 0.5}) { seam = (vA.x + p.x) * sin(vC.w) - abs(p.y) * cos(vC.w); d = min(d, seam); }
     cover = fill(d);
     bool petal = m < ${ARCH + 0.5};
     // relief: petals are cupped, so one flank catches the light
@@ -137,10 +153,18 @@ void main() {
     vec3 hue = mix(uPetal, uAccent, tone);
     float rim = line(d - th, th), c1 = line(d - W * 0.17 - th, th * 0.6), c2 = line(d - W * 0.34 - th, th * 0.5);
     if (uStyle == ${LACQUER} || uStyle == ${STRAP}) {
-      col = mix(uDeep * 0.55, hue, (0.12 + 0.5 * u * u + 0.2 * open) * root) * relief * mix(0.3, 1.0, root);
+      col = mix(uDeep * 0.5, hue, (0.04 + 0.36 * u * u + 0.26 * open) * root) * relief * mix(0.22, 1.0, root);
+      // a smaller petal of the other color inside
+      float in2 = 0.0, rim2 = 0.0;
+      if (m < ${ROUND + 0.5}) {
+        float u2 = (u - 0.25) / 0.6 + 0.25, d2 = petalAt(p, L, W, m, 0.6, 0.25), room2 = smoothstep(6.0, 14.0, W / uPx);
+        in2 = fill(d2) * room2; rim2 = line(d2, th * 0.75) * room2;
+        vec3 other = mix(uAccent, uPetal, tone);
+        col = mix(col, mix(uDeep * 0.5, other, 0.04 + 0.34 * u2 * u2 + 0.18 * open) * relief, in2 * 0.85);
+      }
       // the light climbs from root to tip
-      col += (hue * 0.7 + uGold * 0.45) * lit * (0.25 + 0.75 * (1.0 - v * v)) * (petal ? smoothstep(0.0, 0.25, u) : 1.0);
-      float fine = c1 * 0.55 + c2 * 0.3;
+      col += (hue * 0.75 + uGold * 0.6) * lit * (0.2 + 0.8 * (1.0 - v * v)) * (petal ? smoothstep(0.0, 0.25, u) : 1.0) * (1.0 + 0.5 * in2);
+      float fine = c1 * 0.55 + rim2 * 0.75;
       if (petal) {
         // veins fan out from the root and stop short of the edge
         float room = smoothstep(3.0, 9.0, w / 3.0 / uPx), vv = v * 3.0;
@@ -152,34 +176,60 @@ void main() {
       } else if (m < ${BEAD + 0.5}) { col += (uGold * 0.35 + hue * 0.2) * exp(-dot(vec2(p.x - W, p.y) / W + sun * 0.35 * vec2(-1.0, -1.0), vec2(p.x - W, p.y) / W + sun * 0.35 * vec2(-1.0, -1.0)) * 5.0); fine = 0.0; }
       else if (uStyle == ${STRAP}) {
         // straps: a pale band between two thin lines, woven around each tile
-        float band_ = fill(d - th * 0.5) * fill(W * 0.13 + th * 3.0 - d);
-        col = mix(col, mix(uGold, uGround, 0.25) * (0.42 + 0.3 * relief) , band_ * 0.85);
-        fine = line(d - W * 0.13 - th * 3.0, th * 0.8) + 0.5 * line(d - W * 0.42, th * 0.6);
+        float sw = min(W * 0.1, 0.0042) + th, band_ = fill(sw - d);
+        col = mix(uDeep * 0.4 + uGround * 0.5, hue, smoothstep(0.0, W * 0.6, d) * 0.3 + 0.05 + 0.3 * open) * (0.7 + 0.35 * u);
+        // a star cut into every tile
+        if (m < ${KITE + 0.5}) {
+          vec2 q = vec2(p.x - L * mix(0.5, vC.y, 0.7), p.y); float R = W * 0.46, s = PI / 8.0, g = atan(q.y, q.x), k = abs(mod(g + s, 2.0 * s) - s), r = length(q);
+          vec2 A = vec2(R, 0.0), B = R * 0.6 * vec2(cos(s), sin(s)), e = normalize(vec2(B.y - A.y, A.x - B.x));
+          float ds = dot(A - r * vec2(cos(k), sin(k)), e), room3 = smoothstep(4.0, 9.0, R / uPx);
+          col = mix(col, mix(uGold * 0.5, mix(uAccent, uPetal, tone), 0.55) * (0.3 + 0.3 * open), fill(ds) * room3);
+          fine = line(ds, th * 0.7) * room3 * 0.9;
+        }
+        col += (hue * 0.8 + uGold * 0.5) * lit * smoothstep(-0.2, 0.9, d / W * 2.0);
+        fine += line(d - sw, th * 0.8) * 0.8;
+        col = mix(col, uGold * (0.2 + 0.12 * open + 0.3 * lit), band_ * 0.9);
       }
       float bright = 0.42 + 0.34 * open + 0.9 * lit;
       col = mix(col, ink * bright, min(1.0, fine * uFine * (0.75 + 0.5 * lit)));
-      col = mix(col, ink * (bright + 0.12), rim);
+      if (uStyle == ${LACQUER}) col = mix(col, ink * (bright + 0.12), rim);
       a = cover;
     } else if (uStyle == ${THREAD}) {
       // thread: outline, nested loops and a few spokes, the cloth shows through
-      float room = smoothstep(3.0, 8.0, W / 4.0 / uPx), nest = line(d - W * 0.2, th * 0.8) + (line(d - W * 0.4, th * 0.7) + line(d - W * 0.6, th * 0.7)) * room;
+      float room = smoothstep(3.0, 8.0, W / 4.0 / uPx), nest;
+      if (petal) nest = line(petalAt(p, L, W, m, 0.8, 0.4), th * 0.8) + line(petalAt(p, L, W, m, 0.62, 0.36), th * 0.7) * room;
+      else nest = line(d - W * 0.25, th * 0.8);
       float spokes = petal ? line((fract(v * 2.0 + 0.5) - 0.5) * w * 0.5, th * 0.55) * room * smoothstep(0.1, 0.3, u) * smoothstep(1.0, 0.7, u) : 0.0;
       // picots: tiny knots along the rim
-      float t = min(1.0, rim * 1.25 + nest * 0.75 * uFine + spokes * 0.5 * uFine);
+      float mesh = 0.0;
+      if (petal || m > ${BEAD + 0.5}) { vec2 q = mat2(0.7071, 0.7071, -0.7071, 0.7071) * p / 0.0052; vec2 e = abs(fract(q) - 0.5) * 0.0052; mesh = max(line(0.0026 - e.x, th * 0.5), line(0.0026 - e.y, th * 0.5)) * fill(petalAt(p, L, W, m, 0.62, 0.36)) * smoothstep(3.0, 5.0, 0.0052 / uPx) * room; nest *= 0.8; spokes = 0.0; }
+      float t = min(1.0, rim * 1.25 + nest * 0.85 * uFine + mesh * 0.5 * uFine);
       if (m > ${BEAD - 0.5} && m < ${BEAD + 0.5}) t = cover;
       vec3 thread = mix(uGold, uPetal, 0.35 * tone);
-      col = thread * (0.36 + 0.4 * open + 1.0 * lit) * (0.86 + 0.14 * relief);
-      float haze = cover * (0.1 + 0.16 * open + 0.55 * lit);       // light caught in the weave
-      vec3 under = mix(uDeep * 0.7, hue, 0.2 + 0.6 * lit);
-      a = max(t, cover * 0.62);
-      col = mix(under * (0.3 + haze * 2.2), col, t);
+      col = thread * (0.42 + 0.4 * open + 1.0 * lit);
+      vec3 under = uGround * 0.8 + mix(uDeep, hue, 0.12 + 0.2 * tone) * (0.12 + 0.55 * open) * (0.3 + 0.7 * u) + (hue * 0.75 + uGold * 0.15) * lit * (1.0 - 0.6 * v * v);   // light caught in the weave
+      a = cover;
+      col = mix(under, col, t);
     } else if (uStyle == ${GLASS}) {
       // glass between dark bars, lit from behind; each light has a border of another color
-      float lead = th * 2.2, g = vnoise(p * 38.0 + vA.y * 20.0) * 0.6 + vnoise(p * 95.0 + vA.y * 7.0) * 0.4;
-      float pane = fill(d - lead), field = fill(d - W * 0.24), bar = line(d - W * 0.24, th * 0.9);
+      float lead = th * 1.7, g = vnoise(p * 38.0 + vA.y * 20.0) * 0.6 + vnoise(p * 95.0 + vA.y * 7.0) * 0.4;
+      float pane = fill(d - lead), bw = W * (petal ? 0.15 : 0.2), field = fill(d - bw), bar = line(d - bw, th * 0.9);
       if (petal) { float s = p.x / max(W * 1.15, 1e-4); float dia = abs(fract(s * 0.5 + p.y / W * 0.5) - 0.5), dib = abs(fract(s * 0.5 - p.y / W * 0.5) - 0.5); bar = max(bar, field * max(line((0.5 - dia) * W * 1.3, th * 0.6), line((0.5 - dib) * W * 1.3, th * 0.6)) * uFine * smoothstep(5.0, 12.0, W / uPx)); }
-      vec3 glass = mix(mix(uAccent, uGold, 0.25 + 0.5 * g), hue, field);
-      float back = 0.2 + 0.42 * open + 1.05 * lit;
+      // the window's own picture: a medallion in every tall light, small panes in changing tints
+      vec3 glass = mix(mix(uAccent, uGold, 0.3 + 0.5 * g) * mix(1.0, 0.8, tone), hue, field);
+      if (petal) {
+        // border: small squares of ruby and gold
+        float bs = p.x / (W * 0.2), bf = abs(fract(bs) - 0.5);
+        glass = mix(mix(uAccent, uGold, step(1.0, mod(bs, 2.0))), hue, field);
+        bar = max(bar, (1.0 - field) * line((0.5 - bf) * W * 0.2, th * 0.6));
+        vec2 cell_ = floor(vec2(p.x + p.y, p.x - p.y) / max(W * 1.15, 1e-4) * 0.5); glass = mix(glass, mix(uDeep, hue, 0.5 * tone) * (1.0 - 0.45 * tone), hash12(cell_ + 3.0)), field * 0.6);
+        // a column of roundels, larger where the light is wide
+        float pitch_ = W * 1.05, at = clamp(floor((p.x - L * 0.14) / pitch_), 0.0, floor(L * 0.6 / pitch_)), cx = L * 0.14 + (at + 0.5) * pitch_, rr = length(p - vec2(cx, 0.0)), dm = W * 0.4 - rr, dm2 = W * 0.17 - rr;
+        dm = min(dm, W * 0.4); if (cx > L * 0.8) { dm = -1.0; dm2 = -1.0; }
+        glass = mix(glass, mix(uAccent, uPetal, tone), fill(dm)); glass = mix(glass, uGold, fill(dm2));
+        bar = max(bar * (1.0 - fill(dm)), max(line(dm, th * 0.9), line(dm2, th * 0.7)));
+      }
+      float back = 0.13 + 0.42 * open + 1.35 * lit;
       col = glass * back * (0.66 + 0.5 * g) * (0.75 + 0.35 * (1.0 - v * v));
       col = mix(uGround * 0.45, col, pane * (1.0 - 0.9 * bar));
       // the carved edge of the stone catches a little light
@@ -197,14 +247,14 @@ void main() {
       a = cover;
     }
     // what lies on top casts a soft shadow on what is below
-    float sh = exp(min(d, 0.0) / 0.0042) * 0.5 * (1.0 - cover) * (uStyle == ${THREAD} || uStyle == ${SAND} ? 0.45 : 1.0);
-    if (d > -0.03) { col *= a; a = a + sh * (1.0 - a); } else discard;
+    float sh = exp(min(d, 0.0) / 0.006) * 0.62 * (1.0 - cover) * step(0.0, seam) * (uStyle == ${STRAP} && m < ${KITE + 0.5} ? 0.0 : uStyle == ${THREAD} || uStyle == ${SAND} ? 0.5 : 1.0);
+    if (d > -0.03) { col = mix(uGround * 0.9, depth(col), vC.z) * a; a = a + sh * (1.0 - a); } else discard;
     if (uStyle == ${SAND}) { float grain_ = hash12(floor(gl_FragCoord.xy / max(1.0, 0.0011 / uPx)) + 7.0); col *= 0.8 + 0.4 * grain_; }
-    fragColor = vec4(col, a) * vC.z;
+    fragColor = vec4(col, a) * smoothstep(0.0, 0.08, vC.z);
     return;
   }
   if (uStyle == ${SAND}) { float grain_ = hash12(floor(gl_FragCoord.xy / max(1.0, 0.0011 / uPx)) + 7.0); col *= 0.8 + 0.4 * grain_; }
-  fragColor = vec4(col * a, a) * vC.z;
+  fragColor = vec4(mix(uGround * 0.9, depth(col), vC.z) * a, a);
 }`;
 
 const GROUND = PRELUDE + `
@@ -231,14 +281,27 @@ interface Ring {
   c?: number;
   /** Border pattern, number of points or lobes, or where a kite is widest. */
   k?: number;
-  /** Opacity (far layers are fainter). */
+  /** Light: far layers sink into the dark. */
   a?: number;
+  /** Half width, when it is not a share of the cell. */
+  hw?: number;
+}
+
+/** The tiles between n lines around a circle of radius h: they fit together without a gap, like the ribs of a dome. */
+function dome(n: number, h: number, from: number, to: number, s: number, p0: number, p1: number): Ring[] {
+  const R = (j: number) => h / Math.cos(Math.PI * j / n), out: Ring[] = [], a = Math.PI / n;
+  for (let j = Math.min(to, Math.ceil(n / 2) - 2); j >= from; j--) {
+    const r = R(j - 1), l = R(j + 1) - r, mid = R(j) * Math.cos(a) - r;
+    out.push({ m: KITE, n, r, l, w: 1, hw: R(j) * Math.sin(a), k: mid / l, o: j % 2, p: p0 + (p1 - p0) * (j - from) / Math.max(1, to - from), s, c: j % 3 === 0 ? 1 : j % 3 === 1 ? 0 : 0.25, a: r > 0.5 ? 0.6 : 1 });
+  }
+  return out;
 }
 
 const LAYOUTS: { style: number; rings: Ring[] }[] = [
   { style: LACQUER, rings: [   // lotus
-    { m: LOTUS, n: 16, r: 0.5, l: 0.5, w: 1.15, p: 0.98, s: -0.35, a: 0.2 },
-    { m: LOTUS, n: 16, r: 0.44, l: 0.4, w: 1.1, o: 1, p: 0.95, s: -0.35, c: 1, a: 0.3 },
+    { m: LOTUS, n: 24, r: 0.62, l: 0.42, w: 1.1, p: 0.99, s: -0.35, a: 0.16 },
+    { m: LOTUS, n: 24, r: 0.52, l: 0.34, w: 1.1, o: 1, p: 0.98, s: -0.35, c: 1, a: 0.24 },
+    { m: LOTUS, n: 24, r: 0.44, l: 0.25, w: 1.06, p: 0.96, s: -0.35, a: 0.36 },
     { m: LANCE, n: 64, r: 0.44, l: 0.05, w: 0.95, p: 0.96, s: 0.5, c: 1 },
     { m: ROUND, n: 32, r: 0.405, l: 0.06, w: 1.02, o: 1, p: 0.88, s: 0.5 },
     { m: BAND, n: 96, r: 0.396, l: 0.018, w: 1, p: 0.82, s: 0.5, k: 0 },
@@ -256,7 +319,9 @@ const LAYOUTS: { style: number; rings: Ring[] }[] = [
   ] },
   { style: LACQUER, rings: [] },   // dahlia: made as it unfolds
   { style: THREAD, rings: [   // lace
-    { m: ARCH, n: 32, r: 0.52, l: 0.32, w: 1.0, p: 0.99, s: -0.2, a: 0.22 },
+    { m: LOTUS, n: 32, r: 0.66, l: 0.32, w: 1.0, p: 1, s: -0.2, a: 0.2 },
+    { m: BAND, n: 128, r: 0.655, l: 0.026, w: 1, p: 1, s: 0.15, k: 1, a: 0.3 },
+    { m: LOTUS, n: 32, r: 0.49, l: 0.17, w: 1.0, p: 0.99, s: -0.2, o: 1, a: 0.3 },
     { m: BEAD, n: 128, r: 0.474, l: 0.008, w: 0, p: 0.99, s: 0.3 },
     { m: ROUND, n: 64, r: 0.425, l: 0.05, w: 1.0, p: 0.94, s: 0.3 },
     { m: BAND, n: 96, r: 0.405, l: 0.022, w: 1, p: 0.86, s: 0.3, k: 3 },
@@ -272,33 +337,27 @@ const LAYOUTS: { style: number; rings: Ring[] }[] = [
     { m: BEAD, n: 1, r: -0.014, l: 0.028, w: 0, p: 0.02 },
   ] },
   { style: GLASS, rings: [   // rose window
-    { m: DISC, n: 1, r: 0, l: 0.485, w: 1, p: 0.5 },
-    { m: ROUNDEL, n: 32, r: 0.428, l: 0.04, w: 0, p: 0.95, k: 4, c: 1 },
-    { m: ROUNDEL, n: 32, r: 0.394, l: 0.021, w: 0, o: 1, p: 0.9, k: 3 },
-    { m: ARCH, n: 32, r: 0.288, l: 0.118, w: 0.84, p: 0.74, o: 0 },
-    { m: ROUNDEL, n: 16, r: 0.216, l: 0.066, w: 0, o: 1, p: 0.56, k: 4, c: 1 },
-    { m: ARCH, n: 16, r: 0.11, l: 0.142, w: 0.8, p: 0.38 },
-    { m: ROUNDEL, n: 16, r: 0.196, l: 0.026, w: 0, o: 1, p: 0.45, k: 3 },
-    { m: BAND, n: 48, r: 0.092, l: 0.014, w: 1, p: 0.25, k: 0, c: 1 },
-    { m: LOTUS, n: 8, r: 0.036, l: 0.054, w: 0.92, p: 0.14, c: 1 },
+    { m: DISC, n: 1, r: 0, l: 1.3, w: 1, p: 1, a: 0.3 },
+    { m: ARCH, n: 32, r: 0.66, l: 0.34, w: 0.93, p: 1, c: 1, a: 0.3 },
+    { m: ROUNDEL, n: 32, r: 0.535, l: 0.125, w: 0, p: 0.99, k: 6, a: 0.36 },
+    { m: BAND, n: 128, r: 0.5, l: 0.02, w: 1, p: 0.98, k: 0, a: 0.6 },
+    { m: DISC, n: 1, r: 0, l: 0.502, w: 1, p: 0.5 },
+    { m: ROUNDEL, n: 32, r: 0.415, l: 0.075, w: 0, p: 0.95, k: 4 },
+    { m: BEAD, n: 32, r: 0.468, l: 0.018, w: 0, o: 1, p: 0.98 },
+    { m: ARCH, n: 32, r: 0.272, l: 0.142, w: 0.93, p: 0.76, o: 1, c: 1 },
+    { m: ROUNDEL, n: 16, r: 0.196, l: 0.08, w: 0, o: 1, p: 0.56, k: 4, c: 1 },
+    { m: ARCH, n: 16, r: 0.11, l: 0.158, w: 0.9, p: 0.38 },
+    { m: BEAD, n: 16, r: 0.17, l: 0.02, w: 0, o: 1, p: 0.48 },
+    { m: BAND, n: 48, r: 0.094, l: 0.014, w: 1, p: 0.25, k: 0, c: 1 },
+    { m: LOTUS, n: 8, r: 0.03, l: 0.062, w: 1.0, p: 0.14, c: 1 },
     { m: ROUNDEL, n: 1, r: -0.032, l: 0.064, w: 0, p: 0.04, k: 8 },
   ] },
   { style: STRAP, rings: [   // rosette
-    { m: STAR, n: 16, r: 0.6, l: 0.2, w: 0, p: 0.98, k: 8, s: -0.25, a: 0.22 },
-    { m: HEX, n: 16, r: 0.47, l: 0.3, w: 0.62, o: 1, p: 0.95, k: 1.1, s: -0.25, c: 1, a: 0.3 },
-    { m: KITE, n: 64, r: 0.436, l: 0.042, w: 0.95, p: 0.96, k: 0.42, s: 0.3, c: 1 },
-    { m: BAND, n: 96, r: 0.418, l: 0.024, w: 1, p: 0.88, k: 3, s: 0.3 },
-    { m: KITE, n: 32, r: 0.32, l: 0.1, w: 0.98, o: 1, p: 0.82, k: 0.55, s: -0.45, c: 1 },
-    { m: STAR, n: 16, r: 0.322, l: 0.088, w: 0, p: 0.7, k: 8, s: -0.45 },
-    { m: KITE, n: 16, r: 0.21, l: 0.15, w: 0.9, o: 1, p: 0.6, k: 0.62, s: -0.45, c: 1 },
-    { m: HEX, n: 16, r: 0.17, l: 0.155, w: 0.7, p: 0.5, k: 1.15, s: -0.45 },
-    { m: BAND, n: 48, r: 0.156, l: 0.018, w: 1, p: 0.38, k: 2, s: 0.5, c: 1 },
-    { m: KITE, n: 16, r: 0.085, l: 0.078, w: 0.98, o: 1, p: 0.3, k: 0.55, s: 0.7, c: 1 },
-    { m: STAR, n: 1, r: -0.112, l: 0.224, w: 0, p: 0.2, k: 16, s: 0.7 },
-    { m: STAR, n: 8, r: 0.05, l: 0.036, w: 0, p: 0.14, k: 8, s: -0.8, c: 1 },
-    { m: STAR, n: 1, r: -0.045, l: 0.09, w: 0, p: 0.05, k: 8, s: -0.8 },
-  ] },
+  ] },   // its tiles depend on the symmetry
   { style: SAND, rings: [   // sand
+    { m: ROUND, n: 32, r: 0.68, l: 0.3, w: 1.1, p: 1, s: 0.15, c: 1, a: 0.12 },
+    { m: ROUND, n: 32, r: 0.56, l: 0.24, w: 1.1, o: 1, p: 1, s: 0.15, a: 0.16 },
+    { m: ROUND, n: 32, r: 0.47, l: 0.17, w: 1.1, p: 1, s: 0.15, c: 1, a: 0.24 },
     { m: DISC, n: 1, r: 0, l: 0.482, w: 1, p: 0.9, c: 0.4 },
     { m: ROUND, n: 64, r: 0.436, l: 0.042, w: 1.0, p: 0.96, c: 1 },
     { m: BAND, n: 72, r: 0.418, l: 0.02, w: 1, p: 0.88, k: 0, c: 1 },
@@ -315,7 +374,15 @@ const LAYOUTS: { style: number; rings: Ring[] }[] = [
     { m: BEAD, n: 1, r: -0.03, l: 0.06, w: 0, p: 0.03, c: 1 },
   ] },
 ];
-const DAHLIA = 1;
+const DAHLIA = 1, ROSETTE = 4;
+const rosette = (f: number): Ring[] => {
+  const out = dome(f * 4, 0.244, 5, f * 2 - 2, -0.4, 0.55, 1);
+  out.push({ m: DISC, n: 1, r: 0, l: 0.274, w: 1, p: 0.5 }, { m: BAND, n: 64, r: 0.246, l: 0.022, w: 1, p: 0.5, k: 3, s: 0.4, c: 1 }, { m: DISC, n: 1, r: 0, l: 0.247, w: 1, p: 0.5 });
+  const h = 0.24 * Math.cos(Math.PI * (f - 1) / (f * 2));
+  out.push({ m: KITE, n: f * 2, r: 0.09, l: 0.156, w: 1, hw: 0.21 * Math.sin(Math.PI / (f * 2)), k: 0.74, o: (f - 1) % 2, p: 0.48, s: 0.55 });
+  out.push(...dome(f * 2, h, 1, f - 2, 0.55, 0.1, 0.46), { m: STAR, n: 1, r: -h * 0.94, l: h * 1.88, w: 0, p: 0.04, k: f * 2, s: 0.55 });
+  return out;
+};
 
 const palettes: Palette[] = [
   // ground, shade, petal, line, accent
@@ -324,6 +391,7 @@ const palettes: Palette[] = [
   { id: 'saffron', name: 'Saffron', colors: ['#120805', '#5c1a10', '#e8742c', '#ffe6b0', '#c22f3a'], dark: true },
   { id: 'jade', name: 'Jade', colors: ['#04100e', '#0d4a44', '#36b490', '#f6ecc6', '#d9a548'], dark: true },
   { id: 'chartres', name: 'Chartres', colors: ['#08080f', '#1a2358', '#2f5fd0', '#ffd98c', '#c8324a'], dark: true },
+  { id: 'thangka', name: 'Thangka', colors: ['#0c0a10', '#173a52', '#2b8794', '#f2cf8c', '#c8452e'], dark: true },
   { id: 'ivory', name: 'Ivory', colors: ['#100d12', '#3b2a3c', '#b89aa8', '#fff4e2', '#d8a878'], dark: true },
 ];
 
@@ -331,18 +399,19 @@ const PAST = 128;   // frames of struck notes remembered, 60 a second
 
 class Mandala implements ArtworkInstance {
   private hear = new Hear(0.4, 0.75);
-  private p: Program; private pGround: Program;
+  private p: Program[]; private pGround: Program;
   private inst: Instances;
   private pal = palettes[0];
   private past = new Float32Array(SPEC_N * PAST);
   private kicks = new Float32Array(PAST);
   private head = 0; private clock = 0; private kick = 0;
   private turn = 0; private flow = 0;
-  private open = new Float32Array(40);
+  private open = new Float32Array(64);
+  private tiles: Ring[] = []; private tilesFor = 0;
   constructor(private ctx: ArtContext) {
-    this.p = ctx.program('mandala', FRAG, VERT);
+    this.p = [LACQUER, THREAD, GLASS, STRAP, SAND].map((s) => ctx.program('mandala.' + s, FRAG.replace('= STYLE', '= ' + s), VERT));
     this.pGround = ctx.program('mandala.ground', GROUND);
-    this.inst = new Instances(ctx.gl, 1400, 3);
+    this.inst = new Instances(ctx.gl, 1800, 3);
   }
   resize() {}
   setPalette(p: Palette) { this.pal = p; }
@@ -373,18 +442,18 @@ class Mandala implements ArtworkInstance {
     let c = 0;
     const sym = folds % 2 ? folds : folds / 2;   // a note lights this many petals, evenly around the ring
     const put = (g: Ring, i: number, alpha: number) => {
-      const n = g.n === 1 || form === DAHLIA ? g.n : Math.round(g.n / 8 * folds), cell = Math.PI / n;
+      const n = g.n === 1 || form === DAHLIA || form === ROSETTE && g.m === KITE ? g.n : Math.round(g.n / 8 * folds), cell = Math.PI / n;
       // the ring opens while its pitches sound, and as the ripple of a kick passes through it
       let sp = 0;
       for (let j = -2; j <= 2; j++) sp = Math.max(sp, h.at(g.p + j * 0.022));
       const rr = Math.max(0, g.r), rip = this.ripple(0.02 + rr * 1.9) * wave * Math.exp(-rr * 1.2), idle = 0.22 * (0.4 + 0.6 * rest) * (0.5 + 0.5 * Math.sin(f.time * 0.55 - rr * 9));
       this.open[i] = env(this.open[i], Math.min(1, sp * lively * 0.8), f.realDt, 0.07, 0.5);
       const op = Math.min(1.15, this.open[i] + rip * 0.8 + idle);
-      const grow = (op - 0.35) * bloom, petal = g.m <= ARCH || g.m === KITE || g.m === HEX;
+      const grow = (op - 0.35) * bloom, petal = g.m <= ARCH;
       const len = petal ? g.l * (1 + 0.2 * grow) : g.l, rot = Math.PI / 2 + this.turn * (g.s ?? 0) + (g.o ? cell : 0);
       const per = Math.max(1, Math.round(n / sym)), span = Math.min(0.3, 0.05 * per);
       const roundish = g.m === BEAD || g.m === ROUNDEL || g.m === STAR;
-      const w = g.m === BAND || g.m >= DISC ? 0 : roundish ? g.l / 2 : (g.r + g.l * 0.55) * Math.tan(Math.min(cell, 1.2)) * g.w * (1 + 0.16 * grow);
+      const w = g.hw ? g.hw : g.m === BAND || g.m >= DISC ? 0 : roundish ? g.l / 2 : (g.r + g.l * 0.55) * Math.tan(Math.min(cell, 1.2)) * g.w * (1 + 0.16 * grow);
       for (let k = 0; k < n && c < this.inst.max; k++) {
         const j = k % per, u = Math.min(1, Math.max(0, g.p + (per > 1 ? j / (per - 1) - 0.5 : 0) * span));
         const now = this.struck(u, 0) * lively + rip * 0.3, then = this.struck(u, 0.16) * lively + rip * 0.3, o = c * 12;
@@ -396,22 +465,26 @@ class Mandala implements ArtworkInstance {
     };
     if (form === DAHLIA) {
       // each ring of petals is born in the heart, opens, travels outward, and fades at the rim
-      const N = 15, G = 1.235, whole = Math.floor(this.flow), part = this.flow - whole;
+      const N = 17, G = 1.235, whole = Math.floor(this.flow), part = this.flow - whole;
       for (let i = N - 1; i >= 0; i--) {
         const age = i + part, id = i - whole, r = 0.022 * Math.pow(G, age), odd = ((id % 2) + 2) % 2;
         const fade = Math.min(1, age / 1.2) * Math.min(1, (N - age) / 2.5);
         put({ m: ROUND, n: folds * 3, r: r * 0.78, l: r * 0.72, w: 1.3, o: odd, p: Math.min(1, Math.max(0, (age - 1) / 10.5)), s: 0.35, c: (((id % 3) + 3) % 3) === 0 ? 0.85 : 0.0 }, 20 + ((id % 20) + 20) % 20, fade * fade * (3 - 2 * fade));
       }
       put({ m: BEAD, n: 1, r: -0.02, l: 0.04, w: 0, p: 0.03, c: 1 }, 19, 1);
-    } else lay.rings.forEach((g, i) => put(g, i, g.a ?? 1));
+    } else {
+      if (form === ROSETTE && this.tilesFor !== folds) { this.tilesFor = folds; this.tiles = rosette(folds); }
+      const rings = form === ROSETTE ? this.tiles : lay.rings;
+      for (let i = 0; i < rings.length; i++) put(rings[i], i, rings[i].a ?? 1);
+    }
 
     const col = this.pal.colors.map(lin), fine = P.fine ?? 0.6;
     this.pGround.use().f('uView', A / 2, 0.5, A, zoom).v3('uGround', col[0]).v3('uDeep', col[1]);
     blit(gl, out);
     out.bind();
     blendPremul(gl);
-    this.p.use().f('uView', A / 2, 0.5, A, zoom).f('uPx', px).f('uFine', 0.25 + 1.05 * fine).f('uTime', f.time).f('uLine', 0.00075 + 0.0002 * fine)
-      .i('uStyle', lay.style).v3('uGround', col[0]).v3('uDeep', col[1]).v3('uPetal', col[2]).v3('uGold', col[3]).v3('uAccent', col[4]);
+    this.p[lay.style].use().f('uView', A / 2, 0.5, A, zoom).f('uPx', px).f('uFine', 0.25 + 1.05 * fine).f('uTime', f.time).f('uLine', 0.00075 + 0.0002 * fine)
+      .v3('uGround', col[0]).v3('uDeep', col[1]).v3('uPetal', col[2]).v3('uGold', col[3]).v3('uAccent', col[4]);
     this.inst.draw(c);
     blendOff(gl);
   }
@@ -436,7 +509,7 @@ export const mandala: ArtworkDef = {
     { id: 'unfold', label: 'Unfolding', hint: 'How fast new petals grow out of the heart', min: 0, max: 1, step: 0.01, default: 0.5, when: (p) => Math.round(p.form ?? 0) === DAHLIA },
     { id: 'zoom', label: 'Zoom', hint: 'Closer to the heart, or the whole mandala', min: 0, max: 1, step: 0.01, default: 0.45, group: 'camera' },
   ],
-  finish: { grain: 0.04, bloom: 0.11, vignette: 0.2, lift: [0.003, 0.002, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
+  finish: { grain: 0.04, bloom: 0.11, vignette: 0.2, lift: [0, 0, 0], gain: [1, 1, 1], gamma: 1, saturation: 1.12 },
   ambientFps: 30,
   create: (ctx) => new Mandala(ctx),
   variants: [
@@ -445,6 +518,6 @@ export const mandala: ArtworkDef = {
     { name: 'Lace', palette: 'ivory', params: { form: 2 } },
     { name: 'Rose window', palette: 'chartres', params: { form: 3, folds: 8 } },
     { name: 'Rosette', palette: 'jade', params: { form: 4 } },
-    { name: 'Sand', palette: 'indigo', params: { form: 5 } },
+    { name: 'Sand', palette: 'thangka', params: { form: 5 } },
   ],
 };
