@@ -68,7 +68,7 @@ float seen(vec3 p) {
 
 const NR = 420, NA = 320, RMAX = 14;
 const FABRIC_V = VHEAD + `
-uniform float uTwist, uWaves, uReach, uDepth, uBase;
+uniform float uTwist, uWaves, uReach, uDepth, uBase, uSince;
 out vec3 vP; out vec3 vK; out vec3 vH;
 float tri(float a) { return abs(fract(a / 6.2831853) * 2.0 - 1.0); }
 // lines of force under a star's weight, plus the waves that carry the music outward
@@ -85,6 +85,9 @@ vec3 field(float r, float th) {
   float ago = max(r - 0.8, 0.0) / 0.9;
   vec2 m = trail(pitch, ago) * 0.4 + (trail(abs(pitch - 0.07), ago) + trail(1.0 - abs(1.0 - pitch - 0.07), ago)) * 0.3;
   float beat = (trail(0.03, ago).g + trail(0.09, ago).g + trail(0.15, ago).g) / 3.0;
+  // the first music flows in gradually: no hard ring where the old, calm waves end
+  float known = max(smoothstep(0.0, 6.0, uSince - ago), smoothstep(0.0, 2.0, ago - uSince));
+  m = vec2(0.32, 0.0) + (m - vec2(0.32, 0.0)) * known; beat *= known;
   float rise = smoothstep(0.3, 2.0, r) / (1.0 + 0.09 * r);
   float slow = 0.5 + 0.5 * cos(2.0 * ph);
   float w = m.r * 0.6 + m.g * 0.5 + beat * 0.5;
@@ -449,6 +452,8 @@ class Binary implements ArtworkInstance {
   private pGas: Program; private pDipole: Program;
   private hear = new Hear(0.34, 0.6);
   private trail: Trail; private waveTrail: Trail;
+  /** How far the music has come in the fabric since the start, in the waves' own seconds. */
+  private since = 0;
   /** The same music with rounded edges, for shapes that must stay smooth: waves in space, streamers. */
   private soft = { spec: new Float32Array(SPEC_N), hit: new Float32Array(SPEC_N) };
   private s1 = new Float32Array(SPEC_N * 2); private s2 = new Float32Array(SPEC_N * 2);
@@ -509,7 +514,9 @@ class Binary implements ArtworkInstance {
     // the waves travel with the orbit, so a crest always rides on its spiral arm
     this.smooth(f.realDt);
     this.trail.push(h, f.dt);
-    this.waveTrail.push(this.soft as unknown as Hear, dAng / (S.twist * 0.9));
+    const wdt = dAng / (S.twist * 0.9);
+    this.since += Math.min(wdt, 0.1);
+    this.waveTrail.push(this.soft as unknown as Hear, wdt);
 
     const c = this.pal.colors.map(lin);
     this.close = env(this.close, h.energy, f.realDt, 1.2, 2.5);
@@ -550,7 +557,7 @@ class Binary implements ArtworkInstance {
     this.bind(this.pDust, f, out.h);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 2600);
     const waves = P.waves ?? 0.5;
-    this.bind(this.pFabric, f, out.h, this.waveTrail).f('uTwist', S.twist).f('uWaves', S.waves * (0.3 + 1.3 * waves)).f('uBase', 0.16).f('uReach', S.reach).f('uDepth', S.depth).v3('uTint', c[3]);
+    this.bind(this.pFabric, f, out.h, this.waveTrail).f('uTwist', S.twist).f('uWaves', S.waves * (0.3 + 1.3 * waves)).f('uBase', 0.16).f('uReach', S.reach).f('uSince', this.since).f('uDepth', S.depth).v3('uTint', c[3]);
     this.pFabric.f('uPlate', S.disk[0], 0.8 * Math.min(1, S.gas * (P.gas ?? 0.6) * 2));
     gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (NA + 1) * 2, NR);
