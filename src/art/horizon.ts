@@ -1,174 +1,266 @@
-// Horizon — retro-future done with restraint: an airbrushed sky, a cut sun,
-// flat ridges, a perspective grid that walks with the tempo. Faded print
-// colours, heavy grain, no neon.
+// Horizon: an airbrushed dusk with a cut sun, faded print colours and heavy grain. The land is the
+// music: each note lifts a mountain in the front range, low notes at the sides and high ones under
+// the sun. The peak then echoes back from range to range into the haze, and at the same time rolls
+// toward you over the plain. The sun's slats open with the same notes.
 
-import { PRELUDE, blit, type Program } from '../gl/core';
+import { PRELUDE, blit, type Program, type Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
-import type { Target } from '../gl/core';
-import { env } from '../audio/features';
+import { env, SPEC_N } from '../audio/features';
+import { Hear } from './lib/hear';
 
-const HIST = 96;
+const W = 384, ROWS = 300, LAYERS = 6, SW = 1024;
+const LAND = { range: 0, mesa: 1, city: 2, dunes: 3 } as const;
+const GROUND = { grid: 0, water: 1, sand: 2, clouds: 3 } as const;
 
-const FRAG = PRELUDE + `
-uniform vec2 uRes;
-uniform float uAspect;
-uniform float uTime;
-uniform float uScroll;
-uniform float uSunPulse;
-uniform float uStripe;
-uniform float uWave;      // onset pulse position along the grid (0 = horizon .. 1 = viewer), <0 = none
-uniform float uWaveAmp;
-uniform float uGrid;      // grid strength
-uniform float uSun;       // sun size
-uniform float uHaze;
-uniform float uLift;      // big-moment glow
-uniform vec3 uSkyHi, uSkyLo, uSunCol, uLand, uLines;
-uniform float uSunY, uClouds;
-uniform vec4 uMeteor;   // x, y, progress (0..1), on
-uniform float uSpec[64];  // spectrum, bass at the centre of the skyline
-uniform float uKick;      // low hit envelope
-uniform float uSnap;      // bright hit envelope
-uniform float uEnergy;
-uniform float uRoad, uLanes, uHead;
-uniform sampler2D uHist;   // the last seconds of the spectrum, one row each 1/40 s
+const frag = (city: boolean, sea = false) => PRELUDE + `
+uniform float uAspect, uTime, uPx, uScroll, uStripe, uReact;
+uniform float uGrid, uSun, uHaze, uSunY, uClouds, uRoad, uStars;
+uniform int uLand, uGround;
+uniform vec3 uSkyHi, uSkyLo, uSunCol, uLandCol, uLines;
+uniform vec4 uMoon2;                    // a second, smaller disc: x, y, radius, on
+uniform vec4 uMeteor;
+uniform vec2 uHead;                     // newest row, rows
+uniform vec4 uRange[${LAYERS}];         // foot, height of the notes, seconds ago, height of the land itself
+uniform sampler2D uPeaks;               // r: mountains drawn from the spectrum, g: struck just now
+uniform sampler2D uRelief;              // the land itself, one row per range
 
-// smooth spectrum lookup: x 0..1 → bar value (Catmull-free, cosine blend)
-float spec(float x) {
-  float fx = clamp(x, 0.0, 1.0) * 62.999;
-  int i = int(fx);
-  float a = uSpec[i], b = uSpec[i + 1];
-  float t = fx - float(i);
-  return mix(a, b, t * t * (3.0 - 2.0 * t));
+const float HZ = 0.36;
+uniform sampler2D uNoise;
+/** Value noise from a texture: one fetch, so the shader stays small. */
+float vn(vec2 p) { vec2 i = floor(p), f = p - i; return textureLod(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r; }
+/** The music at a place (0 at the sun .. 1 at the edge of the picture), some seconds ago. */
+vec2 peaks(float sx, float ago) {
+  float u = 1.0 - pow(clamp(sx, 0.0001, 1.0), 0.86);
+  float r = (uHead.x - 1.5 - max(ago, 0.0) * 60.0 + 0.5) / uHead.y;
+  return textureLod(uPeaks, vec2((u * 0.94 * ${(W - 1).toFixed(1)} + 0.5) / ${W.toFixed(1)}, r), 0.0).rg * uReact;
+}
+float side(float x) { float d = (x - uAspect * 0.5) / (uAspect * 0.5); return sqrt(d * d + 0.0009) - 0.03; }
+/** Room for the sun: the notes under it stay low. */
+float valley(float sx) { return 0.24 + 0.76 * smoothstep(0.10, 0.62, sx); }
+
+float landAt(float x, int i, vec4 g) {
+  float fi = float(i), sx = side(x);
+  // no two ranges stand exactly behind each other, and left never mirrors right
+  float bend = 0.042 * sin(x * 4.3 + fi * 1.9 + 0.6) + 0.018 * sin(x * 10.7 - fi * 2.3), tall = 0.88 + 0.26 * sin(x * 3.1 + fi * 1.3 + 2.0);
+  vec2 rel = textureLod(uRelief, vec2(x * 0.42 + 0.137 * float(i), (float(i) + 0.5) / ${LAYERS.toFixed(1)}), 0.0).rg;
+  float m = peaks(clamp(sx + bend * smoothstep(0.05, 0.3, sx), 0.0, 1.0), g.z).x * tall;
+  if (uLand == ${LAND.dunes}) return g.x + g.w * rel.r + g.y * m * (0.55 + 0.45 * rel.r);
+  return g.x + g.w * (0.35 + rel.r) * (0.55 + 0.45 * valley(sx)) + g.y * m * valley(sx) * (0.84 + 0.27 * rel.g);
+}
+/** Blocks of a city: x → height, and where we are inside the block. */
+vec4 blockAt(float x, int i, vec4 g) {
+  float w = 0.062 - 0.0066 * float(i), c = x / w + float(i) * 7.31, k = floor(c), f = c - k;
+  // two blocks of uneven width share a plot
+  float cut = 0.38 + 0.24 * hash12(vec2(k, float(i) + 40.0)), h2 = step(cut, f);
+  float id = k * 2.0 + h2, ctr = (k + (h2 > 0.5 ? 0.5 + cut * 0.5 : cut * 0.5) - float(i) * 7.31) * w;
+  float r = hash12(vec2(id, float(i) + 3.0)), sx = side(ctr);
+  float h = g.x + g.w * (0.25 + 1.0 * r) + g.y * peaks(sx, g.z).x * valley(sx) * (0.7 + 0.5 * r);
+  // some step back near the top
+  float in_ = h2 > 0.5 ? (f - cut) / (1.0 - cut) : f / cut;
+  h -= (h - g.x) * 0.16 * step(0.55, r) * step(0.27, abs(in_ - 0.5));
+  return vec4(h, in_, id, sx);
 }
 
-float ridgeLine(float x, float seed, float amp, float fr) {
-  float h = 0.0, a = amp, f = fr;
-  for (int i = 0; i < 4 + uZero_; i++) {
-    h += a * (1.0 - abs(2.0 * vnoise(vec2(x * f + seed, seed)) - 1.0));
-    a *= 0.48; f *= 2.1;
+vec3 hazeCol() { return mix(uSkyLo, uSunCol, 0.30); }
+
+/** Everything above the horizon. The ground looks at the same picture upside down. */
+vec3 scene(vec2 p, float soft) {
+  float cx = uAspect * 0.5, t = clamp((p.y - HZ) / (1.0 - HZ), 0.0, 1.0);
+  float wob = (vn(vec2(p.x * 0.8, p.y * 3.0) + 3.1) * 0.6 + vn(vec2(p.x * 1.9, p.y * 7.0) + 9.0) * 0.3 - 0.45) * 0.08;
+  float g = pow(max(clamp(t + wob, 0.0, 1.0), 1e-4), 0.75);
+  vec3 col = mix(uSkyLo, uSkyHi, g);
+  col = mix(col, mix(uSkyLo, uSunCol, 0.4), exp(-max(p.y - HZ, 0.0) * 11.0) * (0.25 + 0.4 * uHaze));
+  // stars, high up only
+  vec2 sp = p * 95.0, si = floor(sp), sh = hash22(si);
+  vec2 sd = fract(sp) - 0.2 - 0.6 * sh;
+  col += uSunCol * step(0.965, hash12(si + 3.7)) * exp(-dot(sd, sd) * 90.0) * (0.25 + 0.75 * sh.x * sh.x) * uStars * smoothstep(0.25, 0.8, t) * (0.7 + 0.3 * sin(uTime * (0.5 + sh.y) + sh.x * 40.0));
+
+  // the sun: a flat disc cut by slats. Each slat is a pitch, low at the bottom, and opens with it
+  vec2 sc = vec2(cx, HZ + 0.17 + uSunY);
+  float R = (0.17 + 0.09 * uSun) * min(1.0, 0.45 + 0.55 * uAspect), d = length(p - sc);
+  float edge = uPx * 1.2 + soft * 0.006, disc = smoothstep(R + edge, R - edge, d);
+  float vy = (p.y - HZ) / max(sc.y + R * 0.62 - HZ, 0.02), n = 8.0;
+  float bandY = (floor(vy * n - uStripe) + uStripe + 0.5) / n;
+  float open = peaks(clamp(1.0 - 0.80 * clamp(bandY, 0.0, 1.0), 0.0, 1.0), 0.0).x;
+  float top = 1.0 - smoothstep(0.55, 1.05, vy);
+  float gap = clamp((1.0 - smoothstep(0.0, 1.0, vy)) * 0.36 + 0.80 * open * top, 0.0, 0.86) * step(vy, 1.1);
+  float bf = fract(vy * n - uStripe), aaB = (uPx * 1.4 + soft * 0.0085) * n / max(sc.y + R * 0.62 - HZ, 0.02);
+  float slat = smoothstep(gap * 0.5 - aaB, gap * 0.5 + aaB, abs(bf - 0.5) < 0.5 ? min(bf, 1.0 - bf) : 0.0);
+  if (gap < 0.02) slat = 1.0;
+  slat = mix(1.0, slat, smoothstep(0.0, 0.06, gap));
+  vec3 sunc = mix(uSunCol * 0.90, mix(uSunCol, vec3(1.0), 0.16), clamp((p.y - sc.y) / R * 0.5 + 0.5, 0.0, 1.0));
+  col += mix(uSunCol, uSkyLo, 0.4) * exp(-max(d - R, 0.0) * 7.0) * 0.17;
+  col = mix(col, sunc, disc * slat);
+  if (uMoon2.w > 0.5) {
+    float e = length(p - vec2(cx + uMoon2.x, uMoon2.y));
+    col += mix(uSunCol, uSkyLo, 0.5) * exp(-max(e - uMoon2.z, 0.0) * 16.0) * 0.10;
+    col = mix(col, mix(uSunCol, uSkyLo, 0.18), smoothstep(uMoon2.z + edge, uMoon2.z - edge, e));
   }
-  return h;
+  // long flat clouds, lit from below: the light runs outward from the sun with the music
+  if (uClouds > 0.01) {
+    float sx = side(p.x);
+    float under = 0.0, a = 0.0;
+    for (int i = 0; i < 3 + uZero_; i++) {
+      float fi = float(i), cy = HZ + 0.235 + 0.115 * fi + 0.008 * sin(uTime * 0.03 + fi * 2.0);
+      float x = p.x * (1.0 - 0.12 * fi) + uTime * (0.0045 + 0.002 * fi) + fi * 3.7;
+      float body = smoothstep(0.28, 0.66, vn(vec2(x * 0.95, fi * 3.1 + 0.5)) * 0.75 + 0.25 * vn(vec2(x * 2.6, fi * 7.0)));
+      float th = (0.012 + 0.042 * body) * body, y = p.y - cy - 0.012 * vn(vec2(x * 3.1, 4.0 + fi));
+      // flat underneath, billowing softly on top
+      float up = th * (0.55 + 0.75 * vn(vec2(x * 4.2, 11.0 + fi)) + 0.35 * vn(vec2(x * 10.0, 21.0 + fi)));
+      float s = 0.0025 + 0.004 * fi + soft * 0.005;
+      float m = smoothstep(-s * 1.5, s, y) * smoothstep(up + s * 3.0, up - th * 0.6, y) * body;
+      float lit = exp(-max(y, 0.0) / max(th * 0.42, 0.002));
+      under = mix(under, lit, m); a = max(a, m * (0.95 - 0.16 * fi));
+    }
+    vec2 k = peaks(sx, 0.15 + sx * 0.7);
+    vec3 cc = mix(mix(uSkyLo, uSkyHi, 0.42 + 0.35 * t), mix(uSunCol, uSkyLo, 0.15), under * clamp(0.38 + 0.55 * k.x + 0.6 * k.y, 0.0, 1.0));
+    col = mix(col, cc, a * uClouds * 0.85);
+  }
+  if (uMeteor.w > 0.5) {
+    vec2 dir = normalize(vec2(-1.0, -0.42)), q = p - uMeteor.xy - dir * uMeteor.z * 0.45;
+    float along = dot(q, -dir), across = abs(q.x * dir.y - q.y * dir.x);
+    col += mix(uSunCol, vec3(1.0), 0.6) * step(0.0, along) * exp(-along * 18.0) * smoothstep(0.0022, 0.0, across) * sin(3.14159 * uMeteor.z) * 0.7;
+  }
+
+  // the ranges, far to near. The front one is now; each one behind is the same music a moment later
+  vec3 hz = hazeCol();
+  float mist = 0.0;
+  for (int k = 0; k < ${LAYERS} + uZero_; k++) {
+    int i = ${LAYERS - 1} - k;
+    vec4 G = uRange[i];
+    float fi = float(i), far = fi / ${(LAYERS - 1).toFixed(1)}, sx = side(p.x);
+    if (p.y > G.x + (G.y + G.w) * 1.5 + 0.02) continue;
+    vec3 body = mix(uLandCol, mix(uSkyLo, uSkyHi, 0.10), mix(0.05, 0.86, pow(far, 0.85)) * (0.80 + 0.28 * uHaze));
+    vec2 now = peaks(sx, G.z);
+    float e = uPx * 1.1 + soft * (0.003 + 0.004 * far), cover, h;
+${city ? `
+      vec4 b = blockAt(p.x, i, G), b1 = blockAt(p.x - uPx * 0.5, i, G), b2 = blockAt(p.x + uPx * 0.5, i, G);
+      h = b.x;
+      cover = 0.5 * (clamp((b1.x - p.y) / (e * 2.0) + 0.5, 0.0, 1.0) + clamp((b2.x - p.y) / (e * 2.0) + 0.5, 0.0, 1.0));
+      // windows come on up to where the note reached
+      vec2 wn = vec2(b.y * 5.0, (p.y - G.x) * (118.0 + 14.0 * fi)), wi = floor(wn), wf = abs(fract(wn) - 0.5);
+      float th = 0.92 - 0.66 * now.x, lit = smoothstep(th, th + 0.09, hash12(wi + vec2(b.z * 3.1, fi * 17.0)));
+      float up = (p.y - G.x) / max(h - G.x, 1e-3);
+      float wv = (0.20 + 0.90 * now.x * smoothstep(1.02, 0.6, up) + 0.5 * now.y) * smoothstep(0.36, 0.24, wf.x) * smoothstep(0.42, 0.22, wf.y) * step(0.004, h - p.y);
+      body = mix(body, mix(uSunCol, uSkyLo, 0.12 + 0.35 * far), clamp(lit * wv * (1.0 - 0.72 * far) * (1.0 - 0.75 * min(soft, 1.0)), 0.0, 0.9));
+` : `
+      float hx = 0.0016, below = 0.0, slope = 0.0, wide = 0.0, wd = 0.0; h = 0.0;
+      // light falls across whole flanks: the further below the crest, the wider the slope it follows
+      for (int j = 0; j < 4 + uZero_; j++) {
+        float a = landAt(p.x + (j == 0 ? 0.0 : j == 1 ? hx : j == 2 ? wd : -wd), i, G);
+        if (j == 0) { h = a; below = max(h - p.y, 0.0); wd = 0.005 + below * (uLand == ${LAND.dunes} ? 1.1 : 0.62); }
+        else if (j == 1) slope = (a - h) / hx;
+        else wide += (j == 2 ? a : -a) / (2.0 * wd);
+      }
+      cover = clamp((h - p.y) / (e * 1.8 * sqrt(1.0 + slope * slope)) + 0.5, 0.0, 1.0);
+      // slopes turned to the sun hold its light, strongest near the crest and where a note has just struck
+      float standing = smoothstep(0.0, 0.05, h - G.x);
+      float toSun = clamp(-wide * clamp((p.x - cx) * 14.0, -1.0, 1.0) * (uLand == ${LAND.dunes} ? 2.6 : 0.8), -1.0, 1.0);
+      float reach = uLand == ${LAND.dunes} ? 0.085 : 0.060;
+      float glow = (uLand == ${LAND.mesa} ? 0.45 : 1.0) * standing * smoothstep(-0.25, 0.9, toSun) * exp(-below / reach) * exp(-sx * 0.9);
+      body = mix(body, mix(uSunCol, uSkyLo, 0.42), glow * (0.16 + 0.16 * now.x) * (1.0 - 0.45 * far));
+      body = mix(body, uLandCol, smoothstep(0.1, 1.0, -toSun) * exp(-below / (reach * 1.6)) * 0.30 * (1.0 - far));
+      // a struck note sets its summit alight, here and then in range after range
+      float struck = smoothstep(0.35, 0.95, now.y);
+      body = mix(body, mix(uSunCol, uSkyLo, 0.38), struck * (0.30 + 0.70 * smoothstep(-0.2, 0.6, toSun)) * standing * exp(-below / (0.012 + 0.030 * struck)) * (0.85 - 0.40 * far));
+      float rim = exp(-below / (0.0022 + soft * 0.004)) * smoothstep(0.05, 0.4, now.x + now.y);
+      body = mix(body, uSunCol, clamp(rim * smoothstep(0.06, 0.30, sx) * (0.12 + 0.88 * now.y) * (1.0 - 0.65 * far) * (0.35 + 0.65 * exp(-sx * 1.2)), 0.0, 0.85));
+      if (uLand == ${LAND.mesa}) {
+        // strata, nearly level, wavering a little
+        float st = (p.y - G.x) * 92.0 + 1.2 * vn(vec2(p.x * 5.0, fi * 3.0));
+        body *= 1.0 - 0.16 * (1.0 - far) * smoothstep(0.25, 0.75, vn(vec2(st, fi * 9.0))) * smoothstep(0.0, 0.01, below);
+      }
+`}
+    // mist lies in the valley in front of each range
+    float foot = uGround == ${GROUND.clouds} ? 0.050 : 0.026;
+    if (uLand != ${LAND.dunes}) body = mix(body, mix(hz, uSkyLo, 0.35), exp(-max(p.y - G.x, 0.0) / foot) * (0.18 + 0.50 * uHaze) * mix(0.45, 1.0, far));
+    else body = mix(body, mix(hz, uSkyLo, 0.35), far * 0.25 * uHaze);
+    col = mix(col, body, cover);
+  }
+  return col;
 }
 
 void main() {
   vec2 p = vec2(vUv.x * uAspect, vUv.y);
-  float hz = 0.36;
-  vec3 col;
-  // --- sky: airbrushed, with the slight unevenness of a real spray
-  float t = clamp((p.y - hz) / (1.0 - hz), 0.0, 1.0);
-  float wob = (fbm(vec2(p.x * 0.6, p.y * 3.0) + 3.1, 3) - 0.5) * 0.08;
-  float g = pow(max(clamp(t + wob, 0.0, 1.0), 1e-4), 0.75);
-  col = mix(uSkyLo, uSkyHi, g);
-  // a band of warm haze hugging the horizon
-  col = mix(col, mix(uSkyLo, uSunCol, 0.35), exp(-max(p.y - hz, 0.0) * 18.0) * (0.35 + 0.4 * uHaze));
-  // faint stars, high up only
-  vec2 sp = p * 140.0;
-  float star = step(0.9985, hash12(floor(sp))) * smoothstep(0.45, 0.85, t) * smoothstep(0.42, 0.05, length(fract(sp) - 0.5));
-  star *= 0.5 + 0.5 * sin(uTime * (1.0 + hash12(floor(sp) + 3.0) * 2.0) + hash12(floor(sp)) * 6.28);
-  col += star * 0.35 * smoothstep(0.35, 0.0, length(uSkyHi));
-
-  // --- sun: flat disc, horizontal cuts growing toward the horizon
-  vec2 sc = vec2(uAspect * 0.5, hz + 0.16 + uSunY);
-  float R = (0.2 + 0.05 * uSun) * (1.0 + 0.012 * uSunPulse);
-  float d = length(p - sc);
-  float disc = smoothstep(R + 0.0015, R - 0.0015, d);
-  float sy = (p.y - (sc.y - R)) / (2.0 * R); // 0 bottom .. 1 top
-  // cuts live in the visible lower part of the disc, thicker toward the horizon
-  float vy = (p.y - hz) / (sc.y + R * 0.15 - hz);     // 0 at horizon .. 1 a little above centre
-  float band = fract(vy * 6.0 - uStripe);
-  float cut = (1.0 - smoothstep(0.0, 1.0, vy)) * 0.7;
-  float aaB = fwidth(vy * 6.0) * 1.2;
-  float stripes = smoothstep(cut - aaB, cut + aaB, band) + step(1.0, vy);
-  disc *= clamp(stripes, 0.0, 1.0);
-  vec3 sunCol = mix(uSunCol * 0.92, mix(uSunCol, vec3(1.0), 0.18), sy);
-  // soft glow around the sun, restrained
-  float glow = exp(-max(d - R, 0.0) * 9.0) * (0.12 + 0.18 * uLift);
-  col += mix(uSunCol, uSkyLo, 0.4) * glow * step(hz, p.y);
-  col = mix(col, sunCol, disc * step(hz, p.y));
-
-  // --- clouds: long flat airbrushed bands drifting across the sun, poster style
-  if (uClouds > 0.0 && p.y > hz) {
-    for (int i = 0; i < 3; i++) {
-      float fi = float(i);
-      float cy = hz + 0.12 + 0.1 * fi + 0.02 * sin(uTime * 0.03 + fi * 2.0);
-      float x = p.x + uTime * (0.006 + 0.004 * fi) + fi * 3.7;
-      float thick = (0.006 + 0.008 * fi) * (0.5 + 0.8 * vnoise(vec2(x * 1.3, fi * 7.0)));
-      float band = smoothstep(thick, thick * 0.4, abs(p.y - cy + 0.01 * sin(x * 2.0)));
-      float gaps = smoothstep(0.35, 0.55, vnoise(vec2(x * 0.9, fi * 3.1)));
-      vec3 cc = mix(uSkyLo, uSunCol, 0.25 - 0.08 * fi);
-      col = mix(col, cc, band * gaps * uClouds * (0.75 - 0.15 * fi));
-    }
+  float cx = uAspect * 0.5, depth = HZ - p.y, sx = side(p.x);
+  bool below = uGround == ${GROUND.clouds} ? p.y < HZ + 0.10 : p.y < HZ && uGround != ${GROUND.sand};
+  float nd = clamp(depth / HZ, 0.0, 1.0), z = 0.12 / max(depth, 1e-4), ago = 2.6 * pow(max(nd, 1e-4), 0.62);
+  vec2 q = p; float soft = 0.0, ripple = 0.0; vec2 wv = vec2(0.0); float rise = 0.0;
+  if (below && uGround != ${GROUND.clouds}) {
+    // a note's swell: born at the foot of the range, rolling toward us
+    float spread = sx * mix(1.0, 0.74, nd);
+    wv = peaks(spread, ago);
+    float before = peaks(spread, max(ago - 0.16, 0.0)).x;
+    rise = (wv.x - before) * smoothstep(0.0, 0.10, nd);
+    float X = (p.x - cx) * z, Z = z * 1.6;
+    float a = vn(vec2(X * 5.0 + 3.0, Z * 13.0 + uTime * 0.55)) - 0.5, b = vn(vec2(X * 1.7 - 7.0, Z * 5.0 + uTime * 0.28)) - 0.5;
+    float wet = uGround == ${GROUND.water} ? 1.0 : 0.22;
+    ripple = (a * 0.6 + b) * smoothstep(0.0, 0.25, nd) * wet;
+    q.y = HZ + depth * 0.96 + ripple * 0.055 * (0.35 + nd) + rise * 0.07;
+    q.x += (b * 0.010 + a * 0.004) * wet * nd;
+    q.y = max(q.y, HZ + 0.0005);
+    soft = 0.35 + 1.3 * nd;
   }
-  // --- a shooting star now and then
-  if (uMeteor.w > 0.5) {
-    vec2 a0 = uMeteor.xy, dir = normalize(vec2(-1.0, -0.42));
-    vec2 head = a0 + dir * uMeteor.z * 0.45;
-    vec2 d = p - head;
-    float along = dot(d, -dir), across = abs(d.x * dir.y - d.y * dir.x);
-    float tail = step(0.0, along) * exp(-along * 18.0) * smoothstep(0.0025, 0.0, across);
-    col += mix(uSunCol, vec3(1.0), 0.6) * tail * sin(3.14159 * uMeteor.z) * 0.9;
+  vec3 col = scene(q, soft);
+  if (below) {
+    ${sea ? `{
+      // a sea of cloud: soft banks, one behind the other, lit along their backs
+      for (int i = 0; i < 6 + uZero_; i++) {
+        float fi = float(i), near = (fi + 0.6) / 6.0, y0 = HZ + 0.020 - 0.42 * pow(near, 1.45), s = mix(5.0, 1.25, near);
+        float x = p.x * s + uTime * (0.006 + 0.010 * near) + fi * 5.3, ax = sx * mix(1.0, 0.74, near), aa = 2.6 * pow(near, 0.62);
+        float w = 0.0;
+        for (int j = -2; j <= 2 + uZero_; j++) w += peaks(max(ax + 0.032 * float(j), 0.0), aa).x * (0.33 - 0.09 * abs(float(j)));
+        float puff = 0.62 * vn(vec2(x, fi)) + 0.27 * vn(vec2(x * 2.3, fi + 9.0)) + 0.11 * vn(vec2(x * 5.1, fi + 20.0));
+        float h = y0 + (0.030 + 0.085 * near) * puff + 0.085 * w * valley(sx) * (0.5 + 0.7 * near), dy = h - p.y;
+        float m = smoothstep(-0.002 - 0.007 * near, 0.006 + 0.018 * near, dy);
+        float crown = exp(-max(dy, 0.0) / (0.016 + 0.035 * near));
+        vec3 shade = mix(mix(uSkyLo, uSkyHi, 0.20 + 0.52 * near), uLandCol, 0.10 * near);
+        vec3 lit = mix(uSunCol, uSkyLo, 0.22 + 0.30 * sx);
+        col = mix(col, mix(shade, lit, crown * (0.42 + 0.50 * w) * exp(-sx * 0.7)), m);
+      }
+    }` : `{
+      vec3 deep = mix(uLandCol, uSkyHi, uGround == ${GROUND.water} ? 0.30 : 0.10);
+      float mirror = uGround == ${GROUND.water} ? mix(0.92, 0.46, pow(nd, 0.8)) : mix(0.74, 0.20, pow(nd, 0.6));
+      col = mix(mix(deep, uSkyLo, 0.22 * (1.0 - nd)), col, mirror);
+      // the backs of the swells catch the sun
+      float lift = max(rise, 0.0) * 3.4;
+      vec3 lc = mix(uLines, uSunCol, 0.75);
+      col = mix(col, lc, clamp(lift * (0.40 + 0.35 * exp(-sx * 2.0)) * (1.0 - 0.35 * nd), 0.0, 0.75));
+      if (uGround == ${GROUND.water}) {
+        // the sun's path, broken into strokes as wide as the notes make them
+        float path = exp(-abs(p.x - cx) * mix(13.0, 4.2, nd) / (0.7 + 0.8 * wv.x));
+        float gl = vn(vec2((p.x - cx) * z * 2.4, z * 21.0 + uTime * 0.9)) * 0.6 + 0.4 * vn(vec2((p.x - cx) * z * 5.0 + 5.0, z * 34.0 - uTime * 0.7));
+        gl = mix(0.5, gl, smoothstep(0.0, 0.10, nd));
+        col = mix(col, mix(uSunCol, vec3(1.0), 0.12), clamp(path * smoothstep(0.50, 0.74, gl) * 0.85 * smoothstep(0.0, 0.05, nd), 0.0, 1.0));
+        col = mix(col, lc, smoothstep(0.62, 0.86, gl) * (0.10 + 0.55 * wv.x) * smoothstep(0.02, 0.2, nd) * 0.55);
+      } else {
+        // the grid walks with the tempo and rides the swells; every lane carries its pitch toward us
+        vec2 w = vec2((p.x - cx) * z * 7.0 + 0.5, z * 1.6 + uScroll);
+        vec2 gw = vec2(z * 7.0 * uPx + abs(p.x - cx) * 7.0 * 0.12 / max(depth * depth, 1e-6) * uPx, 1.6 * 0.12 / max(depth * depth, 1e-6) * uPx);
+        w.y += rise * 0.06 * smoothstep(0.0, 0.2, nd);
+        vec2 l = abs(fract(w - 0.5) - 0.5) / max(gw, vec2(1e-5));
+        vec2 keep = 1.0 - smoothstep(0.16, 0.5, gw);
+        keep *= 1.0 - uRoad * step(abs(w.x - 0.5), 1.45);
+        vec2 ln = (1.0 - min(l / 1.15, 1.0)) * keep;
+        float lines = max(ln.x, ln.y), fade = smoothstep(0.0, 0.07, depth);
+        col = mix(col, uLines, lines * fade * (0.16 + 0.38 * uGrid));
+        float halo = exp(-l.x * 0.14) * 0.35 * keep.x;
+        col = mix(col, lc, clamp((ln.x + halo) * smoothstep(0.08, 0.60, wv.x + 0.7 * wv.y) * uGrid * 1.5 * smoothstep(0.004, 0.05, depth) * (1.0 - 0.3 * nd), 0.0, 0.95));
+        col = mix(col, lc, clamp(ln.y * lift * 1.6 * uGrid, 0.0, 0.8));
+        if (uRoad > 0.01) {
+          float rx = abs(w.x - 0.5), lane = clamp((1.5 - rx) / gw.x + 0.5, 0.0, 1.0);
+          col = mix(col, mix(uLandCol, col, 0.30), lane * uRoad * 0.88);
+          float edgeL = clamp((0.035 - abs(rx - 1.42)) / gw.x + 0.5, 0.0, 1.0) * min(1.0, 0.07 / gw.x + 0.35);
+          float da = abs(fract(w.y * 0.5) - 0.5) * 2.0, dash = clamp((0.45 - da) / max(gw.y, 1e-4) + 0.5, 0.0, 1.0);
+          float mid = clamp((0.045 - rx) / gw.x + 0.5, 0.0, 1.0) * min(1.0, 0.09 / gw.x + 0.35) * mix(dash, 0.45, smoothstep(0.3, 1.0, gw.y));
+          float run = peaks(0.9, ago).x;
+          col = mix(col, lc, clamp((edgeL * (0.45 + 0.6 * run) + mid * (0.6 + 0.4 * run)) * fade * uRoad, 0.0, 0.95));
+        }
+      }
+      col = mix(col, hazeCol(), exp(-depth * 46.0) * (0.35 + 0.35 * uHaze));
+    }`}
   }
-  // --- ridges: two flat layers, the far one lost in haze
-  // the far range is the music: a mirrored spectrum, bass under the sun,
-  // treble out to the edges, carved into the ridge so it stays a landscape
-  float sx = abs(p.x - sc.x) / (uAspect * 0.5);
-  float sxx = pow(max(sx, 1e-4), 0.8);
-  float sv = spec(sxx);
-  // rugged relief rides on the bars, so the range reads as mountains, not a chart
-  float rug = ridgeLine(abs(p.x - sc.x) * 1.6, 5.1, 0.55, 2.4);
-  float peak = sv * (0.35 + 0.75 * rug);
-  float far = hz + 0.012 + ridgeLine(p.x, 3.7, 0.05, 1.3) * (0.6 + 0.4 * sv) + peak * 0.19 * (1.0 - 0.55 * sx);
-  float nearR = hz - 0.005 + ridgeLine(p.x + 9.0, 7.3, 0.06, 2.2) * (0.6 + 0.4 * smoothstep(0.0, uAspect, abs(p.x - sc.x) * 2.0));
-  vec3 farCol = mix(uLand, uSkyLo, 0.55 + 0.2 * uHaze);
-  vec3 nearCol = mix(uLand, uSkyLo, 0.22);
-  col = mix(col, farCol, smoothstep(far + 0.0015, far - 0.0015, p.y) * step(hz, p.y));
-  col = mix(col, nearCol, smoothstep(nearR + 0.0015, nearR - 0.0015, p.y) * step(hz, p.y));
-
-  // --- ground and grid
-  if (p.y < hz) {
-    float depth = hz - p.y;                    // 0 at horizon
-    float z = 0.12 / max(depth, 1e-4);         // distance into the scene
-    vec3 ground = mix(mix(uLand, uSkyLo, 0.25), uLand, smoothstep(0.0, 0.25, depth));
-    col = ground;
-    vec2 w = vec2((p.x - sc.x) * z * 7.0, z * 1.6 + uScroll);
-    vec2 gw = fwidth(w);
-    vec2 gl = abs(fract(w - 0.5) - 0.5) / max(gw, 1e-4);
-    float line = 1.0 - min(min(gl.x, gl.y), 1.0);
-    // pulse travelling toward the viewer on onsets
-    float pz = mix(8.0, 0.2, uWave);
-    float pulse = uWave >= 0.0 ? exp(-abs(z - pz) * 1.4) * uWaveAmp : 0.0;
-    float fade = smoothstep(0.0, 0.08, depth);
-    float far2 = exp(-z * 0.12);
-    col = mix(col, uLines, min(1.0, line * fade * (0.2 + 0.25 * uGrid + pulse * 0.5) * (0.35 + 0.65 * far2)));
-    // the road: a darker lane running to the sun, its edge lines and centre dashes walking with the grid
-    if (uRoad > 0.01) {
-      float rx = abs(w.x);
-      float lane = smoothstep(1.02 + gw.x, 1.02 - gw.x, rx);
-      col = mix(col, ground * 0.62, lane * uRoad * 0.85);
-      float edge = 1.0 - smoothstep(0.0, gw.x * 1.5, abs(rx - 0.96));
-      col = mix(col, uLines, edge * fade * uRoad * 0.75 * (0.35 + 0.65 * far2));
-      float dash = (1.0 - smoothstep(0.0, gw.x * 1.5, rx - 0.035)) * step(0.5, fract(w.y * 0.5));
-      col = mix(col, mix(uLines, uSunCol, 0.5), dash * fade * uRoad * (0.35 + 0.65 * far2));
-    }
-    // the grid plays the music: each lane line carries its band (bass in the middle, treble to the
-    // sides), leaving the horizon as it sounds and running toward you over the next two seconds
-    if (uLanes > 0.01) {
-      float lane = abs(floor(w.x + 0.5));
-      float bandL = pow(clamp(lane / 11.0, 0.0, 1.0), 0.75);
-      float age = pow(clamp(depth / hz, 0.0, 1.0), 0.65) * 80.0;
-      float v = texture(uHist, vec2(0.02 + 0.9 * bandL, (uHead - age + 0.5) / ${HIST.toFixed(1)})).r;
-      float lit = smoothstep(0.22, 0.85, v);
-      float core = 1.0 - min(gl.x, 1.0), halo = exp(-gl.x * 0.16) * 0.4;
-      vec3 lc = mix(uLines, uSunCol, 0.8);
-      col = mix(col, lc, min(1.0, (core + halo) * lit * uLanes * smoothstep(0.004, 0.05, depth) * (1.0 - 0.35 * depth / hz)));
-    }
-    // sun reflection: a soft vertical smear on the ground
-    float refl = exp(-abs(p.x - sc.x) * 9.0) * exp(-depth * 7.0) * 0.22;
-    col += uSunCol * refl;
-    // haze where the ground meets the sky
-    col = mix(col, mix(uSkyLo, uSunCol, 0.25), exp(-depth * 40.0) * (0.5 + 0.3 * uHaze));
-  }
-  fragColor = vec4(col, 1.0);
+  fragColor = vec4(max(col, vec3(0.0)), 1.0);
 }`;
 
 const palettes: Palette[] = [
@@ -176,104 +268,159 @@ const palettes: Palette[] = [
   { id: 'faded', name: 'Faded print', colors: ['#2e2a45', '#dc9b7c', '#f2d3a0', '#1d1a26', '#b88a8e'], dark: true },
   { id: 'desert', name: 'Desert', colors: ['#5f8295', '#e7c79d', '#f7efe0', '#5e4334', '#d9a87e'], dark: true },
   { id: 'teal', name: 'Teal hour', colors: ['#163640', '#94b8a6', '#f0dcb1', '#10232a', '#6f9f97'], dark: true },
+  { id: 'rose', name: 'Afterglow', colors: ['#3b2346', '#d9786f', '#ffd6a6', '#23142a', '#d08f86'], dark: true },
+  { id: 'night', name: 'Moonrise', colors: ['#10152e', '#56628f', '#efe6d2', '#0c0f20', '#8089b4'], dark: true },
   { id: 'mono', name: 'Mono', colors: ['#1d1d1c', '#8c8981', '#ebe6db', '#131313', '#77746d'], dark: true },
 ];
 
-class Horizon implements ArtworkInstance {
-  private p: Program;
-  private scroll = 0;
-  private stripe = 0;
-  private wave = -1;
-  private waveAmp = 0;
-  private pulse = 0;
-  private lift = 0;
-  private clock = 0;
-  private meteor = -1; private meteorNext = 12; private mx = 0; private my = 0;
-  private pal = palettes[0];
-  private w = 1; private h = 1;
-  private hist: WebGLTexture;
-  private row = new Uint8Array(64);
-  private head = 0; private acc = 0;
-  constructor(private ctx: ArtContext) {
-    this.p = ctx.program('horizon', FRAG);
-    const gl = ctx.gl;
-    this.hist = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, this.hist);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 64, HIST, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(64 * HIST));
-  }
-  resize(w: number, h: number) { this.w = w; this.h = h; }
-  setPalette(p: Palette) { this.pal = p; }
-  render(f: Frame, out: Target) {
-    const a = f.audio;
-    const lively = 0.4 + f.shared.lively * 1.2;
-    // tempo walks the grid; energy leans on it
-    const bpm = a.tempoConfidence > 0.3 ? a.tempo : 84;
-    // the grid runs with the music and all but stops when it rests
-    this.scroll += f.dt * (bpm / 60) * (0.06 + 0.5 * a.energySlow * lively) * f.motion;
-    this.stripe += f.dt * (0.02 + 0.5 * a.energyFast * lively) * f.motion;
-    this.pulse = env(this.pulse, a.bands[0] * 0.6 + a.bands[1] * 0.4, f.realDt, 0.08, 0.6);
-    if (a.onset && a.onsetStrength > 0.15 && (this.wave < 0 || this.wave > 0.45)) { this.wave = 0; this.waveAmp = 0.35 + 0.6 * a.onsetStrength * f.shared.lively; }
-    if (this.wave >= 0) { this.wave += f.realDt * 0.7; if (this.wave > 1) this.wave = -1; }
-    // the spectrum's last two seconds, for the light running down the lanes (silent rows while it rests)
-    const gl = this.ctx.gl, awake = 1 - (f.rest ?? 0);
-    this.acc = Math.min(this.acc + f.realDt * 40, 8);
-    if (this.acc >= 1) {
-      for (let k = 0; k < 64; k++) this.row[k] = Math.round(Math.min(1, a.spectrum[k] * (0.6 + 0.5 * lively) * awake) * 255);
-      gl.bindTexture(gl.TEXTURE_2D, this.hist);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      while (this.acc >= 1) {
-        this.acc -= 1;
-        this.head = (this.head + 1) % HIST;
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, this.head, 64, 1, gl.RED, gl.UNSIGNED_BYTE, this.row);
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** Smooth periodic noise on a line. */
+function wave(seed: number) {
+  const v = Array.from({ length: 512 }, (_, i) => { const x = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453; return x - Math.floor(x); });
+  return (x: number, per: number) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f), a = v[((i % per) + per) % per], b = v[(((i + 1) % per) + per) % per]; return a + (b - a) * u; };
+}
+/** The land itself: ridged and weathered for mountains, stepped for mesas, long folds for dunes. */
+function relief(land: number) {
+  const d = new Float32Array(SW * LAYERS * 2);
+  for (let l = 0; l < LAYERS; l++) {
+    const n = [wave(l + 1), wave(l + 21), wave(l + 41), wave(l + 61), wave(l + 81), wave(l + 101)];
+    for (let i = 0; i < SW; i++) {
+      const x = i / SW; let h = 0, rough = 0;
+      if (land === LAND.dunes) {
+        // a long windward back and a steeper lee side: skewed waves
+        const p = x * 3 + 0.25 * n[0](x * 4, 4) + l * 0.37, f = p - Math.floor(p), s = f < 0.68 ? smooth(0, 0.68, f) : 1 - smooth(0.68, 1.0, f);
+        h = 0.15 + 0.62 * s * (0.6 + 0.4 * n[1](x * 3, 3)) + 0.2 * n[2](x * 5, 5); rough = 0.5;
+      } else if (land === LAND.mesa) {
+        const a = n[0](x * 7, 7), b = n[1](x * 13, 13), butte = smooth(0.52, 0.58, a), spire = smooth(0.70, 0.74, b);
+        h = 0.10 * n[2](x * 11, 11) + 0.30 * smooth(0.36, 0.56, a) + 0.50 * butte + 0.22 * spire * (1 - butte); rough = 0.45 + 0.1 * n[3](x * 60, 60);
+      } else {
+        let a = 0.5, fr = 5;
+        for (let o = 0; o < 6; o++) { const v = 1 - Math.abs(2 * n[o](x * fr, fr) - 1); h += a * v; if (o > 1) rough += a * 2.6 * v; a *= 0.47; fr *= o < 4 ? 2 : 2; }
+        h = Math.pow(h, 1.25); rough = Math.min(1, rough);
       }
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      d[(l * SW + i) * 2] = h; d[(l * SW + i) * 2 + 1] = rough;
     }
-    this.lift = env(this.lift, a.bigMoment ? 1 : 0, f.realDt, 0.15, 3);
-    // the sun sinks and rises again over a few minutes
-    this.clock += f.dt;
-    const sunY = (f.params.sunset ?? 0.5) * (-0.06 + 0.06 * Math.cos(this.clock * 0.02));
-    // a shooting star every so often, a little sooner on a big moment
-    this.meteorNext -= f.dt;
-    if (this.meteor < 0 && (this.meteorNext <= 0 || (a.bigMoment && this.meteorNext < 15))) { this.meteor = 0; this.mx = f.aspect * (0.55 + 0.4 * Math.random()); this.my = 0.75 + 0.2 * Math.random(); this.meteorNext = 25 + Math.random() * 35; }
-    if (this.meteor >= 0) { this.meteor += f.realDt / 1.1; if (this.meteor > 1) this.meteor = -1; }
-    const c = this.pal.colors;
-    this.p.use().f('uSunY', sunY).f('uClouds', f.params.clouds ?? 0.6).f('uMeteor', this.mx, this.my, Math.max(0, this.meteor), this.meteor >= 0 ? 1 : 0);
-    this.p.use()
-      .f('uRes', this.w, this.h).f('uAspect', f.aspect).f('uTime', f.time)
-      .f('uScroll', this.scroll).f('uSunPulse', this.pulse * lively).f('uStripe', this.stripe)
-      .f('uWave', this.wave).f('uWaveAmp', this.waveAmp * (1 - Math.max(0, this.wave)))
-      .tex('uHist', this.hist).f('uHead', this.head + this.acc - 1).f('uLanes', f.params.lanes ?? 0.7).f('uRoad', f.params.road ?? 0)
-      .f('uGrid', f.params.grid ?? 0.5).f('uSun', f.params.sun ?? 0.5).f('uHaze', f.params.haze ?? 0.5).f('uLift', this.lift)
-      .fv('uSpec', a.spectrum).f('uKick', a.kick * lively).f('uSnap', a.snap * lively).f('uEnergy', a.energyFast * lively)
-      .v3('uSkyHi', lin(c[0])).v3('uSkyLo', lin(c[1])).v3('uSunCol', lin(c[2])).v3('uLand', lin(c[3])).v3('uLines', lin(c[4]));
-    blit(this.ctx.gl, out);
   }
-  dispose() { this.ctx.gl.deleteTexture(this.hist); }
+  return d;
+}
+
+class Horizon implements ArtworkInstance {
+  private p: Program; private pCity: Program; private pSea: Program;
+  private hear = new Hear(0.42, 0.6);
+  private lvl = new Float32Array(SPEC_N);
+  private row = new Float32Array(W * 2); private tmp = new Float32Array(W);
+  private peaksTex: WebGLTexture; private reliefTex: WebGLTexture; private noiseTex: WebGLTexture; private reliefFor = -1;
+  private clock60 = 0; private wrote = -1;
+  private ranges = new Float32Array(LAYERS * 4);
+  private scroll = 0; private stripe = 0; private clock = 0;
+  private meteor = -1; private meteorNext = 14; private mx = 0; private my = 0;
+  private pal = palettes[0];
+  constructor(private ctx: ArtContext) {
+    this.p = ctx.program('horizon', frag(false)); this.pCity = ctx.program('horizon.city', frag(true)); this.pSea = ctx.program('horizon.sea', frag(false, true));
+    const gl = ctx.gl, tex = (w: number, h: number, d: Float32Array, wrapS: number, wrapT: number) => {
+      const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, w, h, 0, gl.RG, gl.FLOAT, d);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapT);
+      return t;
+    };
+    this.peaksTex = tex(W, ROWS, new Float32Array(W * ROWS * 2), gl.CLAMP_TO_EDGE, gl.REPEAT);
+    const nz = new Float32Array(256 * 256 * 2); let s = 7; for (let i = 0; i < nz.length; i++) { s = (s * 16807) % 2147483647; nz[i] = s / 2147483647; }
+    this.noiseTex = tex(256, 256, nz, gl.REPEAT, gl.REPEAT);
+    this.reliefTex = tex(SW, LAYERS, new Float32Array(SW * LAYERS * 2), gl.REPEAT, gl.CLAMP_TO_EDGE);
+  }
+  resize() {}
+  setPalette(p: Palette) { this.pal = p; }
+
+  /** Turns the 64 pitches into a mountain range: every loud pitch raises a peak with sloping flanks. */
+  private raise(f: Frame, land: number) {
+    const h = this.hear, dt = f.realDt, n = SPEC_N, T = this.tmp, R = this.row, wide = land === LAND.dunes ? 2.1 : land === LAND.mesa ? 0.9 : 1;
+    for (let k = 0; k < n; k++) this.lvl[k] = env(this.lvl[k], Math.min(1, Math.pow(h.spec[k], 1.25) * 0.86 + h.hit[k] * 0.32), dt, 0.05, 0.38);
+    for (let j = 0; j < W; j++) {
+      const u = j / (W - 1) * (n - 1); let a = 0, b = 0;
+      const half = (5.0 - 2.4 * u / n) * wide, k0 = Math.max(0, Math.ceil(u - half)), k1 = Math.min(n - 1, Math.floor(u + half));
+      for (let k = k0; k <= k1; k++) {
+        const x = 1 - Math.abs(u - k) / half;
+        const s = land === LAND.dunes ? x * x * (3 - 2 * x) : land === LAND.mesa ? Math.min(1, 0.45 * smooth(0, 0.55, x) + 0.55 * smooth(0.50, 0.66, x)) : Math.pow(x, 1.55);
+        a = Math.max(a, this.lvl[k] * s); b = Math.max(b, h.hit[k] * x * x);
+      }
+      T[j] = a; R[j * 2 + 1] = b;
+    }
+    const passes = land === LAND.dunes ? 10 : land === LAND.mesa ? 1 : 2;
+    for (let q = 0; q < passes; q++) { let prev = T[0]; for (let j = 0; j < W; j++) { const c = T[j], nx = T[Math.min(W - 1, j + 1)]; T[j] = (prev + 2 * c + nx) / 4; prev = c; } }
+    for (let j = 0; j < W; j++) R[j * 2] = T[j];
+  }
+
+  render(f: Frame, out: Target) {
+    const gl = this.ctx.gl, a = f.audio, P = f.params, land = Math.round(P.land ?? 0), ground = Math.round(P.ground ?? 0), rest = f.rest ?? 0;
+    this.hear.update(f);
+    if (this.reliefFor !== land) { this.reliefFor = land; gl.bindTexture(gl.TEXTURE_2D, this.reliefTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SW, LAYERS, gl.RG, gl.FLOAT, relief(land)); }
+    this.raise(f, land);
+    this.clock60 += Math.min(f.realDt, 0.1) * 60;
+    const to = Math.floor(this.clock60);
+    if (to !== this.wrote) { gl.bindTexture(gl.TEXTURE_2D, this.peaksTex); for (let r = Math.max(this.wrote + 1, to - 12); r <= to; r++) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r % ROWS, W, 1, gl.RG, gl.FLOAT, this.row); this.wrote = to; }
+
+    const bpm = a.tempoConfidence > 0.3 ? a.tempo : 84;
+    this.scroll += f.dt * (bpm / 60) * (0.05 + 0.42 * this.hear.energy) * (1 - 0.6 * rest) * f.motion;
+    this.stripe += f.dt * (0.02 + 0.05 * this.hear.energy) * f.motion;
+    this.clock += f.dt;
+    const sunY = (P.sunset ?? 0.5) * (-0.07 + 0.05 * Math.cos(this.clock * 0.02));
+    this.meteorNext -= f.dt;
+    if (this.meteor < 0 && (this.meteorNext <= 0 || (a.bigMoment && this.meteorNext < 15))) { this.meteor = 0; this.mx = f.aspect * (0.55 + 0.4 * Math.random()); this.my = 0.78 + 0.18 * Math.random(); this.meteorNext = 30 + Math.random() * 40; }
+    if (this.meteor >= 0) { this.meteor += f.realDt / 1.1; if (this.meteor > 1) this.meteor = -1; }
+
+    const tall = (0.35 + 1.3 * (P.peaks ?? 0.5)) * Math.min(1, 0.32 + 0.56 * f.aspect), R = this.ranges;
+    for (let i = 0; i < LAYERS; i++) {
+      const t = i / (LAYERS - 1), dunes = land === LAND.dunes, city = land === LAND.city;
+      R[i * 4] = dunes ? 0.36 + 0.03 * t - 0.40 * Math.pow(1 - t, 1.35) : 0.358 + 0.045 * t;
+      R[i * 4 + 1] = (dunes ? 0.24 - 0.13 * t : 0.40 - 0.13 * t) * tall;
+      R[i * 4 + 2] = i * 0.30;
+      R[i * 4 + 3] = dunes ? 0.13 - 0.085 * t : city ? 0.035 + 0.02 * t : land === LAND.mesa ? 0.055 + 0.05 * t : 0.030 + 0.065 * t;
+    }
+    const c = this.pal.colors.map(lin), two = (P.moons ?? 0) > 0.5;
+    const q = (ground === GROUND.clouds ? this.pSea : land === LAND.city ? this.pCity : this.p).use(); const l = q.loc('uRange[0]'); if (l) gl.uniform4fv(l, R);
+    q.tex('uPeaks', this.peaksTex).tex('uRelief', this.reliefTex).tex('uNoise', this.noiseTex).f('uHead', this.clock60 % ROWS, ROWS)
+      .f('uAspect', f.aspect).f('uTime', f.time).f('uPx', 1 / f.height).f('uScroll', this.scroll).f('uStripe', this.stripe).f('uReact', 0.75 + 0.5 * f.shared.lively)
+      .f('uGrid', P.grid ?? 0.5).f('uSun', P.sun ?? 0.5).f('uHaze', P.haze ?? 0.5).f('uSunY', sunY + (two ? 0.05 : 0)).f('uClouds', P.clouds ?? 0.6).f('uRoad', P.road ?? 0).f('uStars', this.pal.id === 'night' || two ? 1 : 0.35)
+      .i('uLand', land).i('uGround', ground)
+      .f('uMoon2', Math.min(0.46, f.aspect * 0.30), 0.80, 0.052, two ? 1 : 0).f('uMeteor', this.mx, this.my, Math.max(0, this.meteor), this.meteor >= 0 ? 1 : 0)
+      .v3('uSkyHi', c[0]).v3('uSkyLo', c[1]).v3('uSunCol', c[2]).v3('uLandCol', c[3]).v3('uLines', c[4]);
+    blit(gl, out);
+  }
+  dispose() { this.ctx.gl.deleteTexture(this.peaksTex); this.ctx.gl.deleteTexture(this.reliefTex); this.ctx.gl.deleteTexture(this.noiseTex); }
 }
 
 export const horizon: ArtworkDef = {
   id: 'horizon',
   name: 'Horizon',
   collection: 'Landscape',
-  blurb: 'An airbrushed dusk. The far range is the spectrum, and the same music runs down the grid toward you.',
+  blurb: 'A big cut sun over a valley of mountains. Every note raises a peak that echoes back from range to range and rolls toward you across the plain, low notes at the sides and high ones under the sun.',
   palettes,
   roles: ['Sky high', 'Sky low', 'Sun', 'Land', 'Lines'],
   tint: 2,
   controls: [
-    { id: 'grid', label: 'Grid', hint: 'How strongly the grid lines show', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'land', label: 'Land', hint: 'Mountains, mesas, a city or dunes', min: 0, max: 3, step: 1, default: 0, hidden: true },
+    { id: 'ground', label: 'Ground', hint: 'Grid, water, sand or clouds', min: 0, max: 3, step: 1, default: 0, hidden: true },
+    { id: 'moons', label: 'Two moons', hint: 'A second moon', min: 0, max: 1, step: 1, default: 0, hidden: true },
+    { id: 'road', label: 'Road', hint: 'A road running to the sun', min: 0, max: 1, step: 1, default: 0, hidden: true },
+    { id: 'peaks', label: 'Peaks', hint: 'How high the music lifts the land', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'sun', label: 'Sun', hint: 'Size of the sun', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'clouds', label: 'Clouds', hint: 'Long flat clouds drifting across the sun', min: 0, max: 1, step: 0.01, default: 0.6 },
-    { id: 'lanes', label: 'Lane light', hint: 'The music running down the grid lines toward you', min: 0, max: 1, step: 0.01, default: 0.7 },
-    { id: 'road', label: 'Road', hint: 'A road running to the sun across the grid', min: 0, max: 1, step: 0.01, default: 0 },
+    { id: 'clouds', label: 'Clouds', hint: 'Long flat clouds, lit from below', min: 0, max: 1, step: 0.01, default: 0.6 },
+    { id: 'haze', label: 'Haze', hint: 'Mist between the ranges', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'grid', label: 'Grid', hint: 'How strongly the lines on the plain show', min: 0, max: 1, step: 0.01, default: 0.5, when: (p) => (p.ground ?? 0) === 0 },
     { id: 'sunset', label: 'Sunset', hint: 'How far the sun sinks and rises over the minutes', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
-    { id: 'haze', label: 'Haze', hint: 'Warm haze along the horizon', min: 0, max: 1, step: 0.01, default: 0.5 },
   ],
   finish: { grain: 0.06, bloom: 0.05, vignette: 0.2, lift: [0.012, 0.008, 0.014], gain: [1, 0.98, 0.95], gamma: 1, saturation: 0.9 },
   ambientFps: 30,
   create: (ctx) => new Horizon(ctx),
-  variants: [{ name: 'Faded print', palette: 'faded' }, { name: 'Desert noon', palette: 'desert', params: { clouds: 0.2, haze: 0.8 } }, { name: 'Teal hour', palette: 'teal', params: { grid: 0.9, clouds: 0.8 } }, { name: 'Mono', palette: 'mono', params: { sun: 0.9, clouds: 0 } }, { name: 'Outrun', palette: 'faded', params: { road: 1, grid: 0.7, lanes: 0.9 } }, { name: 'Open plain', palette: 'teal', params: { lanes: 0.3, clouds: 0.4, haze: 0.8, sun: 0.2 } }],
+  variants: [
+    { name: 'Faded Print', palette: 'faded' },
+    { name: 'Still Lake', palette: 'teal', params: { ground: 1 } },
+    { name: 'Red Mesas', palette: 'desert', params: { land: 1, ground: 1, clouds: 0.35, haze: 0.4 } },
+    { name: 'Above the Clouds', palette: 'rose', params: { ground: 3, clouds: 0.3, haze: 0.75 } },
+    { name: 'Dunes', palette: 'rose', params: { land: 3, ground: 2, clouds: 0.25, sun: 0.6 } },
+    { name: 'City Lights', palette: 'night', params: { land: 2, ground: 1, clouds: 0.6 } },
+    { name: 'Two Moons', palette: 'mono', params: { ground: 1, moons: 1, clouds: 0.3, sun: 0.35, haze: 0.7 } },
+    { name: 'Outrun', palette: 'faded', params: { road: 1, grid: 0.75, sun: 0.9 } },
+  ],
 };
