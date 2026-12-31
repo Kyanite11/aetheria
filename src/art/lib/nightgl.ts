@@ -140,7 +140,7 @@ vec3 cellCol(vec2 g, vec2 L, vec2 fw, vec2 ws, vec2 mus, float floors, float den
   float top = mus.x * 1.06;
   float eq = smoothstep(top + 0.03, top - 0.16, y) * smoothstep(0.03, 0.2, mus.x);
   float cx = (y - top * 0.94) * 9.0, crest = exp(-cx * cx) * smoothstep(0.08, 0.3, mus.x);
-  float m = eq * step(r2.x, 0.70) * (0.22 + 0.75 * mus.x + 0.6 * mus.y) * (0.45 + 0.75 * r2.y);
+  float m = eq * step(r2.x, 0.70) * (0.22 + 0.7 * mus.x + 0.4 * mus.y) * (0.45 + 0.75 * r2.y);
   vec2 s = mix(ws, vec2(0.5), step(0.5, L));
   vec2 a = clamp((s - abs(f)) / max(fw / sc, vec2(1e-4)) + 0.5, 0.0, 1.0);
   a = mix(a, vec2(1.0), step(0.5, L));
@@ -183,8 +183,8 @@ void main() {
   float style = vI.z, d = length(vRel);
   vec2 fv = max(vec2(length(vec2(dFdx(vF.x), dFdy(vF.x))), length(vec2(dFdx(vF.y), dFdy(vF.y)))), vec2(1e-4));
   float yb = clamp(vF.y / max(vI.w, 1.0), 0.0, 1.0);
-  // the light climbs a building over a fifth of a second instead of jumping up
-  vec2 now = (trail(vI.y, 0.0) + trail(vI.y, 0.07) + trail(vI.y, 0.14) + trail(vI.y, 0.22)) * 0.25;
+  // the light climbs a building over a third of a second instead of jumping up
+  vec2 now = (trail(vI.y, 0.0) + trail(vI.y, 0.08) + trail(vI.y, 0.16) + trail(vI.y, 0.25) + trail(vI.y, 0.35)) * 0.2;
   vec2 mus = vec2(now.x, trail(vI.y, yb * 0.55).y);
   vec3 V = vRel / max(d, 1e-3), col = uNight * 0.24 + uHaze * 0.02 * (1.0 - vJ.w);
   if (style > 19.5) col = concrete();
