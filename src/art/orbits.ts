@@ -32,6 +32,7 @@ class Orbits implements ArtworkInstance {
   private ang = [0.75, 2.1, 5.4];
   private beats = new Float32Array(10); private kick = 0;
   private sm = new Float32Array(64);
+  private sl = new Float32Array(64); // smoother still, for the outline the line ends draw
   private turn = 0; private split = -0.45; private bass = 0;
   constructor(ctx: ArtContext) { this.p = new Print(ctx, 'orbits', 60000); }
   resize() {}
@@ -43,12 +44,13 @@ class Orbits implements ArtworkInstance {
     this.split = env(this.split, -0.45 + 0.25 * (f.audio.centroid - 0.5), f.realDt, 3, 3);
     // neighboring lines move together, so their ends draw a curve too
     for (let k = 0; k < 64; k++) { let s = 0, w = 0; for (let j = -3; j <= 3; j++) { const i = k + j; if (i < 0 || i > 63) continue; const g = 4 - Math.abs(j); s += h.spec[i] * g; w += g; } this.sm[k] = Math.max(s / w, 0.55 * h.spec[k]); }
+    for (let k = 0; k < 64; k++) { let s = 0, w = 0; for (let j = -8; j <= 8; j++) { const i = Math.min(63, Math.max(0, k + j)), g = 1 + Math.cos(Math.PI * j / 9); s += this.sm[i] * g; w += g; } this.sl[k] = s / w; }
     const x: Ctx = { p: this.p, f, A, W: Math.min(1, 0.3 + 0.62 * A), a: c[0], b: c[1], D: c[2], L: c[3], I: c[4], size: 0.82 + 0.36 * (P.size ?? 0.5), reach: 0.3 + 1.4 * (P.reach ?? 0.5), count: P.count ?? 0.5 };
     this.p.begin(f, out, x.a);
     [this.deco, this.two, this.cardioid, this.nested][Math.round(P.form ?? 0)]?.call(this, x);
     this.p.finish(P.border ?? 0, mixc(x.L, [1, 1, 1], 0.1), x.I);
   }
-  private at(u: number) { const x = clamp01(u) * 63, k = Math.min(62, Math.floor(x)); return this.sm[k] + (this.sm[k + 1] - this.sm[k]) * (x - k); }
+  private at(u: number, a = this.sm) { const x = clamp01(u) * 63, k = Math.min(62, Math.floor(x)); return a[k] + (a[k + 1] - a[k]) * (x - k); }
   /** The second field, beyond a line through `off` from the middle leaning by `lean`. */
   private field(x: Ctx, off: number, lean: number, ink: RGB) { const { p, A } = x, l = Math.hypot(1, lean), nx = 1 / l, ny = lean / l, cx = A / 2 + nx * off, cy = 0.5 + ny * off; p.ink(ink); p.v(cx - ny * 4, cy + nx * 4).v(cx + ny * 4, cy - nx * 4).v(cx + ny * 4 + nx * 5, cy - nx * 4 + ny * 5).v(cx - ny * 4 + nx * 5, cy + nx * 4 + ny * 5).poly(); }
 
@@ -74,8 +76,8 @@ class Orbits implements ArtworkInstance {
     const n = Math.round(56 + x.count * 64), fan = (a0: number, sweep: number, twist: number, rB: number, ink: RGB, rev: boolean) => {
       p.ink(ink);
       for (let i = 0; i < n; i++) {
-        const u = i / (n - 1), v = this.at(rev ? 1 - u : u), t1 = a0 + u * sweep, t2 = t1 + twist, x1 = cx + Math.cos(t1) * R, y1 = cy + Math.sin(t1) * R, x2 = cx + Math.cos(t2) * rB, y2 = cy + Math.sin(t2) * rB;
-        const l = Math.min(1.12, 0.4 + 0.75 * reach * v) * ease(0, 0.12, u) * ease(1, 0.88, u) + 0.04; p.seg(x1, y1, x1 + (x2 - x1) * l, y1 + (y2 - y1) * l, 0.0006 + 0.0011 * v, 0.95);
+        const u = i / (n - 1), v = this.at(rev ? 1 - u : u), far = this.at(rev ? 1 - u : u, this.sl), t1 = a0 + u * sweep, t2 = t1 + twist, x1 = cx + Math.cos(t1) * R, y1 = cy + Math.sin(t1) * R, x2 = cx + Math.cos(t2) * rB, y2 = cy + Math.sin(t2) * rB;
+        const l = Math.min(1.12, 0.38 + 1.3 * reach * far) * ease(0, 0.12, u) * ease(1, 0.88, u) + 0.04; p.seg(x1, y1, x1 + (x2 - x1) * l, y1 + (y2 - y1) * l, 0.0006 + 0.0011 * v, 0.95);
       }
     };
     fan(Math.PI * 0.95 + this.turn, Math.PI * 0.9, 1.98, 0.5 * k, L, false);
@@ -117,17 +119,16 @@ class Orbits implements ArtworkInstance {
     p.ink(ink); p.ring(cx, cy, R, 0.0014);
   }
   private nested(x: Ctx) {
-    const { p, A, W, D, L, I, a, b, reach } = x, k = W * x.size, n = Math.round(8 + x.count * 8), R = 0.46 * k, inks = [L, I, D, I];
+    const { p, A, W, D, L, I, b, reach } = x, k = W * x.size, n = Math.round(9 + x.count * 8), R = 0.46 * k;
     this.field(x, 0, -0.45, b);
     let cx = A * 0.5, cy = 0.5, r = R; const step = R * 0.94 / n;
     for (let i = 0; i < n; i++) {
       // every circle rolls inside the one around it; a loud pitch pushes its circle to the side
-      p.ink(i % 2 ? inks[(i >> 1) % 2 ? 1 : 3] : i % 4 === 2 ? D : L); p.disc(cx, cy, r);
+      p.ink(i % 2 === 0 ? L : i % 4 === 1 ? I : legible(L, D, I)); p.disc(cx, cy, r);
       const v = this.past.soft(i / (n - 1) * 0.9, 0.02 + i * 0.045, 0.04), low = this.past.soft(0.1, i * 0.05, 0.04), t = this.turn * 3 + i * (0.34 + 0.1 * Math.sin(this.turn * 1.3)) + 0.5, nr = r - step * (0.98 - 0.1 * v), room = r - nr, push = room * Math.min(0.92, 0.3 + reach * (0.55 * v + 0.25 * low));
       cx += Math.cos(t) * push; cy += Math.sin(t) * push; r = nr;
       if (r < 0.012) break;
     }
-    void a; void TAU;
   }
   dispose() { this.p.dispose(); }
 }

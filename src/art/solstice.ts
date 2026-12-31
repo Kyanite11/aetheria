@@ -11,7 +11,7 @@
 import type { Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { Hear } from './lib/hear';
-import { Past, Print, clamp01, ease, legible, mixc, slot, type RGB } from './lib/print';
+import { Past, Print, legible, mixc, slot, type RGB } from './lib/print';
 
 const palettes: Palette[] = [
   // paper, field, sun, ink, accent
@@ -31,6 +31,7 @@ class Solstice implements ArtworkInstance {
   private past = new Past(420);
   private pal = palettes[0];
   private slide = new Float32Array(48);
+  private runs = new Float32Array(52 * 200);
   constructor(ctx: ArtContext) { this.p = new Print(ctx, 'solstice', 60000); }
   resize() {}
   setPalette(p: Palette) { this.pal = p; }
@@ -44,27 +45,28 @@ class Solstice implements ArtworkInstance {
   }
   private rising(x: Ctx) {
     const { p, A, W, F, S, I, C, reach } = x, hz = 0.44, R = 0.29 * W * x.scale, cx = A / 2, cy = hz + R * 0.27;
-    p.disc(cx, cy, 0);
     // rings of light; the bass runs out through them
     for (let i = 0; i < 5; i++) { const v = Math.max(this.past.soft(0.06, 0.05 + i * 0.13, 0.05), this.past.soft(0.18, 0.05 + i * 0.13, 0.05)); p.ink(I, 0.62 - i * 0.1); p.ring(cx, cy, R + 0.052 * (i + 1) * (0.7 + 0.3 * W) + 0.012 * v * reach, 0.0011 + 0.0034 * v * reach); }
     p.ink(S); p.disc(cx, cy, R);
     p.ink(F); p.rect(-1, -1, A + 1, hz);
     const n = Math.round(9 + x.count * 10), top = hz - 0.002, h = (top - 0.075) / n;
     for (let i = 0; i < n; i++) {
-      const u = i / (n - 1), v = slot(this.hear.spec, i, n), y1 = top - i * h, w = Math.min(A * 0.46, R * (0.95 - 0.42 * u) * (0.42 + 0.16 * reach * 0 + 0.3) + R * 1.15 * reach * v * Math.min(1, 0.35 + v));
+      const u = i / (n - 1), v = slot(this.hear.spec, i, n), y1 = top - i * h, w = Math.min(A * 0.46, R * (0.95 - 0.42 * u) * 0.72 + R * 1.15 * reach * v * Math.min(1, 0.35 + v));
       p.ink(mixc(S, C, u)); p.rect(cx - w, y1 - h * (0.985 - 0.26 * u), cx + w, y1);
     }
     p.ink(I); p.rect(A * 0.07, hz - 0.0016, A * 0.93, hz + 0.0016);
   }
   private lines(x: Ctx) {
-    const { p, A, W, S, I, C, P, reach } = x, n = Math.round(26 + x.count * 24), R = 0.33 * W * x.scale, cx = A * (A < 1 ? 0.5 : 0.4), cy = 0.54, gap = 1.04 / n, M = Math.round(90 + 90 * Math.min(1, A));
+    const { p, A, W, S, I, C, P, reach } = x, n = Math.round(26 + x.count * 24), R = 0.33 * W * x.scale, cx = A * (A < 1 ? 0.5 : 0.4), cy = 0.54, gap = 1.04 / n, M = Math.round(70 + 60 * Math.min(1, A)), V = this.runs;
+    // one run of the music per line, outward from the sun
+    for (let i = 0; i < n; i++) for (let k = 0; k <= M; k++) V[i * 200 + k] = this.past.soft(i / (n - 1), 0.12 + Math.abs(-0.01 + (A + 0.02) * k / M - cx) / 0.62, 0.12);
     const draw = (inside: boolean) => {
       for (let i = 0; i < n; i++) {
-        const y0 = -0.02 + (i + 0.5) * gap, pitch = i / (n - 1); if (inside && Math.abs(y0 - cy) > R + 3 * gap) continue;
+        const y0 = -0.02 + (i + 0.5) * gap, skip = inside && Math.abs(y0 - cy) > R + 3 * gap; if (skip) continue;
         p.ink(I);
         for (let k = 0; k <= M; k++) {
-          const q = -0.01 + (A + 0.02) * k / M, d = Math.abs(q - cx), v = this.past.at(pitch, d / 0.62), fall = 1 / (1 + 1.1 * d * d);
-          p.to(q, y0 + gap * 1.45 * reach * fall * v * v * (1.6 - 0.6 * v), gap * (inside ? 0.33 + 0.1 * v : 0.055 + 0.26 * Math.min(1, v * v * reach) * fall));
+          const q = -0.01 + (A + 0.02) * k / M, d = Math.abs(q - cx), v = V[i * 200 + k], fall = 1 / (1 + 1.1 * d * d);
+          p.to(q, y0 + gap * 2.1 * reach * fall * v * Math.min(1, 0.25 + 1.2 * v), gap * (inside ? 0.31 + 0.12 * v : 0.05 + 0.3 * Math.min(1, v * v * 1.4 * reach) * fall));
         }
         p.stroke();
       }
@@ -86,11 +88,11 @@ class Solstice implements ArtworkInstance {
     }
   }
   private phases(x: Ctx) {
-    const { p, A, F, P, S, C, I, reach } = x, cols = Math.max(4, Math.round((6 + x.count * 6) * Math.min(1, 0.25 + 0.5 * A))), cell = Math.min((A - 0.14) / cols, 0.2), rows = Math.max(3, Math.min(9, Math.floor(0.9 / cell))), r = cell * 0.4 * Math.min(1.12, x.scale);
-    const x0 = A / 2 - (cols - 1) / 2 * cell, y0 = 0.5 - (rows - 1) / 2 * cell, ground = this.pal.dark ? P : F, back = mixc(ground, this.pal.dark ? I : P, 0.055);
+    const { p, A, F, P, S, C, reach } = x, cols = Math.max(4, Math.round((6 + x.count * 6) * Math.min(1, 0.25 + 0.5 * A))), cell = Math.min((A - 0.14) / cols, 0.2), rows = Math.max(3, Math.min(9, Math.floor(0.9 / cell))), r = cell * 0.4 * Math.min(1.12, x.scale);
+    const x0 = A / 2 - (cols - 1) / 2 * cell, y0 = 0.5 - (rows - 1) / 2 * cell, ground = this.pal.dark ? P : F, back = this.pal.dark ? mixc(P, F, 0.9) : mixc(F, P, 0.07);
     p.ink(ground); p.rect(-1, -1, A + 1, 2);
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      const v = this.past.soft((i + 0.5) / cols, j * 0.17, 0.05), cx = x0 + i * cell, cy = y0 + j * cell, q = Math.min(1, 0.07 + 0.95 * reach * v * Math.min(1, 0.4 + v)), s = 1, t = Math.cos(Math.PI * q);
+      const v = this.past.soft((i + 0.5) / cols, j * 0.17, 0.05), cx = x0 + i * cell, cy = y0 + j * cell, q = Math.min(1, 0.1 + 0.95 * reach * Math.pow(v, 0.8)), s = 1, t = Math.cos(Math.PI * q);
       p.ink(back); p.disc(cx, cy, r); p.ink((i + j) % 2 ? C : S);
       const N = p.segs(r, Math.PI); for (let k = 0; k <= N; k++) { const a = -Math.PI / 2 + Math.PI * k / N, co = Math.cos(a) * r, si = Math.sin(a) * r; p.a(cx + s * co, cy + si).b(cx + s * co * t, cy + si); } p.fill();
     }
@@ -104,7 +106,7 @@ class Solstice implements ArtworkInstance {
       p.ink(ink); p.arc(cx, by, r, w, a1, Math.PI); p.disc(cx + Math.cos(a1) * r, by + Math.sin(a1) * r, w);
       p.ink(legible(ink, F, P, I)); p.disc(cx + Math.cos(a1) * r, by + Math.sin(a1) * r, w * 0.46);
     }
-    p.ink(this.pal.dark ? P : P); p.rect(-1, -1, A + 1, by); p.ink(I); p.rect(cx - R - 0.05, by - 0.006, cx + R + 0.05, by);
+    p.ink(P); p.rect(-1, -1, A + 1, by); p.ink(I); p.rect(cx - R - 0.05, by - 0.006, cx + R + 0.05, by);
   }
   private target(x: Ctx) {
     const { p, A, W, P, F, S, I, C, reach } = x, n = Math.round(9 + x.count * 10), R = 0.42 * W * x.scale, cx = A / 2, cy = 0.5, dt = x.f.realDt, h = 2 * R / n, room = Math.max(0.04, A / 2 - R - 0.03);
@@ -117,7 +119,6 @@ class Solstice implements ArtworkInstance {
       rings.forEach((ink, j) => { const r = R * (1 - j / rings.length), a = Math.max(y0, cy - r), b = Math.min(y1, cy + r); if (b - a < 1e-6) return; p.ink(ink); for (let k = 0; k <= 16; k++) { const y = a + (b - a) * (0.5 - 0.5 * Math.cos(Math.PI * k / 16)), c = Math.sqrt(Math.max(0, r * r - (y - cy) * (y - cy))); p.a(ox - c, y).b(ox + c, y); } p.fill(); });
     }
     p.ink(F, 0.9); for (let i = 1; i < n; i++) { const y = cy - R + i * h; p.rect(-1, y - 0.0011, A + 1, y + 0.0011); }
-    void clamp01; void ease;
   }
   dispose() { this.p.dispose(); }
 }
