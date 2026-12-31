@@ -210,6 +210,12 @@ const CORONA_F = PRELUDE + CAM + TRAIL_GLSL + NOISE3 + HIDE + `
 uniform vec3 uOne;
 uniform vec4 uOwn, uPitch;
 uniform float uCorona, uSeed, uShared;
+// distance to the skin two touching stars share
+float skin(vec3 p) {
+  float a = length(p - uStar[0].xyz) - uStar[0].w, b = length(p - uStar[1].xyz) - uStar[1].w;
+  float h = max(uShared - abs(a - b), 0.0) / max(uShared, 1e-4);
+  return min(a, b) - h * h * uShared * 0.25;
+}
 void main() {
   vec2 uv = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
   vec3 rd = normalize(uF * uFoc + uR * uv.x + uU * uv.y);
@@ -217,8 +223,17 @@ void main() {
   vec3 c = uOwn.xyz - uEye;
   float t = dot(c, rd);
   vec3 v = rd * t - c;
-  float b = length(v), x = (b - R) / uPitch.z;
-  if (x > 6.0 || b < R * 0.93) { fragColor = vec4(0.0); return; }
+  float b = length(v), off = b - R, mine = 1.0;
+  if (uShared > 0.0) {
+    // two stars in one atmosphere: the light stands on their common surface, each star lighting its own end
+    float t0 = dot(uStar[0].xyz - uEye, rd), t1 = dot(uStar[1].xyz - uEye, rd);
+    float m0 = length(uEye + rd * t0 - uStar[0].xyz) - uStar[0].w, m1 = length(uEye + rd * t1 - uStar[1].xyz) - uStar[1].w;
+    off = min(skin(uEye + rd * t0), min(skin(uEye + rd * t1), skin(uEye + rd * mix(t0, t1, 0.5))));
+    float w0 = exp(-m0 * 5.0), w1 = exp(-m1 * 5.0);
+    mine = (uSeed < 0.5 ? w0 : w1) / (w0 + w1);
+  }
+  float x = off / uPitch.z;
+  if (x > 6.0 || off < -R * 0.07) { fragColor = vec4(0.0); return; }
   vec2 dir = vec2(dot(v, uR), dot(v, uU)) / max(b, 1e-4);
   float a = atan(dir.x, -dir.y);                     // 0 at the foot, pi at the crown, the same on both sides
   float pitch = mix(uPitch.x, uPitch.y, abs(a) / 3.14159265);
@@ -242,8 +257,8 @@ void main() {
   ray += smoothstep(0.50, 0.95, nv[3] * 0.72 + nv[4] * 0.36) * exp(-xo * xo * 26.0 / (0.12 + loud)) * (0.2 + 1.1 * loud);
   float halo = 0.38 * exp(-xo * 11.0) + 0.07 * exp(-xo * 2.2);
   vec3 cc = mix(uOne, vec3(1.0, 0.96, 0.9), 0.45 * exp(-xo * 6.0) + 0.2 * uPitch.w);
-  float inside = smoothstep(-1.0, 1.0, (b - R) * uFoc / t / uPx);
-  fragColor = vec4(cc * (ray + halo) * smoothstep(6.0, 2.0, x) * inside * seen(uEye + rd * (t - R * 1.02 - 0.03 + uShared * 9.0)), 0.0);   // stars that share an atmosphere share one glowing rim
+  float inside = mine * smoothstep(-1.0, 1.0, off * uFoc / t / uPx);
+  fragColor = vec4(cc * (ray + halo) * smoothstep(6.0, 2.0, x) * inside * (uShared > 0.0 ? 1.0 : seen(uEye + rd * (t - R * 1.02 - 0.03))), 0.0);
 }`;
 
 // A pulsar's two soft beams, with the notes running out along them.
@@ -546,7 +561,7 @@ class Binary implements ArtworkInstance {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.blendFunc(gl.ONE, gl.ONE);
-    const co = this.bind(this.pCorona, f, out.h, this.waveTrail).f('uCorona', 0.25 + 1.5 * (P.corona ?? 0.5)).f('uShared', S.merge ? 1 : 0);
+    const co = this.bind(this.pCorona, f, out.h, this.waveTrail).f('uCorona', 0.25 + 1.5 * (P.corona ?? 0.5)).f('uShared', S.merge);
     for (let i = 0; i < 3; i++) {
       if (!S.r[i]) continue;
       const b = this.bands, k = this.cols;
