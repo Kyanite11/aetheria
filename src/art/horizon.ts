@@ -12,7 +12,7 @@ const W = 384, ROWS = 300, LAYERS = 6, SW = 1024;
 const LAND = { range: 0, mesa: 1, city: 2, dunes: 3 } as const;
 const GROUND = { grid: 0, water: 1, sand: 2, clouds: 3 } as const;
 
-const FRAG = PRELUDE + `
+const frag = (city: boolean) => PRELUDE + `
 uniform float uAspect, uTime, uPx, uScroll, uStripe, uReact;
 uniform float uGrid, uSun, uHaze, uSunY, uClouds, uRoad, uStars;
 uniform int uLand, uGround;
@@ -31,20 +31,22 @@ vec2 peaks(float sx, float ago) {
   float r = (uHead.x - 1.5 - max(ago, 0.0) * 60.0 + 0.5) / uHead.y;
   return textureLod(uPeaks, vec2((u * 0.94 * ${(W - 1).toFixed(1)} + 0.5) / ${W.toFixed(1)}, r), 0.0).rg * uReact;
 }
-float side(float x) { return abs(x - uAspect * 0.5) / (uAspect * 0.5); }
+float side(float x) { float d = (x - uAspect * 0.5) / (uAspect * 0.5); return sqrt(d * d + 0.0009) - 0.03; }
 /** Room for the sun: the notes under it stay low. */
 float valley(float sx) { return 0.24 + 0.76 * smoothstep(0.10, 0.62, sx); }
 
 float landAt(float x, int i, vec4 g) {
-  float sx = side(x);
+  float fi = float(i), sx = side(x);
+  // no two ranges stand exactly behind each other, and left never mirrors right
+  float bend = 0.042 * sin(x * 4.3 + fi * 1.9 + 0.6) + 0.018 * sin(x * 10.7 - fi * 2.3), tall = 0.88 + 0.26 * sin(x * 3.1 + fi * 1.3 + 2.0);
   vec2 rel = textureLod(uRelief, vec2(x * 0.42 + 0.137 * float(i), (float(i) + 0.5) / ${LAYERS.toFixed(1)}), 0.0).rg;
-  float m = peaks(sx, g.z).x;
+  float m = peaks(clamp(sx + bend * smoothstep(0.05, 0.3, sx), 0.0, 1.0), g.z).x * tall;
   if (uLand == ${LAND.dunes}) return g.x + g.w * rel.r + g.y * m * (0.55 + 0.45 * rel.r);
   return g.x + g.w * (0.35 + rel.r) * (0.55 + 0.45 * valley(sx)) + g.y * m * valley(sx) * (0.66 + 0.55 * rel.g);
 }
 /** Blocks of a city: x → height, and where we are inside the block. */
 vec4 blockAt(float x, int i, vec4 g) {
-  float w = 0.040 - 0.0042 * float(i), c = x / w + float(i) * 7.31, k = floor(c), f = c - k;
+  float w = 0.062 - 0.0066 * float(i), c = x / w + float(i) * 7.31, k = floor(c), f = c - k;
   // two blocks of uneven width share a plot
   float cut = 0.38 + 0.24 * hash12(vec2(k, float(i) + 40.0)), h2 = step(cut, f);
   float id = k * 2.0 + h2, ctr = (k + (h2 > 0.5 ? 0.5 + cut * 0.5 : cut * 0.5) - float(i) * 7.31) * w;
@@ -73,13 +75,13 @@ vec3 scene(vec2 p, float soft) {
   // the sun: a flat disc cut by slats. Each slat is a pitch, low at the bottom, and opens with it
   vec2 sc = vec2(cx, HZ + 0.17 + uSunY);
   float R = (0.17 + 0.09 * uSun) * min(1.0, 0.45 + 0.55 * uAspect), d = length(p - sc);
-  float edge = uPx * 1.2 + soft * 0.004, disc = smoothstep(R + edge, R - edge, d);
+  float edge = uPx * 1.2 + soft * 0.006, disc = smoothstep(R + edge, R - edge, d);
   float vy = (p.y - HZ) / max(sc.y + R * 0.62 - HZ, 0.02), n = 8.0;
   float bandY = (floor(vy * n - uStripe) + uStripe + 0.5) / n;
   float open = peaks(clamp(1.0 - 0.80 * clamp(bandY, 0.0, 1.0), 0.0, 1.0), 0.0).x;
   float top = 1.0 - smoothstep(0.55, 1.05, vy);
   float gap = clamp((1.0 - smoothstep(0.0, 1.0, vy)) * 0.46 + 0.62 * open * top, 0.0, 0.86) * step(vy, 1.1);
-  float bf = fract(vy * n - uStripe), aaB = (uPx * 1.4 + soft * 0.003) * n / max(sc.y + R * 0.62 - HZ, 0.02);
+  float bf = fract(vy * n - uStripe), aaB = (uPx * 1.4 + soft * 0.0085) * n / max(sc.y + R * 0.62 - HZ, 0.02);
   float slat = smoothstep(gap * 0.5 - aaB, gap * 0.5 + aaB, abs(bf - 0.5) < 0.5 ? min(bf, 1.0 - bf) : 0.0);
   if (gap < 0.02) slat = 1.0;
   slat = mix(1.0, slat, smoothstep(0.0, 0.06, gap));
@@ -99,12 +101,12 @@ vec3 scene(vec2 p, float soft) {
       float fi = float(i), cy = HZ + 0.235 + 0.115 * fi + 0.008 * sin(uTime * 0.03 + fi * 2.0);
       float x = p.x * (1.0 - 0.12 * fi) + uTime * (0.0045 + 0.002 * fi) + fi * 3.7;
       float body = smoothstep(0.36, 0.74, vnoise(vec2(x * 0.95, fi * 3.1 + 0.5)) * 0.75 + 0.25 * vnoise(vec2(x * 2.6, fi * 7.0)));
-      float th = (0.010 + 0.022 * body) * body, y = p.y - cy - 0.012 * vnoise(vec2(x * 3.1, 4.0 + fi));
+      float th = (0.012 + 0.042 * body) * body, y = p.y - cy - 0.012 * vnoise(vec2(x * 3.1, 4.0 + fi));
       // flat underneath, billowing softly on top
-      float up = th * (0.75 + 0.7 * vnoise(vec2(x * 6.5, 11.0 + fi)));
+      float up = th * (0.55 + 0.75 * vnoise(vec2(x * 4.2, 11.0 + fi)) + 0.35 * vnoise(vec2(x * 10.0, 21.0 + fi)));
       float s = 0.0025 + 0.004 * fi + soft * 0.005;
       float m = smoothstep(-s * 1.5, s, y) * smoothstep(up + s * 3.0, up - th * 0.6, y) * body;
-      float lit = exp(-max(y, 0.0) / max(th * 0.55, 0.002));
+      float lit = exp(-max(y, 0.0) / max(th * 0.42, 0.002));
       under = mix(under, lit, m); a = max(a, m * (0.95 - 0.16 * fi));
     }
     vec2 k = peaks(sx, 0.15 + sx * 0.7);
@@ -125,38 +127,41 @@ vec3 scene(vec2 p, float soft) {
     vec4 G = uRange[i];
     float fi = float(i), far = fi / ${(LAYERS - 1).toFixed(1)}, sx = side(p.x);
     if (p.y > G.x + (G.y + G.w) * 1.5 + 0.02) continue;
-    vec3 body = mix(uLandCol, mix(uSkyLo, uSkyHi, 0.10), mix(0.13, 0.86, pow(far, 0.80)) * (0.80 + 0.28 * uHaze));
+    vec3 body = mix(uLandCol, mix(uSkyLo, uSkyHi, 0.10), mix(0.08, 0.86, pow(far, 0.85)) * (0.80 + 0.28 * uHaze));
     vec2 now = peaks(sx, G.z);
     float e = uPx * 1.1 + soft * (0.003 + 0.004 * far), cover, h;
-    if (uLand == ${LAND.city}) {
+${city ? `
       vec4 b = blockAt(p.x, i, G), b1 = blockAt(p.x - uPx * 0.5, i, G), b2 = blockAt(p.x + uPx * 0.5, i, G);
       h = b.x;
       cover = 0.5 * (clamp((b1.x - p.y) / (e * 2.0) + 0.5, 0.0, 1.0) + clamp((b2.x - p.y) / (e * 2.0) + 0.5, 0.0, 1.0));
       // windows come on up to where the note reached
-      vec2 wn = vec2(b.y * 4.0, (p.y - G.x) * (150.0 + 14.0 * fi)), wi = floor(wn), wf = abs(fract(wn) - 0.5);
-      float lit = step(0.72 - 0.35 * now.x, hash12(wi + vec2(b.z * 3.1, fi * 17.0)));
+      vec2 wn = vec2(b.y * 5.0, (p.y - G.x) * (118.0 + 14.0 * fi)), wi = floor(wn), wf = abs(fract(wn) - 0.5);
+      float lit = step(0.86 - 0.62 * now.x, hash12(wi + vec2(b.z * 3.1, fi * 17.0)));
       float up = (p.y - G.x) / max(h - G.x, 1e-3);
       float wv = (0.16 + 0.95 * now.x * smoothstep(1.02, 0.6, up) + 0.5 * now.y) * smoothstep(0.36, 0.24, wf.x) * smoothstep(0.42, 0.22, wf.y) * step(0.004, h - p.y);
-      body = mix(body, mix(uSunCol, uSkyLo, 0.12 + 0.35 * far), clamp(lit * wv * (1.0 - 0.72 * far) * (1.0 - 0.7 * soft), 0.0, 0.9));
-    } else {
+      body = mix(body, mix(uSunCol, uSkyLo, 0.12 + 0.35 * far), clamp(lit * wv * (1.0 - 0.72 * far) * (1.0 - 0.75 * min(soft, 1.0)), 0.0, 0.9));
+` : `
       float hx = 0.0016;
       h = landAt(p.x, i, G);
-      float slope = (landAt(p.x + hx, i, G) - landAt(p.x - hx, i, G)) / (2.0 * hx);
+      float below = max(h - p.y, 0.0);
+      float slope = (landAt(p.x + hx, i, G) - h) / hx;
+      // light falls across whole flanks: the further below the crest, the wider the slope it follows
+      float wd = 0.005 + below * (uLand == ${LAND.dunes} ? 1.1 : 0.62), wide = (landAt(p.x + wd, i, G) - landAt(p.x - wd, i, G)) / (2.0 * wd);
       cover = clamp((h - p.y) / (e * 1.8 * sqrt(1.0 + slope * slope)) + 0.5, 0.0, 1.0);
       // slopes turned to the sun hold its light, strongest near the crest and where a note has just struck
-      float toSun = clamp(-slope * sign(p.x - cx) * (uLand == ${LAND.dunes} ? 2.6 : 0.9), -1.0, 1.0), below = max(h - p.y, 0.0);
-      float reach = uLand == ${LAND.dunes} ? 0.075 : 0.045;
+      float toSun = clamp(-wide * clamp((p.x - cx) * 14.0, -1.0, 1.0) * (uLand == ${LAND.dunes} ? 2.6 : 0.8), -1.0, 1.0);
+      float reach = uLand == ${LAND.dunes} ? 0.085 : 0.060;
       float glow = smoothstep(-0.25, 0.9, toSun) * exp(-below / reach) * exp(-sx * 0.9);
       body = mix(body, mix(uSunCol, uSkyLo, 0.42), glow * (0.20 + 0.26 * now.x) * (1.0 - 0.45 * far));
       body = mix(body, uLandCol, smoothstep(0.1, 1.0, -toSun) * exp(-below / (reach * 1.6)) * 0.30 * (1.0 - far));
       float rim = exp(-below / (0.0022 + soft * 0.004)) * smoothstep(0.05, 0.4, now.x + now.y);
-      body = mix(body, uSunCol, clamp(rim * (0.25 + 0.75 * now.y) * (1.0 - 0.5 * far) * (0.35 + 0.65 * exp(-sx * 1.2)), 0.0, 0.85));
+      body = mix(body, uSunCol, clamp(rim * (0.12 + 0.88 * now.y) * (1.0 - 0.65 * far) * (0.35 + 0.65 * exp(-sx * 1.2)), 0.0, 0.85));
       if (uLand == ${LAND.mesa}) {
         // strata, nearly level, wavering a little
         float st = (p.y - G.x) * 92.0 + 1.2 * vnoise(vec2(p.x * 5.0, fi * 3.0));
         body *= 1.0 - 0.16 * (1.0 - far) * smoothstep(0.25, 0.75, vnoise(vec2(st, fi * 9.0))) * smoothstep(0.0, 0.01, below);
       }
-    }
+`}
     // mist lies in the valley in front of each range
     float foot = uGround == ${GROUND.clouds} ? 0.050 : 0.026;
     if (uLand != ${LAND.dunes}) body = mix(body, mix(hz, uSkyLo, 0.35), exp(-max(p.y - G.x, 0.0) / foot) * (0.18 + 0.50 * uHaze) * mix(0.45, 1.0, far));
@@ -169,10 +174,10 @@ vec3 scene(vec2 p, float soft) {
 void main() {
   vec2 p = vec2(vUv.x * uAspect, vUv.y);
   float cx = uAspect * 0.5, depth = HZ - p.y, sx = side(p.x);
-  bool below = p.y < HZ && uGround != ${GROUND.sand};
+  bool below = uGround == ${GROUND.clouds} ? p.y < HZ + 0.10 : p.y < HZ && uGround != ${GROUND.sand};
   float nd = clamp(depth / HZ, 0.0, 1.0), z = 0.12 / max(depth, 1e-4), ago = 2.6 * pow(max(nd, 1e-4), 0.62);
   vec2 q = p; float soft = 0.0, ripple = 0.0; vec2 wv = vec2(0.0); float rise = 0.0;
-  if (below) {
+  if (below && uGround != ${GROUND.clouds}) {
     // a note's swell: born at the foot of the range, rolling toward us
     float spread = sx * mix(1.0, 0.74, nd);
     wv = peaks(spread, ago);
@@ -182,19 +187,19 @@ void main() {
     float a = vnoise(vec2(X * 5.0 + 3.0, Z * 13.0 + uTime * 0.55)) - 0.5, b = vnoise(vec2(X * 1.7 - 7.0, Z * 5.0 + uTime * 0.28)) - 0.5;
     float wet = uGround == ${GROUND.water} ? 1.0 : 0.22;
     ripple = (a * 0.6 + b) * smoothstep(0.0, 0.25, nd) * wet;
-    q.y = HZ + depth * 0.96 + ripple * 0.055 * (0.35 + nd) + rise * 0.16;
+    q.y = HZ + depth * 0.96 + ripple * 0.055 * (0.35 + nd) + rise * 0.07;
     q.x += (b * 0.010 + a * 0.004) * wet * nd;
     q.y = max(q.y, HZ + 0.0005);
     soft = 0.35 + 1.3 * nd;
   }
-  vec3 col = uGround == ${GROUND.clouds} && below ? vec3(0.0) : scene(q, soft);
+  vec3 col = scene(q, soft);
   if (below) {
     if (uGround == ${GROUND.clouds}) {
       // a sea of cloud: soft banks, one behind the other, lit along their backs
-      col = mix(uSkyLo, uSunCol, 0.22);
       for (int i = 0; i < 6 + uZero_; i++) {
-        float fi = float(i), near = (fi + 0.6) / 6.0, y0 = HZ + 0.012 - 0.40 * pow(near, 1.45), s = mix(5.0, 1.25, near);
-        float x = p.x * s + uTime * (0.006 + 0.010 * near) + fi * 5.3, w = peaks(sx * mix(1.0, 0.74, near), 2.6 * pow(near, 0.62)).x;
+        float fi = float(i), near = (fi + 0.6) / 6.0, y0 = HZ + 0.020 - 0.42 * pow(near, 1.45), s = mix(5.0, 1.25, near);
+        float x = p.x * s + uTime * (0.006 + 0.010 * near) + fi * 5.3, ax = sx * mix(1.0, 0.74, near), aa = 2.6 * pow(near, 0.62);
+        float w = 0.4 * peaks(ax, aa).x + 0.2 * (peaks(ax + 0.03, aa).x + peaks(max(ax - 0.03, 0.0), aa).x) + 0.1 * (peaks(ax + 0.065, aa).x + peaks(max(ax - 0.065, 0.0), aa).x);
         float puff = 0.62 * vnoise(vec2(x, fi)) + 0.27 * vnoise(vec2(x * 2.3, fi + 9.0)) + 0.11 * vnoise(vec2(x * 5.1, fi + 20.0));
         float h = y0 + (0.030 + 0.085 * near) * puff + 0.085 * w * valley(sx) * (0.5 + 0.7 * near), dy = h - p.y;
         float m = smoothstep(-0.002 - 0.007 * near, 0.006 + 0.018 * near, dy);
@@ -220,7 +225,7 @@ void main() {
         col = mix(col, lc, smoothstep(0.62, 0.86, gl) * (0.10 + 0.55 * wv.x) * smoothstep(0.02, 0.2, nd) * 0.55);
       } else {
         // the grid walks with the tempo and rides the swells; every lane carries its pitch toward us
-        vec2 w = vec2((p.x - cx) * z * 7.0, z * 1.6 + uScroll);
+        vec2 w = vec2((p.x - cx) * z * 7.0 + 0.5, z * 1.6 + uScroll);
         vec2 gw = vec2(z * 7.0 * uPx + abs(p.x - cx) * 7.0 * 0.12 / max(depth * depth, 1e-6) * uPx, 1.6 * 0.12 / max(depth * depth, 1e-6) * uPx);
         w.y += rise * 0.22 * smoothstep(0.0, 0.2, nd);
         vec2 l = abs(fract(w - 0.5) - 0.5) / max(gw, vec2(1e-5));
@@ -232,7 +237,7 @@ void main() {
         col = mix(col, lc, clamp((ln.x + halo) * smoothstep(0.10, 0.80, wv.x + 0.7 * wv.y) * uGrid * 1.25 * smoothstep(0.004, 0.05, depth) * (1.0 - 0.3 * nd), 0.0, 0.95));
         col = mix(col, lc, clamp(ln.y * lift * 1.6 * uGrid, 0.0, 0.8));
         if (uRoad > 0.01) {
-          float rx = abs(w.x), lane = clamp((1.5 - rx) / gw.x + 0.5, 0.0, 1.0);
+          float rx = abs(w.x - 0.5), lane = clamp((1.5 - rx) / gw.x + 0.5, 0.0, 1.0);
           col = mix(col, mix(uLandCol, col, 0.30), lane * uRoad * 0.88);
           float edgeL = clamp((0.035 - abs(rx - 1.42)) / gw.x + 0.5, 0.0, 1.0) * min(1.0, 0.07 / gw.x + 0.35);
           float da = abs(fract(w.y * 0.5) - 0.5) * 2.0, dash = clamp((0.45 - da) / max(gw.y, 1e-4) + 0.5, 0.0, 1.0);
@@ -289,7 +294,7 @@ function relief(land: number) {
 }
 
 class Horizon implements ArtworkInstance {
-  private p: Program;
+  private p: Program; private pCity: Program;
   private hear = new Hear(0.42, 0.6);
   private lvl = new Float32Array(SPEC_N);
   private row = new Float32Array(W * 2); private tmp = new Float32Array(W);
@@ -300,7 +305,7 @@ class Horizon implements ArtworkInstance {
   private meteor = -1; private meteorNext = 14; private mx = 0; private my = 0;
   private pal = palettes[0];
   constructor(private ctx: ArtContext) {
-    this.p = ctx.program('horizon', FRAG);
+    this.p = ctx.program('horizon', frag(false)); this.pCity = ctx.program('horizon.city', frag(true));
     const gl = ctx.gl, tex = (w: number, h: number, d: Float32Array, wrapS: number, wrapT: number) => {
       const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, w, h, 0, gl.RG, gl.FLOAT, d);
@@ -360,7 +365,7 @@ class Horizon implements ArtworkInstance {
       R[i * 4 + 3] = dunes ? 0.13 - 0.085 * t : city ? 0.035 + 0.02 * t : land === LAND.mesa ? 0.055 + 0.05 * t : 0.030 + 0.065 * t;
     }
     const c = this.pal.colors.map(lin), two = (P.moons ?? 0) > 0.5;
-    const q = this.p.use(); const l = q.loc('uRange[0]'); if (l) gl.uniform4fv(l, R);
+    const q = (land === LAND.city ? this.pCity : this.p).use(); const l = q.loc('uRange[0]'); if (l) gl.uniform4fv(l, R);
     q.tex('uPeaks', this.peaksTex).tex('uRelief', this.reliefTex).f('uHead', this.clock60 % ROWS, ROWS)
       .f('uAspect', f.aspect).f('uTime', f.time).f('uPx', 1 / f.height).f('uScroll', this.scroll).f('uStripe', this.stripe).f('uReact', 0.75 + 0.5 * f.shared.lively)
       .f('uGrid', P.grid ?? 0.5).f('uSun', P.sun ?? 0.5).f('uHaze', P.haze ?? 0.5).f('uSunY', sunY + (two ? 0.05 : 0)).f('uClouds', P.clouds ?? 0.6).f('uRoad', P.road ?? 0).f('uStars', this.pal.id === 'night' || two ? 1 : 0.35)
