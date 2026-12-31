@@ -280,7 +280,7 @@ class Ferrofluid implements ArtworkInstance {
     const S = this.spikes; let n = 0;
     if (form === 1) {
       // the ring carries the spectrum twice, mirrored: low at the front, high at the back
-      const rows = Math.max(5, Math.round(1.7 / size)), per = Math.round(6.283 / (size * 1.0) / 2) * 2;
+      const rows = Math.max(6, Math.round(1.7 / size)), per = Math.round(6.283 / (size * 1.0) / 2) * 2;
       for (let i = 0; i < per; i++) for (let j = 0; j < rows; j++) {
         const u = (i + (j & 1) * 0.5) / per, v = (j + 0.5) / rows;
         if (n >= MAX_SPIKES) break;
@@ -296,7 +296,7 @@ class Ferrofluid implements ArtworkInstance {
       const v0 = v;
       const pitchV = 0.105;     // rise of one turn along the curve
       while (v < 0.985 && n < MAX_SPIKES) {
-        const r = Math.max(0.05, this.radiusAt(v)), s = S[n++], sz = Math.min(size * (1.2 - 0.75 * (v - v0) / (0.985 - v0)), 0.3);
+        const r = Math.max(0.05, this.radiusAt(v)), s = S[n++], sz = Math.min((0.13 + 0.35 * size) * (1.2 - 0.75 * (v - v0) / (0.985 - v0)), 0.3);
         s.u = u % 1; s.v = v; s.size = sz; s.pitch = Math.min(1, (v - v0) / (0.975 - v0)); s.gate = Math.min(1, (0.985 - v) * 30);
         const du = Math.min(0.3, (sz * 0.72) / (6.283 * r)); u += du; v += du * pitchV * (1.2 - 0.6 * (v - v0) / (0.985 - v0));
       }
@@ -345,7 +345,7 @@ class Ferrofluid implements ArtworkInstance {
         this.vel[i] += ((target - this.x[i]) * w * w - 2 * (rise ? zeta : 1) * w * this.vel[i]) * dt;
         this.x[i] += this.vel[i] * dt;
       }
-      const h = Math.max(0, this.x[i]) * tall * s.size, rho = s.size * 1.8, lam = s.size * 0.36, round = 0.26 + 0.9 * Math.exp(-5 * Math.max(0, this.x[i])), glow = 0.5 * hit * s.gate;
+      const cap = [0.62, 0.40, 0.36, 0.50, 0.60][form], h = cap * (1 - Math.exp(-Math.max(0, this.x[i]) * tall * s.size * 1.1 / cap)), rho = s.size * 1.8, lam = s.size * 0.36, round = 0.26 + 0.9 * Math.exp(-5 * Math.max(0, this.x[i])), glow = 0.5 * hit * s.gate;
       const q = s.v * (PN - 1), i0 = Math.min(PN - 2, Math.floor(q)), t = q - i0, r = this.prof[i0 * 4] * (1 - t) + this.prof[i0 * 4 + 4] * t, y = this.prof[i0 * 4 + 1] * (1 - t) + this.prof[i0 * 4 + 5] * t;
       const thin = form === 3 ? Math.min(1, Math.max(0, r - 0.12) / 0.3) : 1;
       const dv = rho / this.len * 1.02, rm = Math.min(r, this.radiusAt(s.v - dv), this.radiusAt(s.v + dv));
@@ -372,8 +372,8 @@ class Ferrofluid implements ArtworkInstance {
     // 2. the liquid
     const c = this.pal.colors.map(lin), asp = f.aspect;
     const zoom = (0.72 + 0.56 * (P.zoom ?? 0.5)) * (f.orbit.zoom ?? 1);
-    const pitch = Math.max(-1.3, Math.min(1.35, [0.12, 0.42, 0.18, 0.2, 0.62][form] + 1.1 * ((P.tilt ?? 0.5) - 0.5) + f.orbit.pitch));
-    const dist = [6.0, 6.2, 6.3, 6.2, 5.8][form] / zoom / Math.min(1, 0.32 + 0.62 * asp);
+    const pitch = Math.max(-1.3, Math.min(1.35, Math.max(form === 1 || form === 4 ? 0.24 : -1, [0.12, 0.42, 0.18, 0.2, 0.62][form] + 1.1 * ((P.tilt ?? 0.5) - 0.5)) + f.orbit.pitch));
+    const dist = [6.0, 6.2, 6.3, 6.2, 5.8][form] / zoom / Math.min(1, 0.17 + 0.7 * asp);
     const eye: V3 = [0, dist * Math.sin(pitch), dist * Math.cos(pitch)];
     const vp = mul(perspective(0.56, asp, 0.5, 60), lookAt(eye, [0, 0, 0]));
     // the body leans a little and turns; the lamps stay where they are

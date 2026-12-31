@@ -107,7 +107,8 @@ void main() {
     if (!under && t > tf) { float ff = exp(-tf * uHaze); col += T * mix(air, floorCol, ff); T *= mirror * ff; under = true; rd.xy += wob; }
     if (T.g + T.r + T.b < 0.012) break;
     vec2 p = uRo.xy + rd.xy * t, p2 = uRo.xy + rd.xy * (t + uThick);
-    p.y = abs(p.y); p2.y = abs(p2.y);
+    // (a ray that meets the floor inside the wall has met its sill first, so p2 stays below)
+    p.y = abs(p.y); if (under) p2.y = abs(p2.y);
     float w = uPx * t * 0.75 + (under ? (0.030 - 0.022 * uGloss) * (t - tf) * 0.35 : 0.0);
     float fog = exp(-t * uHaze), ago = max(0.0, t - uBay) / uWave;
     vec2 A, B; float cov, cov2, f;
@@ -300,7 +301,9 @@ class Light {
     if (to === this.wrote) return;
     const blur = (a: Float32Array, k: number, s: number) => { let m = 0, w = 0; const n = Math.ceil(s * 2.5); for (let j = -n; j <= n; j++) { const g = Math.exp(-0.5 * (j / s) * (j / s)); m += g * a[Math.min(NP - 1, Math.max(0, k + j))]; w += g; } return m / w; };
     for (let k = 0; k < NP; k++) {
-      r[k * 4] = Math.min(1.2, blur(h.spec, k, 1.6) * 1.25); r[k * 4 + 1] = Math.min(1.2, blur(h.hit, k, 1.3) * 1.1); r[k * 4 + 2] = blur(h.spec, k, 6) * 1.3; r[k * 4 + 3] = 0;
+      // lamps take a moment to warm up, so nothing ever snaps on
+      const o = k * 4;
+      r[o] = env(r[o], Math.min(1.2, blur(h.spec, k, 1.6) * 1.25), dt, 0.08, 0.06); r[o + 1] = env(r[o + 1], Math.min(1.2, blur(h.hit, k, 1.3) * 1.1), dt, 0.08, 0.06); r[o + 2] = env(r[o + 2], blur(h.spec, k, 6) * 1.3, dt, 0.08, 0.06);
     }
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     for (let i = Math.max(this.wrote + 1, to - ROWS + 1); i <= to; i++) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, i % ROWS, NP, 1, gl.RGBA, gl.FLOAT, r);
@@ -326,7 +329,7 @@ class Hallway implements ArtworkInstance {
     this.sway += f.dt * 0.22 * f.motion;
     const idx = Math.floor(this.z / bay), first = bay - (this.z - idx * bay) + 0.02;
     const sw = (P.sway ?? 0.4), fov = (0.92 - 0.5 * (P.zoom ?? 0.45)) * (f.aspect < 1 ? 1.12 : 1);
-    const eye = (form === 2 ? 0.72 : 0.42) + 0.95 * (P.height ?? 0.4);
+    const eye = form === 2 ? 0.85 + 0.6 * (P.height ?? 0.4) : 0.42 + 0.95 * (P.height ?? 0.4);
     const c = this.pal.colors.map(lin);
     if (form >= 4) { this.walkDoors(f, form, bay, idx, fov, eye, c, out); return; }
     this.p.use().tex('uMusic', this.light.tex).f('uHead', ...this.light.head)
