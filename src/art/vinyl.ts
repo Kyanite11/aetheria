@@ -81,7 +81,7 @@ void main() {
   vec3 col = uRec * lit(vP, N, sh) * 0.9;
   col += shine * groove * land * body * cut;
   // away from the lamp, loud grooves still show their colour faintly
-  col += tone * v * groove * land * cut * 0.055 * (0.35 + 0.65 * sh);
+  col += tone * (v * 0.10 + m.y * m.y * 0.34 * exp(-ago * 0.16)) * groove * land * cut;
   // the smooth skin over it all: a soft mirror, clearer on the rim and by the label
   float fr = 0.045 + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
   vec3 R = reflect(-V, N);
@@ -107,7 +107,7 @@ void main() {
   fragColor = photo(col);
 }`;
 
-const SOLID = HEAD + MATERIAL_GLSL + `
+const SOLID = HEAD + MATERIAL_GLSL + TRAIL_GLSL + `
 uniform float uStrobe, uDrift, uLampA, uIsArm;
 uniform vec3 uAccent;
 uniform vec3 uVu[2];                             // the two meters: centre x, z and needle 0..1
@@ -152,7 +152,7 @@ void main() {
     vec3 T = vec3(-vP.z, 0.0, vP.x) / max(r, 1e-3);
     float turnd = 0.85 + 0.15 * vnoise(vec2((N.y > 0.9 ? r * 420.0 : vP.y * 260.0), 0.5));
     vec3 hi = uKey[3] * lines(vP, N, V, T, uKey[0], 0.30, 0.8) * sh + uRim[3] * lines(vP, N, V, T, uRim[0], 0.26, 0.8);
-    col = A.rgb * (0.30 * lit(vP, N, sh) + hi * 0.34 * turnd + 0.30 * reflected(vP, reflect(-V, N), 0.5));
+    col = A.rgb * (0.30 * lit(vP, N, sh) + hi * 0.25 * turnd + 0.30 * reflected(vP, reflect(-V, N), 0.5));
     // rows of strobe dots round the bevel; in the strobe lamp they stand still, elsewhere they blur into a band
     if (uStrobe > 0.5) {
       float ny = N.y, on = smoothstep(0.35, 0.5, ny) * smoothstep(0.95, 0.85, ny);
@@ -165,12 +165,25 @@ void main() {
       float near = 1.0 - smoothstep(0.16, 0.85, abs(mod(an - uLampA + 3.14159265, 6.2831853) - 3.14159265));
       float avg = 0.30 * smoothstep(0.5, 0.36, abs(fract(vv) - 0.5));
       float bright = mix(avg, dotm, 0.4 + 0.6 * near);
-      vec3 lampc = uAccent * near * near * 1.5;
+      vec3 lampc = uAccent * near * near * 0.5;
       col = mix(col, col * 0.18 + bright * (col * 1.3 + A.rgb * (0.10 + lampc)), on);
+      // the dots are also a meter: low notes left, high notes right, louder lights more rows
+      vec2 m = vec2(0.0);
+      float at = clamp((1.0 - abs(an) / 3.14159265) * 1.10 - 0.05, 0.0, 1.0);
+      for (int i = 0; i < 3 + uZero_; i++) m += trail(at, float(i) * 0.016);
+      m /= 3.0;
+      float lv = max(m.x, m.y * 0.9), need = 0.12 + 0.27 * (2.0 - row);
+      float g = smoothstep(need, need + 0.24, lv);
+      col += mix(uAccent, uAccent * 0.55 + uKey[3] * 0.22, 0.25 + 0.5 * m.y) * g * on * (dotm * 1.5 + 0.10 * exp(-d * 90.0));
     }
     sh *= 1.0;
   } else {
     float rough = A.a;
+    if (id == 0 && B.x > 0.5) {
+      // brushed along its length
+      float pw = fwidth(vP.z);
+      A.rgb *= 1.0 + 0.30 * (vnoise(vec2(vP.x * 2.5, vP.z * 150.0)) - 0.5) * smoothstep(0.012, 0.004, pw) + 0.16 * (vnoise(vec2(vP.x * 1.3 + 7.0, vP.z * 38.0)) - 0.5);
+    }
     col = surface(vP, N, V, A.rgb, rough, B.x, B.y, sh);
     if (id == 0) {
       // the deck under the platter: a dark contact line, then a soft shadow leaning away from the lamp
@@ -198,7 +211,8 @@ void main() {
     vec2 d = max(abs(vP.xz - vec2(uHalf.z, 0.0)) - uHalf.xy, 0.0);
     float e = length(d);
     float s = 1.0 - 0.8 * exp(-e / 0.16) - 0.18 * exp(-e / 0.8);
-    vec3 c = uBg * (0.75 + 1.5 * lit(vP, N, 1.0)) * s;
+    float lum = dot(uBg, vec3(0.333));
+    vec3 c = uBg * (0.75 + mix(1.5, 0.22, smoothstep(0.1, 0.5, lum)) * lit(vP, N, 1.0)) * s;
     fragColor = photo(mix(c, uBg, smoothstep(2.0, 7.5, length(vP.xz))));
     return;
   }
@@ -246,14 +260,14 @@ const palettes: Palette[] = [
   { id: 'walnut', name: 'Walnut', colors: ['#130d09', '#6b3d22', '#cfc7b8', '#0d0b0b', '#ffd6a0', '#f0622d'], dark: true },
   { id: 'studio', name: 'Studio white', colors: ['#cfc9bd', '#efeae0', '#c4c0b7', '#161514', '#fff1dc', '#e8641b'] },
   { id: 'midnight', name: 'Midnight', colors: ['#090c14', '#1b2436', '#b4bdcb', '#090a0e', '#d8e2ff', '#f3a94c'], dark: true },
-  { id: 'racing', name: 'Racing green', colors: ['#08100d', '#17382d', '#d3bf92', '#0a0c0b', '#ffe3b0', '#e8b04a'], dark: true },
+  { id: 'racing', name: 'Racing green', colors: ['#08100d', '#17382d', '#d0c3a6', '#0a0c0b', '#ffe6c4', '#e99a45'], dark: true },
   { id: 'cherry', name: 'Cherry', colors: ['#130709', '#3c1216', '#d3c0b8', '#5c0f12', '#ffcfae', '#ff9a5c'], dark: true },
   { id: 'lilac', name: 'Lilac', colors: ['#0f0c16', '#3a3154', '#c6bfd3', '#0e0b14', '#f3ddff', '#e98fb0'], dark: true },
 ];
 
 type Setup = { at: V3; dist: number; yaw: number; pitch: number; fov: number; focus: 0 | 1 };
 const VIEWS: Setup[] = [
-  { at: [0.21, -0.2, 0.17], dist: 5.45, yaw: 0.30, pitch: 0.82, fov: 0.55, focus: 0 },   // the whole machine
+  { at: [0.21, -0.2, 0.22], dist: 5.4, yaw: 0.30, pitch: 0.82, fov: 0.55, focus: 0 },   // the whole machine
   { at: [0.16, 0, 0.0], dist: 5.1, yaw: 0, pitch: 1.5, fov: 0.55, focus: 1 },           // straight down
   { at: [0.44, 0.02, 0.40], dist: 1.55, yaw: 0.72, pitch: 0.42, fov: 0.52, focus: 0 },  // at the needle
 ];
@@ -506,14 +520,14 @@ class Vinyl implements ArtworkInstance {
     if (deckK === 0) set(0, mix(black, c[1], 0.16), 0.42, 0, 0.9); else if (deckK === 1) set(0, c[1], 0.4, 0, 0.8); else set(0, scale(c[2], 0.75), 0.5, 0.75, 1);
     set(1, scale(c[2], 1.05), 0.10, 1, 1); set(2, scale(c[2], 0.72), 0.34, 0.92, 1); set(3, black, 0.36, 0, 1);
     set(4, c[5], 0.32, 0, 1); set(5, c[5], 0.4, 0, 1); set(6, c[2], 0.4, 1, 1); set(7, dark ? scale(c[2], 0.8) : mix(c[1], c[2], 0.5), 0.4, 0, 0.8);
-    const s = common(this.pSolid, I).v4('uMatA', this.matA).f('uStrobe', machine === 0 ? 1 : 0).f('uDrift', this.strobe).f('uLampA', 2.55).f('uIsArm', 0);
+    const s = common(this.pSolid, I).tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head).v4('uMatA', this.matA).f('uStrobe', machine === 0 ? 1 : 0).f('uDrift', this.strobe).f('uLampA', 2.55).f('uIsArm', 0);
     gl.uniform2fv(s.loc('uMatB'), this.matB); s.v3('uVu', this.vu);
     this.meshes.deck!.draw();
     setM4(gl, s.loc('uM'), M); s.f('uIsArm', 1); this.meshes.arm!.draw();
     // the record
     common(this.pRec, I).tex('uTrail', this.trail.tex).tex('uLabel', this.label).f('uTrailHead', ...this.trail.head)
       .v3('uRec', c[3]).v3('uMetal', c[2]).v3('uWarm', mix(c[5], c[4], 0.35)).v3('uCool', mix(c[4], c[2], 0.35))
-      .f('uRot', this.rot).f('uNeedle', Math.atan2(S[2], S[0])).f('uRn', rn).f('uBand', P.band ?? 0.06).f('uShine', P.shine ?? 0.5).f('uGlow', P.glow ?? 0.5).f('uRev', REV).f('uAge', this.age);
+      .f('uRot', this.rot).f('uNeedle', Math.atan2(S[2], S[0])).f('uRn', rn).f('uBand', P.band ?? 0.07).f('uShine', P.shine ?? 0.5).f('uGlow', P.glow ?? 0.6).f('uRev', REV).f('uAge', this.age);
     this.meshes.record!.draw();
     t.end();
     // a wide disc of samples, then a small one to fill the gaps between them
@@ -541,10 +555,10 @@ export const vinyl: ArtworkDef = {
   tint: 5,
   controls: [
     { ...H('machine', 2), label: 'Machine' }, { ...H('view', 2), label: 'View' }, { ...H('body', 1), label: 'Body', default: 1 }, { ...H('deck', 2), label: 'Deck' }, { ...H('label', 2), label: 'Label' },
-    { id: 'band', label: 'Groove width', hint: 'How wide each turn of the song is cut', min: 0.02, max: 0.1, step: 0.001, default: 0.06, format: (v) => String(Math.round(v * 1000)) },
+    { id: 'band', label: 'Groove width', hint: 'How wide each turn of the song is cut', min: 0.02, max: 0.1, step: 0.001, default: 0.07, format: (v) => String(Math.round(v * 1000)) },
     { id: 'needle', label: 'Needle', hint: 'Where the needle sits: near the edge, or further in with more of the song outside it', min: 0, max: 1, step: 0.01, default: 0.6 },
     { id: 'shine', label: 'Shine', hint: 'How far the lamp light spreads over the grooves', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'glow', label: 'Fresh cut', hint: 'How long the groove glows behind the needle', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'glow', label: 'Fresh cut', hint: 'How long the groove glows behind the needle', min: 0, max: 1, step: 0.01, default: 0.6 },
     { id: 'zoom', label: 'Zoom', hint: 'Closer or further away', min: -0.5, max: 0.8, step: 0.01, default: 0, group: 'camera' },
     { id: 'tilt', label: 'Tilt', hint: 'Look across the record or down on it', min: -0.6, max: 1, step: 0.01, default: 0, group: 'camera' },
     { id: 'blur', label: 'Lens blur', hint: 'How soft everything away from the needle gets', min: 0, max: 1, step: 0.01, default: 0.25, group: 'camera' },
@@ -556,7 +570,7 @@ export const vinyl: ArtworkDef = {
   drift: 0.35,
   variants: [
     { name: 'Listening', params: { machine: 0, view: 0, body: 1, deck: 0, label: 0 }, palette: 'walnut' },
-    { name: 'Needle', params: { machine: 0, view: 2, body: 1, deck: 0, label: 0, blur: 0.6, band: 0.07 }, palette: 'walnut' },
+    { name: 'Needle', params: { machine: 0, view: 2, body: 1, deck: 0, label: 0, blur: 0.6, band: 0.09 }, palette: 'walnut' },
     { name: 'White deck', params: { machine: 1, view: 0, body: 0, deck: 1, label: 1, blur: 0.25 }, palette: 'studio' },
     { name: 'Straight line', params: { machine: 2, view: 0, body: 1, deck: 2, label: 2, needle: 0.5 }, palette: 'midnight' },
     { name: 'From above', params: { machine: 0, view: 1, body: 1, deck: 0, label: 0, blur: 0.1, needle: 0.75 }, palette: 'racing' },
