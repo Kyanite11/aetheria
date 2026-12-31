@@ -183,7 +183,8 @@ void main() {
   float style = vI.z, d = length(vRel);
   vec2 fv = max(vec2(length(vec2(dFdx(vF.x), dFdy(vF.x))), length(vec2(dFdx(vF.y), dFdy(vF.y)))), vec2(1e-4));
   float yb = clamp(vF.y / max(vI.w, 1.0), 0.0, 1.0);
-  vec2 now = trail(vI.y, 0.0);
+  // the light climbs a building over a fifth of a second instead of jumping up
+  vec2 now = (trail(vI.y, 0.0) + trail(vI.y, 0.07) + trail(vI.y, 0.14) + trail(vI.y, 0.22)) * 0.25;
   vec2 mus = vec2(now.x, trail(vI.y, yb * 0.55).y);
   vec3 V = vRel / max(d, 1e-3), col = uNight * 0.24 + uHaze * 0.02 * (1.0 - vJ.w);
   if (style > 19.5) col = concrete();
