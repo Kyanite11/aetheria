@@ -49,7 +49,7 @@ vec3 shape(vec2 q, float open, float e, float r1, float r2) {
   float L, W, lift, curl, cup, sharp;
   if (uRay == 1) { L = 5.3; W = 0.8; lift = 0.42 - 0.36 * r1; curl = 0.25 + 0.5 * r2; cup = 0.5; sharp = 0.95; }
   else if (uKind == 2) { L = 3.5; W = 0.98; lift = mix(0.95, 0.42, open); curl = mix(-1.7, 0.62, open); cup = mix(0.75, 0.42, open); sharp = 0.62; }
-  else if (uKind == 3) { L = 3.0; W = 1.15; lift = mix(0.8, 0.34, open); curl = mix(-1.0, -0.6, open); cup = 0.36; sharp = 0.78; }
+  else if (uKind == 3) { L = 3.0; W = 1.15; lift = mix(0.6, 0.34, open); curl = mix(-0.45, -0.6, open); cup = 0.36; L *= mix(0.8, 1.0, open); W *= mix(1.25, 1.0, open); sharp = 0.78; }
   else { L = 2.5; W = 1.16; lift = mix(1.1, 0.5, open); curl = mix(-0.5, 0.45, open); cup = 0.2; sharp = 0.55; }
   lift += 0.32 * e;
   // outline: narrow foot, widest beyond the middle, a soft point
@@ -162,7 +162,7 @@ void main() {
     float occ = smoothstep(-0.05, 0.62, along + 0.22 * e + 0.12 * (1.0 - vM.w)) * 0.84 + 0.16;
     float through = pow(clamp(dot(-v, l) * 0.5 + 0.5, 0.0, 1.0), 2.0) * 0.5 + 0.12 * (1.0 - nl);
     c = base * (wrap * mix(0.3, 1.0, sh) * 1.25 + 0.2 * (0.6 + 0.4 * n.y) + through * 0.32 * smoothstep(0.3, 1.0, along)) * occ;
-    c += (uKind == 3 ? 0.2 : 0.055) * pow(nh, uKind == 3 ? 34.0 : 14.0) * sh * vec3(1.0, 0.96, 0.9);
+    c += (uKind == 3 ? 0.14 : 0.055) * pow(nh, uKind == 3 ? 34.0 : 14.0) * sh * vec3(1.0, 0.96, 0.9);
     c += base * fres * 0.16 * occ;
     c += mix(base, uAcc, 0.65) * uGlow * (1.5 * hit * hit + 0.55 * e * e) * smoothstep(0.1, 0.95, along) * occ;
   } else {
@@ -175,7 +175,7 @@ void main() {
       base *= 1.0 + 0.25 * (1.0 - smoothstep(0.0, 0.35, rho));
       c = base * (wrap * mix(0.28, 1.0, sh) * 1.3 + 0.2) * occ + 0.17 * pow(nh, 38.0) * sh * vec3(1.0, 0.95, 0.88);
       c += base * fres * 0.22;
-      c += mix(base, uAcc, 0.72) * uGlow * (1.5 * hit * hit + 0.5 * e * e) * occ;
+      c += mix(base, uAcc, 0.72) * uGlow * (1.5 * hit * hit + 0.28 * e * e) * occ;
     } else {
       // glass: dark toward the light, a pool of light on the far side, a crisp glint, a bright rim
       float pool = pow(clamp(dot(n, normalize(vec3(-l.x, 0.55 * l.y, -l.z))) * 0.5 + 0.5, 0.0, 1.0), 5.0);
@@ -218,7 +218,7 @@ function blob(rings: number, segs: number) {
 }
 function strip(nu: number, nv: number) {
   const v: number[] = [], ix: number[] = [];
-  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) v.push((i / nu) * 2 - 1, j / nv);
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) v.push((i / nu) * 2 - 1, 1 - Math.pow(1 - j / nv, 1.5)); // finer toward the tip
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + nu + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); }
   return { v: new Float32Array(v), ix: new Uint16Array(ix) };
 }
@@ -250,7 +250,7 @@ class Shadow {
 
 const palettes: Palette[] = [
   // background, heart, middle, rim (petals), struck light
-  { id: 'august', name: 'August', colors: ['#12100c', '#5f7a2e', '#5a3418', '#f0a81e', '#ffe2a0'], dark: true },
+  { id: 'august', name: 'August', colors: ['#12100c', '#5f7a2e', '#5a3418', '#f0a81e', '#ffd27a'], dark: true },
   { id: 'dahlia', name: 'Dahlia', colors: ['#150a10', '#5c1030', '#c22f4e', '#f59a86', '#ffd9b0'], dark: true },
   { id: 'agave', name: 'Agave', colors: ['#0c1413', '#b7d6b0', '#6fa89a', '#3f6f78', '#f59aa0'], dark: true },
   { id: 'lagoon', name: 'Lagoon', colors: ['#071018', '#ffd59a', '#2fa8a4', '#2b4fa8', '#fff0c8'], dark: true },
@@ -275,7 +275,7 @@ class Phyllo implements ArtworkInstance {
     this.pDraw = ctx.program('phyllo', FRAG, ray(VERT));
     this.pDepth = ctx.program('phyllo.depth', DEPTH, ray(VERT));
     this.pBack = ctx.program('phyllo.back', BACK);
-    const hi = !ctx.preview && ctx.tier >= 1, b = hi ? blob(9, 22) : blob(6, 14), p = hi ? strip(8, 14) : strip(6, 9);
+    const hi = !ctx.preview && ctx.tier >= 1, top = hi && ctx.tier >= 2, b = hi ? blob(9, 22) : blob(6, 14), p = top ? strip(10, 18) : hi ? strip(8, 13) : strip(6, 9);
     const ks = new Float32Array(MAXN); for (let i = 0; i < MAXN; i++) ks[i] = i;
     this.blob = new Mesh(ctx.gl, b.v, [2], b.ix, [1], MAXN); this.blob.setInstances(ks, MAXN);
     this.petal = new Mesh(ctx.gl, p.v, [2], p.ix, [1], MAXN); this.petal.setInstances(ks, MAXN);
@@ -306,7 +306,7 @@ class Phyllo implements ArtworkInstance {
     const c = 1 / Math.sqrt(N), curv = P.dome ?? 0, rayN = P.rays ?? 0;
     const asp = f.aspect, fov = 0.55, tilt = Math.max(-0.2, Math.min(1.45, (P.tilt ?? 0.3) * 1.35 + f.orbit.pitch));
     const yaw = f.orbit.yaw + this.turn, fit = Math.min(1, asp * 0.95);
-    const wide = (rayN > 0 ? 1.8 : curv > 0.9 ? 1.32 : kind >= 2 && kind < 5 ? 1.36 : 1.16) - 0.14 * Math.min(1, curv);
+    const wide = (rayN > 0 ? 1.8 : curv > 0.9 ? 1.08 : kind >= 2 && kind < 5 ? 1.36 : 1.16) - 0.14 * Math.min(1, curv);
     const dist = (wide / Math.tan(fov / 2)) / Math.pow(fit, 0.9) / ((0.62 + 1.3 * (P.zoom ?? 0.35)) * (f.orbit.zoom ?? 1));
     const sy = Math.sin(yaw), cy = Math.cos(yaw), st = Math.sin(tilt), ct = Math.cos(tilt);
     const at: V3 = [0, curv > 0.9 ? -0.5 : -0.24 * Math.min(1, curv), 0];
