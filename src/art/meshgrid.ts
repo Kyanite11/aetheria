@@ -122,7 +122,7 @@ vec3 sky(vec3 d, vec2 p) {
   vec3 c = uBg * (1.0 - 0.6 * smoothstep(0.1, 1.0, r)) + uGlow * 0.035 * exp(-r * r * 5.0);
   float az = atan(d.x, -d.z), el = asin(clamp(d.y, -1.0, 1.0));
   // fine dust far behind the net
-  vec2 g = vec2(az * cos(el), el) * 34.0, id = floor(g), h = hash22(id + 3.0), q = fract(g) - 0.2 - 0.6 * h;
+  vec2 g = vec2(az * cos((floor(el * 34.0) + 0.5) / 34.0), el) * 34.0, id = floor(g), h = hash22(id + 3.0), q = fract(g) - 0.2 - 0.6 * h;
   float big = hash12(id + 31.0), px = 34.0 / (uRes.y * uFoc);
   c += mix(uGlow, vec3(1.0), 0.5) * step(0.72, big) * smoothstep(0.02 + px * 1.5, 0.0, length(q)) * (0.04 + 0.3 * pow(max(big - 0.72, 0.0) / 0.28, 5.0)) * smoothstep(1.35, 1.1, abs(el));
   return c;
@@ -141,7 +141,7 @@ const palettes: Palette[] = [
 
 /** How each form likes to be looked at: distance, tilt, start angle, threads around, rings along */
 const VIEW = [
-  { d: 5.3, tilt: 0.72, yaw: 0.6, around: 150, along: 60, su: 300, sv: 150, y: 0.0, body: 0.8 },
+  { d: 5.3, tilt: 0.72, yaw: 0.6, around: 150, along: 60, su: 300, sv: 150, y: -0.16, body: 0.8 },
   { d: 5.0, tilt: 0.72, yaw: 0.3, around: 132, along: 44, su: 260, sv: 130, y: 0, body: 0.85 },
   { d: 5.0, tilt: 0.34, yaw: 0.2, around: 108, along: 84, su: 220, sv: 200, y: 0, body: 0.75 },
   { d: 5.6, tilt: 0.62, yaw: 0.9, around: 64, along: 128, su: 170, sv: 260, y: 0, body: 0.8 },

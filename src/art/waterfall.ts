@@ -136,7 +136,7 @@ vec3 sky(vec3 d, vec2 p) {
   if (uScene > 2.5 && uScene < 3.5) {
     float r = length(p);
     vec3 c = uBg * (1.0 - 0.45 * smoothstep(0.2, 1.0, r)) + mix(uFar, uMoon, 0.4) * 0.06 * exp(-r * r * 6.0) * uSkyAmt * 2.0;
-    return c + mix(uMoon, vec3(1.0), 0.5) * starAt(vec2(az * cos(el), el) * 30.0, 0.45, 30.0 * px) * 0.8 * uSkyAmt * smoothstep(1.4, 1.1, abs(el));
+    return c + mix(uMoon, vec3(1.0), 0.5) * starAt(vec2(az * cos((floor(el * 30.0) + 0.5) / 30.0), el) * 30.0, 0.45, 30.0 * px) * 0.8 * uSkyAmt * smoothstep(1.4, 1.1, abs(el));
   }
   vec3 dusk = mix(uFar, uMoon, 0.3);
   vec3 c = uBg * (1.0 - 0.4 * smoothstep(0.1, 0.9, e));
@@ -156,7 +156,7 @@ vec3 sky(vec3 d, vec2 p) {
     c += mix(uMoon, uFar, 0.35) * s * 0.85 * uSkyAmt * smoothstep(0.02, 0.22, el);
     c += uMoon * 0.018 * exp(-r * r * 14.0) * uSkyAmt;
   } else {
-    float st = starAt(vec2(az * cos(el), el) * 34.0, 0.32, 34.0 * px);
+    float st = starAt(vec2(az * cos((floor(el * 34.0) + 0.5) / 34.0), el) * 34.0, 0.32, 34.0 * px);
     float md = acos(clamp(dot(normalize(d), uMoonDir), -1.0, 1.0)), R = 0.135, disc = smoothstep(R + 1.2 * px, R - 1.2 * px, md);
     vec3 mu = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0))), mv = cross(mu, uMoonDir);
     vec2 q = vec2(dot(d, mu), dot(d, mv)) / R;
