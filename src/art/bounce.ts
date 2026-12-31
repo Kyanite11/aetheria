@@ -11,7 +11,7 @@ import { Hear } from './lib/hear';
 import { Echo } from './lib/echo';
 import { Sheet, WIRE_FRAG, Wires, wireVert } from './lib/orbwires';
 
-const RINGS = 30;
+const RINGS = 25;
 const MAXB = 4;
 const SHOCKS = 8;
 
@@ -68,7 +68,7 @@ vec4 ink(float c, float u, vec3 p, float z) {
   vec4 G = uRange[b];
   vec2 m = trail(mix(G.x, G.y, e), 0.02 + 0.4 * tri(u + 0.25));
   vec3 col = mix(uCol[b], vec3(1.0, 0.97, 0.93), 0.3 * m.y);
-  return vec4(col * (0.07 + 0.93 * n * n) * (0.24 + 0.7 * m.x + 0.8 * m.y + 0.35 * uBall[b].w), 0.75 + 0.35 * m.x + 0.6 * m.y);
+  return vec4(col * (0.07 + 0.93 * n * n) * (0.15 + 0.85 * m.x + 0.9 * m.y + 0.3 * uBall[b].w), 0.75 + 0.5 * m.x + 0.7 * m.y);
 }`;
 
 interface Ball {
@@ -238,7 +238,7 @@ export const bounce: ArtworkDef = {
   create: (ctx) => new Bounce(ctx),
   drift: 0.4,
   variants: [
-    { name: 'Colliding Pair', params: { count: 2, size: 0.45, speed: 0.5, impact: 0.3, trail: 0.25 }, palette: 'paper' },
+    { name: 'Colliding Pair', params: { count: 2, size: 0.45, speed: 0.5, impact: 0.3, trail: 0.15 }, palette: 'paper' },
     { name: 'Solo Globe', params: { count: 1, size: 0.75, speed: 0.4, impact: 0.35, trail: 0.15, reach: 0.65 }, palette: 'mint' },
     { name: 'Ricochet Trio', params: { count: 3, size: 0.45, speed: 0.75, impact: 0.5, trail: 0.4 }, palette: 'deco' },
     { name: 'Long Exposure', params: { count: 2, size: 0.4, speed: 0.5, impact: 0.2, trail: 0.95 }, palette: 'rose' },
