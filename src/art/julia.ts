@@ -152,7 +152,7 @@ void main() {
     float el = length(e), n = clamp(-log2(rad) * 1.55, 0.0, 60.0), rp = rad / px;
     // size is pitch, and where it hangs in the window shifts it a little, so equal circles sing apart
     n = max(0.0, n * 1.25 + 1.6 * (0.5 + 0.5 * sin(atan(cen.y, cen.x))) * smoothstep(0.1, 0.5, length(cen)) - 0.8);
-    vec2 l = light(n) * (1.0 - 0.45 * smoothstep(0.35, 0.9, rad));   // the largest circles shine more softly
+    vec2 l = light(n) * (0.72 - 0.30 * smoothstep(0.25, 0.8, rad));   // the largest circles shine more softly
     vec3 c = ramp(pitch(n)), dc = deep(c), lc = mix(dc, c, clamp(0.25 + l.x + l.y, 0.0, 1.0));
     float in0 = 1.0 - smoothstep(-0.7, 0.7, (el - 1.0) * rp);
     vec2 es = cm(e, back);
@@ -267,7 +267,7 @@ class Julia implements ArtworkInstance {
     // measured against everything else that is sounding, so a full band lights its peaks and not the whole picture
     let mh = 0, ms = 0;
     for (let k = 0; k < 64; k++) { mh += H.hit[k] / 64; ms += H.spec[k] / 64; }
-    const up = 1 - Math.exp(-f.realDt / 0.055), gs = 1 / (1 + 2.2 * Math.max(0, ms - 0.18));
+    const up = 1 - Math.exp(-f.realDt / (form === 2 ? 0.09 : 0.055)), gs = 1 / (1 + 2.2 * Math.max(0, ms - 0.18));
     for (let i = 0; i < LEVELS; i++) {
       const x = Math.max(0, i - go), j = Math.floor(x), t = x - j, pi = 1 - Math.exp(-i / spread), h = H.hitAt(pi);
       const v = (W[j] * (1 - t) + W[Math.min(LEVELS - 1, j + 1)] * t) * die;
