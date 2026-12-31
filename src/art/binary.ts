@@ -418,7 +418,7 @@ const SCENES: Scene[] = [
   // a pulsar and its companion
   { a: 3.0, r: [0.62, 0.11, 0], white: [0, 1, 0], size: [0.6, 0.3, 1], merge: 0, twist: 0.75, gas: 0, disk: [1, 0.3], turns: 3, beam: 1, depth: 1.05, tilt: 0.34, dist: 9.0, waves: 0.9, reach: 7.5, spin: 0.8 },
   // so close that they share one atmosphere
-  { a: 1.62, r: [0.84, 0.66, 0], white: [0, 0.04, 0], size: [0.85, 0.75, 1], merge: 0.75, twist: 0.95, gas: 0, disk: [1, 0.3], turns: 3, beam: 0, depth: 1.2, tilt: 0.36, dist: 8.4, waves: 1.05, reach: 7, spin: 1.35 },
+  { a: 1.45, r: [0.84, 0.66, 0], white: [0, 0.04, 0], size: [0.85, 0.75, 1], merge: 0.75, twist: 0.95, gas: 0, disk: [1, 0.3], turns: 3, beam: 0, depth: 1.2, tilt: 0.36, dist: 8.4, waves: 1.05, reach: 7, spin: 1.35 },
   // a close pair and a third star further out
   { a: 1.75, r: [0.5, 0.4, 0.3], white: [0, 0.05, 0.2], size: [0.5, 0.45, 0.42], merge: 0, twist: 0.8, gas: 0, disk: [0.6, 0.3], turns: 2, beam: 0, depth: 0.95, tilt: 0.5, dist: 9.8, waves: 0.95, reach: 8, spin: 1.25 },
   // two small heavy stars falling toward each other, seen from higher up: the waves are the picture
@@ -523,7 +523,7 @@ class Binary implements ArtworkInstance {
     this.eye = [look[0] + Math.sin(yaw) * Math.cos(pitch) * dist, look[1] + Math.sin(pitch) * dist, look[2] + Math.cos(yaw) * Math.cos(pitch) * dist];
     this.fw = norm([look[0] - this.eye[0], look[1] - this.eye[1], look[2] - this.eye[2]]);
     this.rt = norm(cross(this.fw, [0, 1, 0])); this.up = cross(this.rt, this.fw);
-    this.foc = 1.75 * (0.74 + 0.52 * (P.zoom ?? 0.5)) * Math.min(1, 0.42 + 0.43 * f.aspect);
+    this.foc = 1.75 * (0.74 + 0.52 * (P.zoom ?? 0.5)) * Math.min(1, 0.17 + 0.69 * f.aspect);
     // the pulsar's magnetic axis leans and turns
     const bl = 0.62; this.beamDir = norm([Math.sin(bl) * Math.cos(this.beam), Math.cos(bl), Math.sin(bl) * Math.sin(this.beam)]);
 
