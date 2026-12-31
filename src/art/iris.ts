@@ -124,7 +124,7 @@ uniform float uRound, uLift;
 // how loud a stretch of pitches was, as one soft hill
 float hill(float x, float ago) {
   float s = 0.0, w = 0.0;
-  for (int i = -4; i < 5 + uZero_; i++) { float k = float(i) * 0.5, g = exp(-k * k * 0.7); s += g * trail(x + k * 0.022, ago).x; w += g; }
+  for (int i = -4; i < 5 + uZero_; i++) { float k = float(i) * 0.5, g = exp(-k * k * 0.7); s += g * trail(x + k * 0.036, ago).x; w += g; }
   return s / w;
 }
 void main() {
@@ -250,7 +250,7 @@ void main() {
   float edge = exp(-(1.0 - rr) / 0.018) * 0.5;
   col += interference(h * 0.9 + 0.1, 0.3) * (uKey + uFill) * 0.16 * edge;
   float body = 0.10 + 0.55 * pow(1.0 - z, 3.0);
-  col *= 1.5;
+  col *= 1.85;
   fragColor = vec4(col * cover * vX.x, cover * body * vX.x);
 }`;
 
@@ -343,7 +343,7 @@ void main() {
     cc += (uKey + uFill) * 0.045 * exp(-m * m / (0.0018 * 0.0018));
     col += cc * v; al = max(al, 0.10 * v);
   }
-  fragColor = vec4(col * 1.4, al);
+  fragColor = vec4(col * 1.75, al);
 }`;
 
 const BACK = PRELUDE + `
@@ -398,6 +398,7 @@ const LOOKS: Look[] = [
   { kind: 'cluster', tiles: [2, 2], film: 400 },
   { kind: 'drift', tiles: [4, 3], film: 220 },
   { kind: 'macro', tiles: [1, 1], film: 640 },
+  { kind: 'cluster', tiles: [2, 1], film: 480 },
 ];
 // the first tones of a drumhead: spokes, and where the Bessel function crosses zero
 const DRUM: [number, number][] = [[0, 2.405], [1, 3.832], [2, 5.136], [0, 5.52], [3, 6.38], [1, 7.016], [4, 7.588], [2, 8.417], [5, 8.771], [3, 9.761], [6, 9.936], [4, 11.065]];
@@ -406,7 +407,7 @@ const palettes: Palette[] = [
   // background, three bands, window light, side light
   { id: 'soap', name: 'Soap', colors: ['#070914', '#ffb648', '#e03c98', '#2a78e0', '#fff0dc', '#94b8ff'], dark: true },
   { id: 'dusk', name: 'Dusk', colors: ['#110914', '#ffb060', '#e8446c', '#6a4ce8', '#ffe2c8', '#c090ff'], dark: true },
-  { id: 'peacock', name: 'Peacock', colors: ['#03100f', '#e8c850', '#1c58d0', '#14b494', '#eafff4', '#70c8ff'], dark: true },
+  { id: 'peacock', name: 'Peacock', colors: ['#03100f', '#e8c850', '#1c58d0', '#2aa692', '#eafff4', '#70c8ff'], dark: true },
   { id: 'goldleaf', name: 'Gold leaf', colors: ['#0f0a08', '#ffcc60', '#d8583a', '#8c6a4a', '#fff0d0', '#ffb488'], dark: true },
   { id: 'opal', name: 'Opal', colors: ['#12131b', '#ffc49a', '#c890e8', '#7cd4d4', '#ffffff', '#d8dcff'], dark: true },
   { id: 'petrol', name: 'Petrol', colors: ['#050508', '#e09a28', '#9a28b0', '#0a8aa0', '#ffe8f0', '#7098f8'], dark: true },
@@ -466,8 +467,10 @@ class SoapFilm implements ArtworkInstance {
       const ph = (order % 1) * 3, k = Math.floor(ph), f = ph - k, s = f * f * (3 - 2 * f), A = band[k % 3], B = band[(k + 1) % 3];
       // the thinnest film stays silver, and black where it is about to burst
       const on = Math.min(1, Math.max(0, (order - 0.55) / 0.5)), amt = 0.7 * on;
-      const light = c[0] + (A[0] + (B[0] - A[0]) * s + 0.19 * Math.cos((order - 0.36) * Math.PI * 2) - 0.07 - c[0]) * 0.62 * on - 0.16 * (1 - on);
+      const light = c[0] + (A[0] + (B[0] - A[0]) * s + 0.13 * Math.cos((order - 0.10) * Math.PI * 2) - 0.05 - c[0]) * 0.62 * on - 0.13 * (1 - on);
       const q = [light, 0, 0]; for (let j = 1; j < 3; j++) q[j] = c[j] * 1.3 * (0.4 + 0.6 * on) * (1 - amt) + (A[j] + (B[j] - A[j]) * s) * 1.4 * amt;
+      if (k === 2 && order > 1) q[1] -= 0.11 * Math.sin(Math.PI * f); // blue turns to gold through green, not grey
+      if (order < 1.25) { const g = Math.min(1, Math.max(0, (order - 0.5) / 0.35)) * Math.min(1, (1.25 - order) / 0.25), w = g * g * (3 - 2 * g); q[0] += (0.74 - q[0]) * w; for (let j = 1; j < 3; j++) q[j] += (band[0][j] * 1.1 - q[j]) * w; } // the first colour out of silver is a clear gold
       const r = fromLab(q); for (let j = 0; j < 3; j++) o[i * 4 + j] = Math.max(0, Math.min(1.5, r[j] * 1.25));
       o[i * 4 + 3] = 1;
     }
@@ -540,24 +543,24 @@ class SoapFilm implements ArtworkInstance {
     this.pProj.use().tex('uVel', vel.read.tex).tex('uP', prs.read.tex).f('uTexel', tx, ty).f('uCell', cell, cell); blit(gl, vel.write); vel.swap();
     p = tile(this.pDrain.use().tex('uVel', vel.read.tex).tex('uFilm', film.read.tex)).f('uDt', dt).f('uDrain', 0.06 + 0.7 * Math.pow(P.drain ?? 0.5, 2)).f('uThick', thick).f('uT', this.t).f('uFilmPx', film.w, film.h).f('uReset', this.fresh ? 1 : 0);
     notes(p); blit(gl, film.write); film.swap(); this.fresh = false;
-    p = tile(this.pWave.use().tex('uBes', this.bes)).i('uRips', this.rip.length).i('uModes', L.kind === 'ring' ? MODES : 0).tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head).f('uLift', 0.42 * react * (0.6 + 0.5 * f.shared.lively)).f('uRound', L.kind === 'ring' || L.kind === 'macro' ? 0 : 1);
+    p = tile(this.pWave.use().tex('uBes', this.bes)).i('uRips', this.rip.length).i('uModes', L.kind === 'ring' ? MODES : 0).tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head).f('uLift', 0.46 * react * (0.6 + 0.5 * f.shared.lively)).f('uRound', L.kind === 'ring' || L.kind === 'macro' ? 0 : 1);
     gl.uniform4fv(p.loc('uRip[0]'), this.ripA); gl.uniform2fv(p.loc('uRipT[0]'), this.ripT); gl.uniform4fv(p.loc('uMode[0]'), this.modeA);
     blit(gl, this.wave);
     // ------------------------------------------------ the picture
     const c = this.col, px = 1 / f.height, zoom = (P.zoom ?? 1) * (f.orbit.zoom ?? 1), fit = Math.min(1, f.aspect / 1.05);
     this.pBack.use().v3('uBg', c[0]).v3('uKey', c[4]).v3('uFill', c[5]).f('uAspect', f.aspect); blit(gl, out);
     const light = (p: Program) => tile(p.tex('uLut', this.lut).tex('uFilm', film.read.tex).tex('uWave', this.wave!.tex)).f('uFilmPx', film.w, film.h).f('uWavePx', this.wave!.w, this.wave!.h)
-      .v3('uKey', c[4]).v3('uFill', c[5]).v3('uBg', c[0]).f('uGloss', (0.15 + 1.7 * (P.gloss ?? 0.5)) * (L.kind === 'ring' ? 0.3 : L.kind === 'macro' ? 0 : 1)).f('uBase', L.kind === 'ring' || L.kind === 'macro' ? 0.55 : 0.36).f('uTurn', 0.8 * Math.sin(f.orbit.yaw)).f('uPx', px).f('uAspect', f.aspect);
+      .v3('uKey', c[4]).v3('uFill', c[5]).v3('uBg', c[0]).f('uGloss', (0.15 + 1.7 * (P.gloss ?? 0.5)) * (L.kind === 'ring' ? 0.3 : L.kind === 'macro' ? 0 : 1)).f('uBase', L.kind === 'ring' || L.kind === 'macro' ? 0.55 : 0.28).f('uTurn', 0.8 * Math.sin(f.orbit.yaw)).f('uPx', px).f('uAspect', f.aspect);
     out.bind(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (L.kind === 'bubble' || L.kind === 'drift') {
       const n = this.place(f, L, zoom, fit);
       const p = light(this.pBubble.use()).f('uView', f.aspect, 1);
-      const a = new Float32Array(MAXB * 4), b = new Float32Array(MAXB * 4); for (let i = 0; i < MAXB; i++) { a.set(this.bend.subarray(i * 8, i * 8 + 4), i * 4); b.set(this.bend.subarray(i * 8 + 4, i * 8 + 8), i * 4); }
+      const a = new Float32Array(MAXB * 4), b = new Float32Array(MAXB * 4); for (let i = 0; i < MAXB; i++) { for (let j = 0; j < 4; j++) { a[i * 4 + j] = 0.105 * Math.tanh(this.bend[i * 8 + j] / 0.13); b[i * 4 + j] = 0.036 * Math.tanh(this.bend[i * 8 + 4 + j] / 0.08); } }
       gl.uniform4fv(p.loc('uB[0]'), this.bub); gl.uniform4fv(p.loc('uBx[0]'), this.bubX); gl.uniform4fv(p.loc('uMa[0]'), a); gl.uniform4fv(p.loc('uMb[0]'), b);
       gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); gl.bindVertexArray(null);
     } else if (L.kind === 'cluster') {
-      this.foam(f, zoom, fit);
-      const p = light(this.pCluster.use()).i('uN', 4); gl.uniform4fv(p.loc('uS[0]'), this.bub);
+      this.foam(f, zoom, fit, L.tiles[0] * L.tiles[1]);
+      const p = light(this.pCluster.use()).i('uN', L.tiles[0] * L.tiles[1]); gl.uniform4fv(p.loc('uS[0]'), this.bub);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else {
       light(this.pFlat.use()).f('uRing', L.kind === 'ring' ? 1 : 0).f('uTilt', Math.max(0.05, Math.min(1.2, 0.52 + ((P.tilt ?? 0.5) - 0.5) + f.orbit.pitch + 0.05 * Math.sin(this.t * 0.21))))
@@ -580,7 +583,7 @@ class SoapFilm implements ArtworkInstance {
     const n = L.kind === 'drift' ? 12 : L.kind === 'cluster' ? 4 : 1, W = [4.6, 4.1, 4.9, 3.8, 7.6, 8.3, 11, 10];
     for (let i = 0; i < n; i++) for (let j = 0; j < 8; j++) {
       const o = i * 8 + j, w = W[j] * (1 + 0.06 * i), idle = 0.012 * Math.sin(this.t * (0.5 + 0.13 * j) + i * 1.7 + j * 2.1) * (j < 4 ? 1 : 0.4);
-      for (let s = 0; s < 2; s++) { const q = dt / 2; this.bendV[o] += (w * w * (idle - this.bend[o]) - 2 * 0.16 * w * this.bendV[o]) * q; this.bend[o] = Math.max(-0.13, Math.min(0.13, this.bend[o] + this.bendV[o] * q)); }
+      for (let s = 0; s < 2; s++) { const q = dt / 2; this.bendV[o] += (w * w * (idle - this.bend[o]) - 2 * 0.16 * w * this.bendV[o]) * q; this.bend[o] += this.bendV[o] * q; }
     }
     if (L.kind === 'ring') for (let i = 0; i < MODES; i++) {
       const x = (i + 0.5) / MODES, a = Math.max(h.at(x), h.at(x - 0.03), h.at(x + 0.03));
@@ -603,21 +606,21 @@ class SoapFilm implements ArtworkInstance {
     }
     return 12;
   }
-  /** Four bubbles sharing walls. Soap films always meet at 120 degrees, which fixes how far apart the centres are. */
-  private foam(f: Frame, zoom: number, fit: number) {
-    const R = [1.0, 0.84, 0.72, 0.56], C: [number, number, number][] = [], dt = Math.min(0.04, f.dt);
+  /** A few bubbles sharing walls. Soap films always meet at 120 degrees, which fixes how far apart the centres are. */
+  private foam(f: Frame, zoom: number, fit: number, n: number) {
+    const R = n === 2 ? [1.0, 0.76] : [1.0, 0.84, 0.72, 0.56], C: [number, number, number][] = [], dt = Math.min(0.04, f.dt);
     const r = R.map((x, i) => { this.sizeV[i] += (-49 * this.size[i] - 2.4 * this.sizeV[i]) * dt; this.size[i] += this.sizeV[i] * dt; return x * (1 + Math.max(-0.12, Math.min(0.16, this.size[i])) + 0.012 * Math.sin(this.t * 0.6 + i * 2)); });
     const D = (i: number, j: number) => Math.sqrt(r[i] * r[i] + r[j] * r[j] - r[i] * r[j]);
     C[0] = [0, 0, 0]; C[1] = [D(0, 1), 0, 0];
-    { const a = D(0, 2), b = D(1, 2), d = C[1][0], x = (a * a - b * b + d * d) / (2 * d); C[2] = [x, Math.sqrt(Math.max(0, a * a - x * x)), 0]; }
+    if (n > 2) { const a = D(0, 2), b = D(1, 2), d = C[1][0], x = (a * a - b * b + d * d) / (2 * d); C[2] = [x, Math.sqrt(Math.max(0, a * a - x * x)), 0]; }
     const sit = (i: number, j: number, k: number, n: number, up: number): [number, number, number] => {
       const a = C[i], ex = nrm(sb(C[j], a)), d = len(sb(C[j], a)), ik = sb(C[k], a), ii = dt3(ex, ik), ey = nrm(sb(ik, ex.map((v) => v * ii) as V)), ez = cr(ex, ey), jj = dt3(ey, ik), ra = D(i, n), rb = D(j, n), rc = D(k, n);
       const x = (ra * ra - rb * rb + d * d) / (2 * d), y = (ra * ra - rc * rc + ii * ii + jj * jj) / (2 * jj) - ii / jj * x, z = Math.sqrt(Math.max(0, ra * ra - x * x - y * y)) * up;
       return [0, 1, 2].map((q) => a[q] + ex[q] * x + ey[q] * y + ez[q] * z) as V;
     };
-    C[3] = sit(0, 1, 2, 3, 1);
+    if (n > 3) C[3] = sit(0, 1, 2, 3, 1);
     this.yaw += dt * 0.07;
-    const ya = this.yaw + f.orbit.yaw, pi = 0.35 + 0.12 * Math.sin(this.t * 0.11) + f.orbit.pitch, cy = Math.cos(ya), sy = Math.sin(ya), cp = Math.cos(pi), sp = Math.sin(pi), k = 0.30 * zoom * fit;
+    const ya = (n === 2 ? 0.35 + 0.55 * Math.sin(this.yaw * 1.6) : this.yaw) + f.orbit.yaw, pi = 0.35 + 0.12 * Math.sin(this.t * 0.11) + f.orbit.pitch, cy = Math.cos(ya), sy = Math.sin(ya), cp = Math.cos(pi), sp = Math.sin(pi), k = (n === 2 ? 0.285 : 0.30) * zoom * fit;
     let m: V = [0, 0, 0], w = 0; C.forEach((c, i) => { const q = R[i] ** 3; w += q; m = [m[0] + c[0] * q, m[1] + c[1] * q, m[2] + c[2] * q]; });
     C.forEach((c, i) => { const x = c[0] - m[0] / w, y = c[1] - m[1] / w, z = c[2] - m[2] / w, x1 = x * cy + z * sy, z1 = z * cy - x * sy; this.bub.set([x1 * k, (y * cp - z1 * sp) * k, (y * sp + z1 * cp) * k, r[i] * k], i * 4); });
   }
@@ -631,12 +634,12 @@ export const iris: ArtworkDef = {
   id: 'iris',
   name: 'Soap Film',
   collection: 'Form',
-  blurb: 'A soap bubble floating in the dark. Its colors come from how thick the film is. Notes drop fresh color that swirls and drains, and the bass makes the bubble wobble.',
+  blurb: 'A soap bubble floating in the dark. Its colors come from how thick the film is. Low notes sit on the left and high ones on the right, and the bands rise where the music sounds. The bass makes the bubble wobble.',
   palettes,
   roles: ['Background', 'First band', 'Second band', 'Third band', 'Window light', 'Side light'],
   tint: 2,
   controls: [
-    { id: 'form', label: 'Form', hint: 'What the film is stretched over', min: 0, max: 4, step: 1, default: 0, hidden: true },
+    { id: 'form', label: 'Form', hint: 'What the film is stretched over', min: 0, max: 5, step: 1, default: 0, hidden: true },
     { id: 'react', label: 'Touch', hint: 'How strongly notes strike the film', min: 0, max: 1, step: 0.01, default: 0.6 },
     { id: 'film', label: 'Thickness', hint: 'Thin film is silver and gold, thick film has many bands of color', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'swirl', label: 'Swirl', hint: 'How much the film is stirred', min: 0, max: 1, step: 0.01, default: 0.4 },
@@ -651,9 +654,10 @@ export const iris: ArtworkDef = {
   draggable: true,
   variants: [
     { name: 'Bubble', params: { form: 0 }, palette: 'soap' },
-    { name: 'Ring', params: { form: 1 }, palette: 'soap' },
+    { name: 'Close up', params: { form: 4, swirl: 0.55 }, palette: 'soap' },
+    { name: 'Pair', params: { form: 5 }, palette: 'dusk' },
     { name: 'Foam', params: { form: 2 }, palette: 'soap' },
-    { name: 'Drifting', params: { form: 3 }, palette: 'soap' },
-    { name: 'Close up', params: { form: 4 }, palette: 'soap' },
+    { name: 'Ring', params: { form: 1, film: 0.6 }, palette: 'opal' },
+    { name: 'Drifting', params: { form: 3 }, palette: 'petrol' },
   ],
 };
