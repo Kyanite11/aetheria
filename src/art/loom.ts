@@ -260,7 +260,7 @@ class Loom implements ArtworkInstance {
       const m = Math.round(n / 2), tw = 0.6 * w;
       for (let i = 0; i < m; i++) { const u = i / (m - 1); this.thread(top(u), low(u + (1 - 2 * u) * tw), u); }
       for (let i = 0; i < n - m; i++) { const u = i / (n - m - 1); this.thread(top(u), low(1 - u - (1 - 2 * u) * tw * 0.4), u, 0.7); }
-      this.rod(top, (u) => u); this.rod(low, (u) => u);
+      this.rod(top, (u) => u); this.rod((u) => low(tw * 0.4 + u * (1 - tw * 0.8)), (u) => u);
     }
   }
 
@@ -273,8 +273,8 @@ class Loom implements ArtworkInstance {
     const warps = Math.min(most, Math.round(t * [0.76, 0.75, 0.3, 0.75][kind] / 2) * 2), rows = Math.min(most, Math.round(t * [0.62, 0.4, 0.8, 0.6][kind]));
     const memory = [5.5, 4.5, 6.5, 6][kind], rowTime = memory / rows, r = this.woven / rowTime, folds = P.folds ?? 0.5;
     const sway = Math.sin(this.spin * 1.4);
-    const yaw = [0.16 * sway, 0.25 * sway, 0.12 * sway, this.spin * 0.5][kind], pitch = [0.12, -0.42, 0.05, 0.22][kind] + 0.05 * Math.sin(this.spin * 1.9) + ((P.tilt ?? 0.5) - 0.5) * 1.3;
-    const view = turn(yaw + f.orbit.yaw, pitch + f.orbit.pitch), zoom = (0.7 + 0.75 * (P.zoom ?? 0.4)) * (f.orbit.zoom ?? 1);
+    const yaw = [0.16 * sway, 0.25 * sway, 0.12 * sway, this.spin * 0.5][kind], pitch = [0.12, -0.42, 0.05, 0.22][kind] + 0.05 * Math.sin(this.spin * 1.9) + ((P.tilt ?? 0.5) - 0.5) * [0.6, 0.9, 1.1, 1.0][kind];
+    const view = turn(yaw + f.orbit.yaw, pitch + f.orbit.pitch), zoom = (0.76 + 0.6 * (P.zoom ?? 0.4)) * (f.orbit.zoom ?? 1);
     const tall = Math.min(1, f.aspect), scale = zoom * [2.95, 2.75 * tall, 2.6, 2.5 * Math.min(1, f.aspect * 1.25)][kind];
     silk.begin();
     for (let k = 2; k < 4; k++) {
@@ -283,7 +283,7 @@ class Loom implements ArtworkInstance {
       p.f('uCenter', 0, 0).f('uScale', scale).f('uHw', silk.weight * fine * (0.6 + 1.5 * (P.weight ?? 0.35)) * Math.pow(240 / t, 0.7) * [0.78, 1, 1, 1][kind]).f('uFocus', (P.focus ?? 0.35) * silk.weight * 0.45)
         .i('uKind', kind).f('uWarps', warps).f('uRows', rows).f('uFrac', r - Math.floor(r)).f('uOdd', Math.floor(r) % 2).f('uRowTime', rowTime)
         .f('uFolds', folds).f('uT', this.clockC).f('uWide', kind === 2 ? Math.max(f.aspect, 1 / f.aspect) * 0.74 : f.aspect * 0.86).f('uUp', f.aspect < 1 ? 1 : 0)
-        .f('uLift', 1.9 * (P.pluck ?? 0.5)).f('uBase', 0.15 + 0.05 * rest)
+        .f('uLift', 0.15 + 1.45 * (P.pluck ?? 0.5)).f('uBase', 0.15 + 0.05 * rest)
         .v3('uLow', c[1]).v3('uMid', c[2]).v3('uHigh', c[3]).v3('uFrame', c[4]).v3('uLight', c[5])
         .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
       silk.draw(k === 2 ? warps : rows, segs);
@@ -328,7 +328,7 @@ class Loom implements ArtworkInstance {
     framer.start();
     for (let i = 0; i < this.n; i += 3) { const o = i * 12; framer.add(view, d[o], d[o + 1], d[o + 2]); framer.add(view, d[o + 4], d[o + 5], d[o + 6]); }
     framer.settle(0.88 * f.aspect, 0.84, f.realDt);
-    const zoom = (0.7 + 0.75 * (P.zoom ?? 0.4)) * (f.orbit.zoom ?? 1), scale = framer.scale * zoom, c = this.pal;
+    const zoom = (0.76 + 0.6 * (P.zoom ?? 0.4)) * (f.orbit.zoom ?? 1), scale = framer.scale * zoom, c = this.pal;
 
     silk.begin();
     for (let k = 0; k < 2; k++) {

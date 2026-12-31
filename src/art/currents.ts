@@ -58,7 +58,7 @@ void main() {
     v = vec2(-d.y, d.x) * (0.55 + 0.5 * smoothstep(0.75, 0.1, r)) - d * 0.16 + eddy * 0.22;
     v *= smoothstep(0.02, 0.14, r);
     pitch = 1.0 - (r - 0.07) / (0.5 * max(1.0, uAspect * 0.86));
-    ago = fract(atan(p.y, p.x) / 6.2832 + 0.25) * uSpan * 0.5;
+    ago = abs(fract(atan(p.y, p.x) / 6.2832 + 0.25) * 2.0 - 1.0) * uSpan * 0.5;   // both ways around from the top
   } else if (uKind == 2) {
     // the magnet: from one pole to the other; high notes run straight across, low ones far around
     vec2 pole = vec2(uAspect < 1.0 ? 0.0 : 0.42 * min(uAspect * 0.8, 1.3), uAspect < 1.0 ? 0.3 : 0.0);
@@ -121,6 +121,7 @@ void main() {
     v += (d / l * 0.25 + vec2(-d.y, d.x) / l * sign(s.w) * 0.55) * ring * uBend;
     light += abs(s.w) * fade * 1.5 * exp(-x * x * 1.3) + ring * 0.65;
   }
+  light = light / (1.0 + 0.22 * light);   // where swirls meet, they don't burn
   if (uKind == 4) { v *= stone; light *= stone; }
   fragColor = vec4(v, light, pitch);
 }`;
@@ -279,12 +280,14 @@ class Currents implements ArtworkInstance {
     blit(gl, this.state.write); this.state.swap();
     this.form = form;
 
-    const all = this.cols * this.rows, n = Math.round(all * (0.25 + 0.75 * (P.lines ?? 0.5))), segs = ctx.preview ? 26 : [36, 48, 64, 72][ctx.tier];
+    const all = this.cols * this.rows, small = Math.min(1, Math.max(0.42, A / 1.4)), n = Math.round(all * small * (0.25 + 0.75 * (P.lines ?? 0.5))), segs = ctx.preview ? 26 : [36, 48, 64, 72][ctx.tier];
+    // many long thick lines share the light that few short thin ones keep for themselves
+    const reach = 0.22 + 0.7 * (P.length ?? 0.5), hw = 0.45 + 0.9 * (P.weight ?? 0.4), load = n / small / 1300 * reach / 0.57 * hw / 0.81, share = Math.min(1.9, Math.max(0.35, Math.pow(load, -0.6)));
     lines.begin();
     const p = lines.use(0, segs);
     p.tex('uState', this.state.read.tex).tex('uFlow', this.flow.tex).i('uCols', this.cols)
-      .f('uReach', 0.22 + 0.7 * (P.length ?? 0.5)).f('uHw', lines.weight * (0.45 + 0.9 * (P.weight ?? 0.4)))
-      .f('uBase', (0.17 + 0.06 * rest) * Math.pow(1200 / n, 0.4)).f('uGlow', 0.95)
+      .f('uReach', reach).f('uHw', lines.weight * hw)
+      .f('uBase', (0.17 + 0.06 * rest) * share).f('uGlow', 0.95 * share)
       .v3('uLow', c[1]).v3('uMid', c[2]).v3('uHigh', c[3]).v3('uLight', c[4]);
     lines.draw(n, segs);
     lines.end(out, c[0], c[1], c[4], [0, 0, 0.8, 0.02], 1.4);

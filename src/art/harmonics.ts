@@ -245,7 +245,7 @@ class Harmonics implements ArtworkInstance {
 
     const most = ctx.preview ? 90 : [110, 160, 260, 260][ctx.tier];
     const lines = Math.min(most, P.strands ?? 150), segs = ctx.preview ? 260 : ctx.tier < 1 ? 360 : 560;
-    const zoom = (0.7 + 0.75 * (P.zoom ?? 0.4)) * (f.orbit.zoom ?? 1);
+    const zoom = (0.76 + 0.6 * (P.zoom ?? 0.4)) * (f.orbit.zoom ?? 1);
     const pitch0 = [0.15, 0.4, 0.62, 0.4, 0.2, 0.42][form] + ((P.tilt ?? 0.5) - 0.5) * 1.6;
     const free = form === 0 || form === 4;
     const yaw = free ? 0.55 * Math.sin(this.spin * 1.3) : 0, roll = form === 1 || form === 2 || form === 3 ? this.spin : 0.08 * Math.sin(this.spin);
@@ -264,7 +264,7 @@ class Harmonics implements ArtworkInstance {
     p.f('uOpen', smooth(Math.sin(Math.PI * e) * 3)).f('uLines', lines).f('uFan', fan)
       .f('uSwell', 0.07).f('uHw', silk.weight * (0.35 + 0.75 * (P.weight ?? 0.35))).f('uFocus', (P.focus ?? 0.35) * silk.weight)
       .f('uRun', 2.3).f('uDist', DIST).f('uScale', scale).f('uCenter', box.x * scale, box.y * scale)
-      .f('uBase', (0.075 + 0.05 * rest) * Math.pow(150 / lines, 0.6)).f('uStretch', wide, 1)
+      .f('uBase', (0.08 + 0.09 * rest) * Math.pow(150 / lines, 0.6)).f('uStretch', wide, 1)
       .v3('uLow', c[1]).v3('uMid', c[2]).v3('uHigh', c[3]).v3('uLight', c[4])
       .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
     silk.draw(Math.ceil(lines), segs);
