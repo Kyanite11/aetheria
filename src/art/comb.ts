@@ -153,7 +153,7 @@ vec3 irid(float x) {
   vec3 base = mix(uA, uB, 0.5 - 0.5 * cos(6.28318 * x));
   vec3 tint = 0.5 + 0.5 * cos(6.28318 * (x * 1.5 + vec3(0.02, 0.36, 0.68)));
   float l = dot(base, vec3(0.25, 0.65, 0.1));
-  return mix(base, mix(base * (0.45 + 1.05 * tint), vec3(l) * (0.25 + 1.2 * tint), 0.4), uIris);
+  return mix(base, mix(base * (0.45 + 1.05 * tint), vec3(l) * (0.2 + 1.35 * tint), 0.72), uIris);
 }
 `;
 
@@ -183,8 +183,8 @@ void main() {
   vec3 L = normalize(vec3(-0.35, 0.85, 0.4));
   float lit = 0.5 + 0.5 * dot(N, L);
   vec3 H = normalize(L + V);
-  float gl1 = pow(max(dot(N, H), 0.0), 420.0);
-  float gl2 = pow(max(dot(N, normalize(vec3(0.55, -0.25, 0.7) + V)), 0.0), 40.0);
+  float gl1 = pow(max(dot(N, H), 0.0), 900.0) * 0.75;
+  float gl2 = pow(max(dot(N, normalize(vec3(0.55, -0.25, 0.7) + V)), 0.0), 60.0);
   vec3 col = uGlass * (edge * (0.07 + 0.85 * lit * lit * lit) + haze * 0.02 * (0.2 + lit));
   if (uPart == 4) {
     // the girdle: silk with the whole spectrum running outward along it
@@ -398,11 +398,11 @@ void main() {
 
 const palettes: Palette[] = [
   // deep water, lit water, glass, comb light 1, comb light 2
-  { id: 'abyss', name: 'Abyss', colors: ['#010410', '#0a3d66', '#a8dcec', '#4fd4ff', '#ff9ec0'], dark: true },
-  { id: 'dusk', name: 'Dusk', colors: ['#04040c', '#241d4a', '#cbbcf0', '#8f8cff', '#ffc08a'], dark: true },
+  { id: 'abyss', name: 'Abyss', colors: ['#010410', '#0a3d66', '#a8dcec', '#7ad6ff', '#ffb4d2'], dark: true },
+  { id: 'dusk', name: 'Dusk', colors: ['#04040c', '#241d4a', '#cbbcf0', '#8f8cff', '#ffc4b4'], dark: true },
   { id: 'kelp', name: 'Kelp', colors: ['#010605', '#0b362f', '#bfeed8', '#5fe8b0', '#86c8ff'], dark: true },
   { id: 'rose', name: 'Rose', colors: ['#080408', '#3a182f', '#ffc6cf', '#ff8f86', '#c9a8ff'], dark: true },
-  { id: 'amber', name: 'Amber', colors: ['#070403', '#3a1e0c', '#ffdcb0', '#ff9b4a', '#9fd8d0'], dark: true },
+  { id: 'amber', name: 'Amber', colors: ['#070403', '#3a1e0c', '#ffdcb0', '#ffa45c', '#ffd0dc'], dark: true },
   { id: 'moon', name: 'Moonlight', colors: ['#030507', '#1f2833', '#dfe6ec', '#a9c8ea', '#e6c4dc'], dark: true },
 ];
 
@@ -474,17 +474,18 @@ class CombJelly implements ArtworkInstance {
     const c = this.pal.colors.map(lin), [deep, water, glass, ca, cb] = c;
     const close = Math.round(f.params.close ?? 0), zoom = (0.6 + 0.8 * (f.params.zoom ?? 0.5)) * (close ? 3.3 : 1), fov = 0.62;
     // room the animal needs (half height, half width)
-    const need = group ? [2.05, 2.1] : form === 3 ? [1.75, 3.35] : form === 0 ? [1.84, 1.5] : [1.55, 1.2];
+    const tall = f.aspect < 0.85; // a phone held upright: the group stacks, the girdle hangs
+    const need = group ? (tall ? [3.1, 1.3] : [2.05, 2.1]) : form === 3 && tall ? [3.3, 1.5] : form === 3 ? [1.75, 3.35] : form === 0 ? [1.84, 1.5] : [1.55, 1.2];
     const T = Math.tan(fov / 2), dist = Math.max(need[0] / T, need[1] / (T * f.aspect)) / zoom;
     const pitch = Math.max(-1.2, Math.min(1.2, 0.02 + 0.8 * ((f.params.tilt ?? 0.5) - 0.5) + f.orbit.pitch));
     const P = perspective(fov, f.aspect, 0.05, 60), look: V3 = close ? [0.12, 0.72, 0.6] : [0, 0, 0], view = lookAt(orbitEye(look, dist, 0, pitch), look);
     const yaw = this.yaw + f.orbit.yaw, bob = Math.sin(this.sway * 0.36) * 0.05;
     const bodies: Body[] = [];
-    if (!group) bodies.push({ form, pos: [form === 0 ? 0 : 0, (form === 0 ? 0.66 : form === 2 ? 0.08 : 0) + bob, 0], size: 1, yaw: form === 3 ? 0.26 * Math.sin(yaw * 0.8) + f.orbit.yaw : yaw, lean: form === 3 ? 0.12 : close ? 0.5 : 0.16 + 0.05 * Math.sin(this.sway * 0.23), fade: 1, seed: 0 });
+    if (!group) bodies.push({ form, pos: [form === 0 ? 0 : 0, (form === 0 ? 0.66 : form === 2 ? 0.08 : 0) + bob, 0], size: 1, yaw: form === 3 ? 0.26 * Math.sin(yaw * 0.8) + f.orbit.yaw : yaw, lean: form === 3 ? (tall ? 1.15 : 0.12) : close ? 0.5 : 0.16 + 0.05 * Math.sin(this.sway * 0.23), fade: 1, seed: 0 });
     else {
       const spots: [number, number, number, number, number][] = [[-0.95, 0.75, 0.7, 0.74, 0], [1.35, 0.1, -1.4, 0.72, 1], [0.35, -0.95, -0.4, 0.5, 0], [-2.1, -0.75, -2.8, 0.7, 0], [2.6, 1.45, -4.2, 0.72, 0], [0.3, 1.9, -5.2, 0.7, 1]];
-      const narrow = Math.min(1, f.aspect / 1.35);
-      spots.forEach(([x, y, z, s, fm], i) => bodies.push({ form: fm, pos: [x * narrow, y + 0.1 * Math.sin(this.sway * 0.3 + i * 2), z], size: s, yaw: yaw * (i % 2 ? -0.8 : 1) + i * 1.3, lean: 0.25 * Math.sin(i * 2.4 + 1), fade: 1 / (1 + Math.max(0, -z) * 0.32), seed: i }));
+      const narrow = tall ? 0.52 : Math.min(1, f.aspect / 1.35), high = tall ? 1.55 : 1;
+      spots.forEach(([x, y, z, s, fm], i) => bodies.push({ form: fm, pos: [x * narrow, y * high + 0.1 * Math.sin(this.sway * 0.3 + i * 2), z], size: s, yaw: yaw * (i % 2 ? -0.8 : 1) + i * 1.3, lean: 0.25 * Math.sin(i * 2.4 + 1), fade: 1 / (1 + Math.max(0, -z) * 0.32), seed: i }));
     }
 
     S.begin(...(deep as V3), 1);
@@ -612,9 +613,9 @@ export const comb: ArtworkDef = {
   variants: [
     { name: 'Sea Gooseberry', params: { form: 0 }, palette: 'abyss' },
     { name: 'Venus Girdle', params: { form: 3 }, palette: 'dusk' },
+    { name: 'Close Up', params: { form: 0, close: 1 }, palette: 'moon' },
+    { name: 'Drift', params: { form: 0, group: 1 }, palette: 'abyss' },
     { name: 'Melon Jelly', params: { form: 1 }, palette: 'rose' },
     { name: 'Sea Walnut', params: { form: 2 }, palette: 'kelp' },
-    { name: 'Drift', params: { form: 0, group: 1 }, palette: 'abyss' },
-    { name: 'Close Up', params: { form: 0, close: 1 }, palette: 'moon' },
   ],
 };

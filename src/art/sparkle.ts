@@ -344,7 +344,9 @@ const palettes: Palette[] = [
   { id: 'vaadhoo', name: 'Blue tide', colors: ['#02040c', '#1b3a5c', '#1f86ff', '#a8ecff', '#6d6a72'], dark: true },
   { id: 'afterglow', name: 'Afterglow', colors: ['#050a1c', '#6b3f38', '#2c9dff', '#c8f3ff', '#7a5f5a'], dark: true },
   { id: 'jade', name: 'Jade', colors: ['#020a0b', '#12424a', '#12c9a0', '#c9ffe6', '#5f6a62'], dark: true },
-  { id: 'violet', name: 'Violet', colors: ['#05050f', '#2b2a5c', '#5f6bff', '#dcd8ff', '#5e556b'], dark: true },
+  { id: 'violet', name: 'Violet', colors: ['#05050f', '#2f2c60', '#7a78ff', '#dcd8ff', '#5e556b'], dark: true },
+  { id: 'rose', name: 'Rose tide', colors: ['#080510', '#3d2a4a', '#ff5f8f', '#ffe0d6', '#6b5a62'], dark: true },
+  { id: 'silver', name: 'Silver', colors: ['#05070b', '#36424e', '#7fb6cc', '#f4fbff', '#6a6a6c'], dark: true },
 ];
 
 type Wave = { t: number; seed: number; h: Float32Array; l: Float32Array; on: boolean };
