@@ -69,45 +69,61 @@ const crom = (p: number[][], t: number, k: number) => {
   const u2 = u * u, u3 = u2 * u;
   return (2 * u3 - 3 * u2 + 1) * b[k] + (u3 - 2 * u2 + u) * m1 + (-2 * u3 + 3 * u2) * c[k] + (u3 - u2) * m2;
 };
-/** A low coupe, lofted from cross-sections: shoulders, tumblehome, a fastback roof. */
+/** A low coupe: a body with haunches, cabin glass set into it, open wheel arches, tires on spoked rims.
+ *  Every vertex says which part it belongs to: 0 flank, 1 tire, 2 rim, 3 dark insides, 4..4.9 cabin (how far up and over), 5 mirror, 6 tail, 7 nose, 8 deck and hood. */
 function carMesh(gl: GL) {
-  // z from the rear bumper: belt height, half width, roof height, roof half width
-  const st = [
-    [0, 0.87, 0.90, 0.90, 0.74], [0.10, 0.90, 0.955, 0.925, 0.76], [0.45, 0.865, 1.0, 0.90, 0.72], [0.9, 0.86, 1.015, 0.965, 0.66],
-    [1.4, 0.84, 1.0, 1.09, 0.57], [1.95, 0.82, 0.965, 1.16, 0.53], [2.35, 0.81, 0.95, 1.145, 0.54], [2.85, 0.80, 0.95, 1.01, 0.60],
-    [3.25, 0.79, 0.965, 0.845, 0.66], [3.7, 0.72, 0.955, 0.755, 0.68], [4.2, 0.60, 0.90, 0.635, 0.64], [4.42, 0.50, 0.80, 0.53, 0.56]];
-  const N = 40, H = 13, ring = H * 2 - 1, pos: V3[][] = [];
-  for (let i = 0; i <= N; i++) {
-    const e = i / N, z = 4.42 * (e < 0.5 ? 2 * e * e * 0.5 + e * 0.5 : 1 - (2 * (1 - e) * (1 - e) * 0.5 + (1 - e) * 0.5));
-    const belt = crom(st, z, 1), w = crom(st, z, 2), roof = Math.max(belt + 0.02, crom(st, z, 3)), rw = crom(st, z, 4);
-    const y0 = 0.17 + 0.13 * smooth(0.6, 0, z) + 0.06 * smooth(3.9, 4.42, z);
-    // half of the ring, from under the floor to the middle of the roof
-    const half: [number, number][] = [
-      [0, y0], [w * 0.72, y0], [w * 0.93, y0 + 0.05], [w * 0.985, y0 + 0.18], [w, y0 + (belt - y0) * 0.55], [w * 0.985, belt - 0.10], [w * 0.95, belt - 0.02], [w * 0.88, belt + 0.02 * (roof - belt > 0.1 ? 1 : 0.4)],
-      [w * 0.88 + (rw - w * 0.88) * 0.42, belt + (roof - belt) * 0.42], [w * 0.88 + (rw - w * 0.88) * 0.80, belt + (roof - belt) * 0.80], [rw * 0.86, belt + (roof - belt) * 0.955], [rw * 0.5, roof], [0, roof + 0.012]];
-    const r: V3[] = half.map(([x, y]) => [x, y, z]);
-    for (let j = H - 2; j >= 0; j--) r.push([-half[j][0], half[j][1], z]);
-    pos.push(r);
-  }
-  const v: number[] = [], ix: number[] = [];
-  for (let i = 0; i <= N; i++) for (let j = 0; j < ring; j++) {
-    const a = pos[Math.max(0, i - 1)][j], b = pos[Math.min(N, i + 1)][j], c = pos[i][Math.max(0, j - 1)], d = pos[i][Math.min(ring - 1, j + 1)];
-    let n = norm(cross(sub(d, c), sub(b, a)));
-    const m = pos[i][j]; if (n[0] * m[0] + n[1] * (m[1] - 0.7) < 0) n = [-n[0], -n[1], -n[2]];
-    v.push(...m, ...n, 0);
-    if (i < N && j < ring - 1) { const o = i * ring + j; ix.push(o, o + ring, o + 1, o + 1, o + ring, o + ring + 1); }
-  }
-  // the flat ends, slightly domed
-  for (const [i, nz] of [[0, -1], [N, 1]] as const) {
-    const o = v.length / 7, r = pos[i], cy = 0.60;
-    v.push(0, cy, r[0][2] + nz * 0.045, 0, 0, nz, 0);
-    for (let k = 1; k <= 3; k++) for (const p of r) { const t = k / 3; v.push(p[0] * t, cy + (p[1] - cy) * t, p[2] + nz * 0.045 * (1 - t * t), ...norm([p[0] * 0.25 * t, (p[1] - cy) * 0.3 * t, nz]), 0); }
-    for (let j = 0; j < ring; j++) { const q = (j + 1) % ring; ix.push(o, o + 1 + j, o + 1 + q); for (let k = 0; k < 2; k++) { const a = o + 1 + k * ring; ix.push(a + j, a + ring + j, a + q, a + q, a + ring + j, a + ring + q); } }
-  }
-  for (const x of [-0.845, 0.845]) for (const z of [0.86, 3.42]) {
-    const o = v.length / 7, M = 20;
-    for (const [dx, r] of [[-0.15, 0.0], [-0.15, 0.30], [-0.125, 0.325], [0.125, 0.325], [0.15, 0.30], [0.15, 0]]) for (let j = 0; j < M; j++) { const a = j / M * Math.PI * 2; v.push(x + dx, 0.325 + Math.sin(a) * r, z + Math.cos(a) * r, 0, Math.sin(a), Math.cos(a), 1); }
-    for (let k = 0; k < 5; k++) for (let j = 0; j < M; j++) { const q = (j + 1) % M, a = o + k * M; ix.push(a + j, a + M + j, a + q, a + q, a + M + j, a + M + q); }
+  // z from the rear bumper: half width, belt height, floor
+  const st = [[0, 0.915, 0.895, 0.30], [0.3, 0.945, 0.90, 0.25], [0.86, 0.975, 0.905, 0.20], [1.5, 0.945, 0.89, 0.18], [2.3, 0.93, 0.865, 0.18], [3.0, 0.945, 0.84, 0.18], [3.45, 0.95, 0.79, 0.19], [4.0, 0.92, 0.69, 0.20], [4.5, 0.84, 0.57, 0.23]];
+  const flank = [[0, 0.90], [0.12, 0.955], [0.35, 0.99], [0.52, 1], [0.70, 0.985], [0.84, 0.955], [0.94, 0.91], [1, 0.86]];
+  // how far the tail and the nose stand back at each height
+  const tail = [[0.28, 0.20], [0.37, 0.07], [0.44, 0.0], [0.60, 0.0], [0.655, 0.035], [0.685, 0.07], [0.80, 0.075], [0.835, 0.03], [0.87, 0.0], [0.92, 0.0]];
+  const nose = [[0.2, 0.10], [0.32, 0.0], [0.44, 0.02], [0.58, 0.12], [0.7, 0.2]];
+  const L = 4.5, v: number[] = [], ix: number[] = [];
+  const shape = (x: number, y: number, z: number, w: number): V3 => {
+    const a = clamp(1 - z / 1.25), b = clamp(1 - (L - z) / 1.5), e = Math.abs(x) / w;
+    return [x, y, z + a * a * (crom(tail, y, 1) + 0.24 * Math.pow(e, 4)) - b * b * (crom(nose, y, 1) + 0.42 * Math.pow(e, 2.6))];
+  };
+  const surf = (n: number, m: number, at: (a: number, b: number) => V3, part: (a: number, b: number) => number, out: V3) => {
+    const o = v.length / 7, P: V3[] = [];
+    for (let a = 0; a <= n; a++) for (let b = 0; b <= m; b++) P.push(at(a / n, b / m));
+    for (let a = 0; a <= n; a++) for (let b = 0; b <= m; b++) {
+      const g = (x: number, y: number) => P[clamp(x, 0, n) * (m + 1) + clamp(y, 0, m)], p = g(a, b);
+      let q = norm(cross(sub(g(a, b + 1), g(a, b - 1)), sub(g(a + 1, b), g(a - 1, b))));
+      const c: V3 = out[0] === 9 ? [p[0], p[1] - 0.8, (p[2] - 2.1) * 0.4] : out;
+      if (q[0] * c[0] + q[1] * c[1] + q[2] * c[2] < 0) q = [-q[0], -q[1], -q[2]];
+      v.push(...p, ...q, part(a / n, b / m));
+      if (a && b) { const k = o + a * (m + 1) + b; ix.push(k - m - 2, k - m - 1, k, k - m - 2, k, k - 1); }
+    }
+  };
+  const W = (z: number) => crom(st, z, 1), B = (z: number) => crom(st, z, 2), Y = (z: number) => crom(st, z, 3);
+  // stations closer together at both ends
+  const along = (t: number) => L * (t - 0.11 * Math.sin(t * Math.PI * 2));
+  for (const sd of [-1, 1]) surf(44, 16, (a, b) => { const z = along(a), w = W(z), y = Y(z) + (B(z) - Y(z)) * b; return shape(sd * w * crom(flank, b, 1), y, z, w); }, () => 0, [sd, 0, 0]);
+  surf(44, 14, (a, b) => { const z = along(a), w = W(z), e = b * 2 - 1; return shape(e * w * 0.86, B(z) + 0.022 * (1 - e * e), z, w); }, () => 8, [0, 1, 0]);
+  surf(12, 2, (a, b) => { const z = along(a), w = W(z); return shape((b * 2 - 1) * w * 0.9, Y(z), z, w); }, () => 3, [0, -1, 0]);
+  for (const [z, part] of [[0, 6], [L, 7]]) surf(32, 28, (a, b) => { const w = W(z), y = Y(z) + (B(z) - Y(z)) * a, e = b * 2 - 1; return shape(e * w * crom(flank, a, 1), y + 0.022 * (1 - e * e) * smooth(0.8, 1, a), z, w); }, () => part, [0, 0, z ? 1 : -1]);
+  // the cabin
+  const cb = [[0.42, 0.70, 0.0, 0.62], [0.75, 0.755, 0.115, 0.60], [1.15, 0.79, 0.27, 0.575], [1.5, 0.80, 0.365, 0.56], [1.95, 0.80, 0.415, 0.555], [2.35, 0.795, 0.42, 0.555], [2.75, 0.785, 0.345, 0.565], [3.15, 0.75, 0.185, 0.585], [3.55, 0.69, 0.0, 0.60]];
+  surf(48, 32, (a, b) => {
+    const z = 0.42 + 3.13 * a, e = b * 2 - 1, t = 1 - Math.abs(e), bw = crom(cb, z, 1), h = Math.max(0, crom(cb, z, 2)), tw = crom(cb, z, 3), y0 = B(z) + 0.004;
+    // up the side window, round the corner, over the roof
+    const u = Math.min(1, t / 0.46), over = Math.max(0, (t - 0.46) / 0.54), rnd1 = smooth(0, 1, Math.min(1, over * 2.2));
+    const x = over > 0 ? tw * (1 - over) * (1 + 0.10 * over * (1 - over)) : bw + (tw - bw) * u, y = y0 + h * (over > 0 ? 0.90 + 0.10 * Math.sin(Math.min(1, over * 1.6) * Math.PI / 2) : 0.90 * u) + 0.02 * rnd1;
+    const ez = x / bw; return [Math.sign(e || 1) * x, y, z + ez * ez * (0.17 * smooth(1.7, 0.6, z) - 0.26 * smooth(2.5, 3.4, z))];
+  }, (_, b) => 4 + 0.9 * (1 - Math.abs(b * 2 - 1)), [9, 0, 0]);
+  // mirrors
+  for (const sd of [-1, 1]) surf(8, 12, (a, b) => { const p = a * Math.PI, q = b * Math.PI * 2; return [sd * (0.965 + 0.10 * Math.sin(p) * Math.cos(q)), 0.935 + 0.060 * Math.cos(p), 2.72 + 0.075 * Math.sin(p) * Math.sin(q)]; }, () => 5, [0, 0, -1]);
+  for (const sd of [-1, 1]) surf(3, 8, (a, b) => { const q = b * Math.PI * 2; return [sd * (0.72 + 0.20 * a), 0.875 + 0.045 * a + 0.018 * Math.sin(q), 2.76 + 0.03 * Math.cos(q)]; }, () => 3, [0, 1, 0]);
+  // wheels: a turned profile (distance out from the car, radius, part), and the dark well around each
+  const M = 36, turned = (sd: number, z: number, prof: number[][]) => {
+    for (let k = 1; k < prof.length; k++) {
+      const p = prof[k - 1], q = prof[k], o = v.length / 7, dx = q[0] - p[0], dr = q[1] - p[1], l = Math.hypot(dx, dr) || 1;
+      for (let j = 0; j <= M; j++) { const a = j / M * Math.PI * 2, c = Math.cos(a), n = Math.sin(a); for (const r of [p, q]) v.push(sd * r[0], 0.335 + n * r[1], z + c * r[1], sd * -dr / l, n * dx / l, c * dx / l, q[2]); if (j) { const e = o + j * 2; ix.push(e - 2, e - 1, e, e, e - 1, e + 1); } }
+    }
+  };
+  for (const sd of [-1, 1]) for (const z of [0.88, 3.44]) {
+    turned(sd, z, [[0.665, 0.2, 1], [0.665, 0.30, 1], [0.682, 0.325, 1], [0.70, 0.335, 1], [0.905, 0.335, 1], [0.925, 0.325, 1], [0.94, 0.30, 1], [0.94, 0.245, 1], [0.935, 0.238, 2], [0.915, 0.228, 2], [0.885, 0.215, 2], [0.90, 0.06, 2], [0.915, 0.05, 2], [0.915, 0.0, 2]]);
+    turned(sd, z, [[0.60, 0.0, 3], [0.60, 0.40, 3], [0.93, 0.40, 3]]);
   }
   return new Mesh(gl, new Float32Array(v), [3, 4], new Uint16Array(ix), [4, 4], MAXC);
 }
@@ -343,14 +359,16 @@ class NightDrive implements ArtworkInstance {
       for (let i = 0; i < 8; i++) this.ours.push({ s: 40 + i * far / 8 + rnd(i, 1) * 30, lane: d.lanes === 2 ? 1.9 : 5.4, v: 0, seed: rnd(i, 2) });
       for (let i = 0; i < 10; i++) this.theirs.push({ s: 30 + i * far / 10 + rnd(i, 3) * 30, lane: d.lanes === 2 ? -1.9 : -5.4, v: 0, seed: rnd(i, 5) });
     }
-    const carAt = (u: number, s: number, dir: number, light: number, seed: number) => {
+    const carAt = (u: number, s: number, dir: number, light: number, seed: number, turn = 0) => {
       if (this.nC >= MAXC || s > 260) return; const o = this.nC++ * 8, A = this.cA;
-      A[o] = u; A[o + 1] = s; A[o + 2] = dir; A[o + 3] = light; A[o + 4] = seed; A[o + 5] = this.roll * 0.5; A[o + 6] = 0; A[o + 7] = 1;
+      A[o] = u; A[o + 1] = s; A[o + 2] = dir; A[o + 3] = light; A[o + 4] = seed; A[o + 5] = this.roll * 0.5; A[o + 6] = turn; A[o + 7] = 0.010 * Math.sin(this.t * 5.3 + seed * 40) * Math.sin(this.t * 1.9 + seed * 9) - 0.012 * this.kick * this.react;
     };
     const kick = this.kick * this.react;
     if (!ribbons && (f.params.lead ?? 1) > 0.5) {
       const t = this.t, u = 1.8 + 0.85 * Math.sin(t * 0.23) * Math.sin(t * 0.071 + 1) + 0.16 * Math.sin(t * 0.53), s = this.lead, b = 0.6 + 0.9 * kick;
-      carAt(u, s, 1, b, 0.1);
+      const drift = this.leadB >= 0 ? clamp((u - this.leadU) / Math.max(dt, 1e-3) * 0.05, -0.06, 0.06) : 0;
+      this.steer = env(this.steer, drift, f.realDt, 0.3, 0.3);
+      carAt(u, s, 1, b, 0.1, this.steer);
       for (const x of [-0.74, 0.74]) { this.addGlow(u + x, 0.725, s - 0.06, 0.085, c[5], 1.1 * b, 0, 0.5, 0.0); if (streak > 0.02) this.addLine(u + x, 0.725, s, s - streak * 10, c[5], 0.4 * streak * b, 0.045, 0, 0); }
       this.leadU = u; this.leadB = b;
     } else this.leadB = -1;
@@ -385,7 +403,7 @@ class NightDrive implements ArtworkInstance {
       for (const [u, h, p] of on) this.addLine(u * w, h, -8, far, [1, 0.88, 0.7], 1.7, 0.06, p, 1, 2.6);
     }
   }
-  private leadU = 1.8; private leadB = -1;
+  private steer = 0; private leadU = 1.8; private leadB = -1;
 
   private bridge(c: number[][], far: number) {
     const span = 420, top = 66, low = 7, i0 = Math.floor((this.s0 - 30) / span);
@@ -475,7 +493,7 @@ class NightDrive implements ArtworkInstance {
     gl.bindTexture(gl.TEXTURE_2D, this.beatTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BN, 1, gl.RG, gl.FLOAT, this.beats);
 
     const far = (PN - PBACK - 3) * d.step, bend = (P.bends ?? 0.5) * 1.5;
-    const want = (8 + 44 * (P.speed ?? 0.5)) * (0.74 + 0.6 * this.hear.energy) * (1 - 0.45 * rest);
+    const want = (12 + 66 * (P.speed ?? 0.5)) * (0.74 + 0.6 * this.hear.energy) * (1 - 0.45 * rest);
     this.v = env(this.v, want, f.realDt, 1.6, 2.2);
     const go = this.v * f.dt * f.motion;
     this.s0 += go;

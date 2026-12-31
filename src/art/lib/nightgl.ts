@@ -429,13 +429,21 @@ void main() {
 // ------------------------------------------------------------------ cars
 export const CAR_V = VHEAD + `
 layout(location=0) in vec3 aP;     // x, y, z (0 = rear bumper, 1 unit = 1 m)
-layout(location=1) in vec4 aN;     // normal, part (0 body, 1 wheel)
+layout(location=1) in vec4 aN;     // normal, part (see carMesh)
 layout(location=2) in vec4 iA;     // u, s, direction (1 = ours), light
-layout(location=3) in vec4 iB;     // seed, roll, heading, on
-out vec3 vP; out vec3 vN; out vec3 vRel; out vec4 vC; flat out float vPart;
+layout(location=3) in vec4 iB;     // seed, roll, heading, how far the springs are in
+out vec3 vP; out vec3 vN; out vec3 vRel; out vec4 vC; out float vPart;
 void main() {
   vec3 q = aP;
-  q.x += iB.y * max(q.y - 0.4, 0.0);        // the body leans in the bends
+  bool wheel = aN.w > 0.5 && aN.w < 2.5;
+  if (!wheel) {
+    // some are taller and squarer than others
+    float tall = step(0.62, iB.x) * step(iB.x, 0.9);
+    q.y += tall * (0.10 * smoothstep(0.35, 0.9, q.y) + 0.42 * max(q.y - 0.9, 0.0));
+    if (aN.w > 3.5 && aN.w < 4.95) q.z -= tall * 0.42 * smoothstep(1.7, 0.7, q.z) * smoothstep(0.9, 1.2, q.y);
+    q.y += iB.w + 0.012 * (q.z - 2.2) * iB.w * 40.0;
+    q.x += iB.y * max(q.y - 0.4, 0.0);      // the body leans in the bends
+  }
   vec2 r = vec2(q.x, q.z - 2.2);
   float c = cos(iB.z), n = sin(iB.z);
   r = vec2(r.x * c + r.y * n, r.y * c - r.x * n);
@@ -443,69 +451,149 @@ void main() {
   vP = aP; vN = aN.xyz * vec3(iA.z, 1.0, iA.z); vPart = aN.w; vRel = p - uEye; vC = vec4(iA.w, iB.x, iA.z, iA.y);
   gl_Position = uVP * vec4(p, 1.0);
 }`;
-export const CAR_F = FHEAD('in vec3 vP; in vec3 vN; in vec3 vRel; in vec4 vC; flat in float vPart;') + AIR + `
+export const CAR_F = FHEAD('in vec3 vP; in vec3 vN; in vec3 vRel; in vec4 vC; in float vPart;') + AIR + `
 uniform float uLampGap, uLampU, uLampOn, uS0b, uTunnel;
 float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 void main() {
   vec3 n = normalize(vN), V = normalize(vRel);
   // normals are in road space: z forward
   vec3 v = vec3(V.x, V.y, -V.z), R = reflect(v, n);
-  float x = abs(vP.x), y = vP.y, z = vP.z;
-  float px = max(fwidth(vP.x) + fwidth(vP.y), 1e-4);
-  vec3 col;
-  if (vPart > 0.5) {
-    col = uNight * 0.12 + uHaze * 0.02;
-  } else {
-    float fres = 0.05 + 0.95 * pow(1.0 - clamp(-dot(v, n), 0.0, 1.0), 4.0);
-    vec3 paint = mix(uNight * 0.2, vC.y > 0.8 ? mix(uTail, uNight, 0.5) * 0.2 : vC.y > 0.55 ? vec3(0.09, 0.09, 0.1) : uNight * 0.12, step(0.3, vC.y));
-    vec3 sky = air(vec3(R.x, R.y, -R.z)) * (0.35 + 0.65 * smoothstep(-0.1, 0.35, R.y));
-    // windows: the greenhouse between the pillars
-    float cab = smoothstep(px, -px, abs(y - 0.965) - 0.115);
-    float side = step(abs(n.z), 0.6) * step(0.25, abs(n.x));
-    float pil = side * (smoothstep(px, -px, abs(z - 1.62) - 0.04) + smoothstep(px, -px, abs(z - 2.52) - 0.05));
-    float rearw = smoothstep(px, -px, box(vec2(vP.x, y - 1.005), vec2(0.60 - 0.75 * (y - 1.005), 0.095), 0.05));
-    float glass = side > 0.5 ? cab * (1.0 - clamp(pil, 0.0, 1.0)) * smoothstep(0.62, 0.72, z) * smoothstep(3.7, 3.5, z) : rearw;
-    vec3 base = mix(paint, uNight * 0.1, glass);
-    col = base + sky * fres * mix(0.5, 0.8, glass) + sky * 0.03;
-    // the lamps slide over the roof as we pass under them
-    float sAbs = uS0b + vC.w + vP.z * vC.z, k = floor(sAbs / uLampGap);
-    for (int i = 0; i < 2; i++) {
-      float ls = (k + float(i)) * uLampGap + uLampGap * 0.5 - sAbs;
-      for (int j = 0; j < 2; j++) {
-        vec3 L = normalize(vec3((j == 0 ? -1.0 : 1.0) * uLampU - vP.x - 1.8, 8.0 - y, ls));
-        float sp = pow(max(dot(R, L), 0.001), 160.0);
-        col += uLamp * uLampOn * (sp * 0.7 + 0.004 * max(dot(n, L), 0.0));
-      }
+  float x = abs(vP.x), y = vP.y, z = vP.z, sAbs = uS0b + vC.w + vP.z * vC.z;
+  vec3 fp = fwidth(vP);
+  float pf = max(fp.x + fp.y, 1e-4), ps = max(fp.z + fp.y, 1e-4), pt = max(fwidth(vPart), 1e-4), wheelZ = z < 2.2 ? 0.88 : 3.44;
+  int part = int(vPart + 0.01);
+  float red = vC.z > 0.0 ? vC.x : 0.0, white = vC.z > 0.0 ? 0.0 : vC.x;
+  vec2 hub = vec2(z - wheelZ, y - 0.335); float hr = length(hub);
+  if (part == 0 && hr < 0.392) discard;          // the wheel arch is open
+
+  // what the metal mirrors: sky above a crisp horizon, wet road below, and lit windows sliding along both sides
+  float hor = smoothstep(-0.02, 0.05, R.y);
+  vec3 env = mix(uNight * 0.12 + uHaze * 0.05, air(vec3(R.x, max(R.y, 0.0), -R.z)) * 1.1 + uHaze * 0.30 * exp(-max(R.y, 0.0) * 5.0), hor);
+  float along = sAbs + 13.0 * R.z / (abs(R.x) + 0.15);
+  float shop = smoothstep(0.50, 0.78, vnoise(vec2(along * 0.16, R.x > 0.0 ? 3.0 : 9.0))) * smoothstep(0.02, 0.10, R.y) * smoothstep(0.75, 0.2, R.y) * smoothstep(0.15, 0.6, abs(R.x));
+  env += mix(uWin, uNeon, step(0.5, fract(floor(along * 0.08) * 0.37))) * shop * 0.55 * (1.0 - 0.7 * uTunnel);
+  vec3 spot = vec3(0.0);
+  float k = floor(sAbs / uLampGap);
+  for (int i = 0; i < 2 + uZero_; i++) {
+    float ls = (k + float(i)) * uLampGap + uLampGap * 0.5 - sAbs;
+    for (int j = 0; j < 2 + uZero_; j++) {
+      vec3 Ld = normalize(vec3((j == 0 ? -1.0 : 1.0) * uLampU - vP.x - 1.8, 8.0 - y, ls));
+      float sp = max(dot(R, Ld), 0.001);
+      spot += uLamp * uLampOn * (pow(sp, 420.0) * 1.6 + pow(sp, 60.0) * 0.12);
+      spot += uLamp * uLampOn * 0.012 * max(dot(n, Ld), 0.0);
     }
-    // the shut line of the boot and a crease along the flank
-    float rear = smoothstep(0.55, 0.8, -n.z);
-    col *= 1.0 - 0.35 * rear * smoothstep(0.012 + px, 0.012, abs(y - 0.575));
-    if (vC.z > 0.0) {
-      // tail lights: a slim bar that swells at the corners
-      float w = 0.040 + 0.010 * smoothstep(0.35, 0.8, x);
-      float bar = box(vec2(vP.x, y - 0.725), vec2(0.87, w), 0.035);
-      // fine dark ribs across it
-      float on = smoothstep(px, -px, bar) * step(z, 0.5) * mix(1.0, 0.72 + 0.28 * smoothstep(0.1, 0.3, abs(fract(y * 38.0) - 0.5)), smoothstep(0.012, 0.004, px));
-      float corner = smoothstep(0.4, 0.62, x);
-      vec3 hot = mix(uTail, vec3(1.0, 0.55, 0.42), 0.25);
-      col = mix(col, hot * (0.35 + 0.9 * corner) * vC.x * 1.5, on);
-      col += uTail * vC.x * 0.10 * exp(-max(bar, 0.0) * 9.0) * step(z, 1.2);
-      // high brake light, plate
-      float hb = max(abs(y - 1.075) - 0.009, x - 0.17);
-      col += uTail * smoothstep(px, -px, hb) * vC.x * 0.8 * step(z, 1.8);
-      // two round pipes low in a dark diffuser
-      col *= mix(1.0, 0.3, rear * smoothstep(0.46, 0.42, y) * step(x, 0.72));
-      float pipe = abs(length(vec2(x - 0.5, y - 0.37)) - 0.042) - 0.007;
-      col += uLamp * 0.10 * smoothstep(px, -px, pipe) * rear;
-      float pl = box(vec2(vP.x, y - 0.53), vec2(0.25, 0.055), 0.02);
-      col = mix(col, uWin * 0.13, smoothstep(px, -px, pl) * rear);
-    } else {
-      float hl = box(vec2(x - 0.70, y - 0.54), vec2(0.15, 0.045), 0.03);
-      col = mix(col, vec3(1.0, 0.97, 0.9) * vC.x * 1.8, smoothstep(px, -px, hl) * step(3.6, z));
-    }
-    // dark sill and bumper
-    col *= mix(0.35, 1.0, smoothstep(0.24, 0.42, y));
   }
+  float fres = 0.06 + 0.94 * pow(1.0 - clamp(-dot(v, n), 0.0, 1.0), 5.0);
+  // colours of the paint, all of them dark enough for the night
+  float id = vC.y;
+  vec3 tint = id < 0.2 ? mix(uNeon, vec3(0.5), 0.35) * 0.30 : id < 0.42 ? vec3(0.20, 0.205, 0.22) : id < 0.62 ? vec3(0.018, 0.019, 0.024) : id < 0.8 ? mix(uTail, uNight, 0.35) * 0.22 : vec3(0.34, 0.33, 0.31);
+  vec3 lit = uHaze * 0.55 + uLamp * uLampOn * 0.16 + uNight * 0.6;
+  // our own headlights fall on whatever drives in front of us
+  float us = max(-dot(v, n), 0.0) * (vC.z > 0.0 ? 1.0 : 0.45) * exp(-max(length(vRel) - 8.0, 0.0) / 16.0) * smoothstep(1.15, 0.45, y);
+  lit += mix(uWin, vec3(1.0), 0.45) * 0.75 * us;
+  vec3 paint = tint * lit * (0.35 + 0.65 * smoothstep(-0.3, 0.9, n.y)) + env * (0.10 + 0.9 * fres) * 0.62 + spot;
+  vec3 dark = uNight * 0.05 + uHaze * 0.012 + vec3(0.012) * us, trim = dark + env * fres * 0.25;
+  vec3 pane = dark + env * (0.13 + 0.87 * fres) * 0.75 + spot * 0.8;
+  float gap = 0.0;                                // shut lines
+  vec3 col = paint;
+
+  if (part == 1) {
+    // rubber: grooves across the tread run round with the wheel, a wet shine on the shoulder
+    float turn = sAbs * 0.55 * vC.z, a = atan(hub.y, hub.x) + turn, tread = step(0.331, hr);
+    float cut = smoothstep(0.30, 0.42, abs(fract(a * 12.0 / 6.2831853 + 0.6 * abs(x - 0.80)) - 0.5)) * smoothstep(0.03, 0.012, fp.y);
+    float rib = smoothstep(0.004 + pf, 0.004, abs(abs(x - 0.80) - 0.035));
+    col = dark * 0.8 + vec3(0.035, 0.034, 0.036) * us + uHaze * 0.045 * (0.4 + 0.6 * smoothstep(-0.6, 0.6, n.y)) + env * fres * 0.10;
+    col *= mix(1.0, 1.0 - 0.75 * max(cut, rib), tread);
+    col += uTail * red * 0.035 * tread * smoothstep(0.12, 0.30, y) * step(z, 1.0) * (1.0 - 0.5 * cut);
+  } else if (part == 2) {
+    // five split spokes over a dark barrel, a bright lip, a brake disc behind
+    float a = atan(hub.y, hub.x) + sAbs * 0.55 * vC.z, sec = 6.2831853 / 5.0, m = abs(mod(a, sec) - sec * 0.5);
+    float off = abs(m * hr - 0.020 - 0.045 * hr), w = 0.013 + 0.012 * smoothstep(0.20, 0.05, hr);
+    float sp = max(smoothstep(ps, -ps, off - w), smoothstep(ps, -ps, hr - 0.052));
+    float lip = smoothstep(ps, -ps, abs(hr - 0.222) - 0.012);
+    vec3 metal = vec3(0.30, 0.30, 0.32) * lit * 1.6 + env * 0.6 + spot + uWin * 0.03;
+    vec3 disc = dark + vec3(0.10) * lit * smoothstep(ps, -ps, abs(hr - 0.115) - 0.045);
+    col = mix(disc, metal, clamp(max(sp, lip), 0.0, 1.0));
+    col *= 1.0 - 0.8 * smoothstep(ps, -ps, hr - 0.012);
+  } else if (part == 3) col = dark * 0.4;
+  else if (part == 4) {
+    float t = (vPart - 4.0) / 0.9;
+    float sideW = smoothstep(-pt, pt, t - 0.05) * smoothstep(pt, -pt, t - 0.43) * smoothstep(-ps, ps, z - 0.98 - 0.9 * t) * smoothstep(ps, -ps, z - 3.30 + 1.1 * t);
+    float post = smoothstep(ps, -ps, abs(z - 1.86) - 0.032);
+    float backW = smoothstep(-pt, pt, t - 0.56) * smoothstep(-ps, ps, z - 0.56) * smoothstep(ps, -ps, z - 1.52 + 0.10 * (1.0 - t));
+    float frontW = smoothstep(-pt, pt, t - 0.56) * smoothstep(-ps, ps, z - 2.60) * smoothstep(ps, -ps, z - 3.42);
+    float seal = smoothstep(-pt, pt, t - 0.52) * (smoothstep(-ps, ps, z - 0.50) * smoothstep(ps, -ps, z - 1.58) + smoothstep(-ps, ps, z - 2.54));
+    col = mix(col, trim, clamp(seal, 0.0, 1.0));
+    vec3 through = pane;
+    if (vC.z > 0.0) {
+      // through the back window: the light of the road ahead, two headrests and a mirror in front of it
+      float head = min(box(vec2(x - 0.34, y - 1.045), vec2(0.115, 0.075), 0.04), box(vec2(vP.x, y - 1.235), vec2(0.10, 0.016), 0.012));
+      through += (uHaze * 0.30 + uWin * 0.05) * smoothstep(0.98, 1.16, y) * smoothstep(-pf, pf, head) * backW;
+      through *= 1.0 - 0.10 * smoothstep(0.30, 0.40, abs(fract(y * 26.0) - 0.5)) * smoothstep(0.02, 0.008, pf);
+    }
+    float glass = clamp(max(sideW * (1.0 - post), max(backW, frontW)), 0.0, 1.0);
+    col = mix(col, mix(trim, trim, post), sideW * post);
+    col = mix(col, through, glass);
+    // the third brake light, at the foot of the back window
+    float hb = box(vec2(vP.x, z - 0.60), vec2(0.20, 0.014), 0.006);
+    col += mix(uTail, vec3(1.0, 0.5, 0.4), 0.2) * smoothstep(pf + fp.z, -pf, hb) * red * 0.9;
+  } else if (part == 0) {
+    // the flank: arch lips, doors, a crease that catches light, a dark sill
+    float lip = smoothstep(ps, -ps, abs(hr - 0.400) - 0.009);
+    col *= 1.0 - 0.5 * exp(-max(hr - 0.40, 0.0) * 22.0);
+    gap = max(gap, smoothstep(0.005 + ps, 0.005, abs(box(vec2(z - 2.22 - 0.12 * (y - 0.6), y - 0.60), vec2(0.62, 0.42), 0.10))) * step(y, 0.95));
+    col += (env * 0.35 + spot) * smoothstep(0.02 + ps, 0.0, abs(y - 0.70 + 0.02 * z)) * 0.5;
+    col = mix(col, trim, smoothstep(ps, -ps, y - 0.265));
+    col = mix(col, trim + env * 0.08, lip);
+    float hd = box(vec2(z - 1.78, y - 0.755), vec2(0.075, 0.011), 0.01);
+    col = mix(col, trim * 0.5, smoothstep(ps, -ps, hd));
+    // the lamps wrap round the corners
+    float tl = box(vec2(z - 0.20, y - 0.745), vec2(0.17, 0.050), 0.03);
+    if (vC.z > 0.0) { col = mix(col, uTail * (0.05 + 0.30 * red), smoothstep(ps, -ps, tl)); col += uTail * red * 0.9 * smoothstep(ps, -ps, abs(y - 0.775) - 0.007) * smoothstep(ps, -ps, tl); }
+    else col = mix(col, vec3(1.0, 0.96, 0.88) * 0.5 * white, smoothstep(ps, -ps, box(vec2(z - 4.02, y - 0.60), vec2(0.13, 0.026), 0.02)));
+  } else if (part == 5) col = mix(paint, pane, step(0.5, -n.z * vC.z) * step(vC.z, 2.0));
+  else if (part == 6) {
+    // the tail. A dark glass band from side to side, one fine line of light, a hooked lamp at each end
+    float band = box(vec2(vP.x, y - 0.742), vec2(0.90, 0.062), 0.04);
+    float inBand = smoothstep(pf, -pf, band);
+    col = mix(col, trim + env * 0.10, inBand);
+    float wire = max(abs(y - 0.776) - 0.0075, x - 0.86);
+    float hook = abs(box(vec2(x - 0.725, y - 0.742), vec2(0.135, 0.036), 0.022)) - 0.0085;
+    float fill = box(vec2(x - 0.725, y - 0.742), vec2(0.115, 0.018), 0.012);
+    vec3 hot = mix(uTail, vec3(1.0, 0.52, 0.40), 0.22);
+    float ribs = mix(1.0, 0.55 + 0.45 * smoothstep(0.10, 0.25, abs(fract(x * 42.0) - 0.5)), smoothstep(0.012, 0.005, pf));
+    col += hot * red * inBand * (0.95 * smoothstep(pf, -pf, wire) + 1.35 * smoothstep(pf, -pf, hook) + 0.42 * ribs * smoothstep(pf, -pf, fill));
+    col += uTail * red * 0.030 * exp(-max(band, 0.0) * 14.0);
+    // boot lid, bumper line, plate in its recess, reflectors, diffuser with fins, two pipes
+    gap = max(gap, smoothstep(0.0045 + pf, 0.0045, abs(box(vec2(vP.x, y - 0.80), vec2(0.60, 0.235), 0.05))) * (1.0 - inBand));
+    gap = max(gap, 0.8 * smoothstep(0.004 + pf, 0.004, abs(y - 0.655)) * step(0.60, x));
+    float nest = box(vec2(vP.x, y - 0.525), vec2(0.30, 0.075), 0.03), pl = box(vec2(vP.x, y - 0.525), vec2(0.245, 0.053), 0.012);
+    col = mix(col, trim, smoothstep(pf, -pf, nest));
+    float ch = fract((vP.x + 0.21) / 0.06), mark = step(abs(vP.x), 0.21) * smoothstep(0.5, 0.36, abs(ch - 0.5) + 0.12) * smoothstep(pf, -pf, abs(y - 0.52) - 0.024) * step(0.2, fract(floor((vP.x + 0.21) / 0.06) * 0.618 + 0.3));
+    col = mix(col, uWin * (0.10 + 0.16 * smoothstep(0.46, 0.58, y)) * (1.0 - 0.6 * mark * smoothstep(0.02, 0.008, pf)), smoothstep(pf, -pf, pl));
+    col += uTail * 0.22 * smoothstep(pf, -pf, box(vec2(x - 0.76, y - 0.470), vec2(0.075, 0.011), 0.008)) * step(0.0, vC.z);
+    col += (uWin * 0.25 + env * 0.3) * us * smoothstep(0.012 + pf, 0.0, abs(y - 0.645)) * 0.35;   // the edge of the bumper catches light
+    float dif = smoothstep(pf, -pf, box(vec2(vP.x, y - 0.28), vec2(0.66, 0.115), 0.04));
+    col = mix(col, trim * 0.7, dif);
+    col += (uHaze * 0.05 + uTail * red * 0.02) * dif * smoothstep(0.006 + pf, 0.006, abs(abs(x - 0.13) - 0.09)) * step(x, 0.3);
+    float pr = length((vec2(x - 0.50, y - 0.365)) * vec2(0.8, 1.0));
+    col = mix(col, dark * 0.2, smoothstep(pf, -pf, pr - 0.043));
+    col += (vec3(0.28) * lit + env * 0.6 + uTail * red * 0.05) * smoothstep(pf, -pf, abs(pr - 0.043) - 0.007);
+  } else if (part == 7) {
+    // the nose: slim lamps, an open mouth, a plate
+    float hl = box(vec2(x - 0.62, y - 0.505 - 0.10 * (x - 0.62)), vec2(0.17, 0.030), 0.02);
+    float mouth = box(vec2(vP.x, y - 0.345), vec2(0.60 + 0.3 * (y - 0.34), 0.060), 0.03);
+    col = mix(col, trim * 0.6, smoothstep(pf, -pf, mouth));
+    col = mix(col, trim + vec3(1.0, 0.96, 0.88) * white * (0.7 + 1.6 * smoothstep(0.06, 0.03, length(vec2(x - 0.60, y - 0.503)))), smoothstep(pf, -pf, hl));
+    col = mix(col, uWin * 0.08, smoothstep(pf, -pf, box(vec2(vP.x, y - 0.40), vec2(0.22, 0.045), 0.012)));
+  } else {
+    // boot lid and hood
+    float lid = z < 2.2 ? box(vec2(vP.x, z - 0.05), vec2(0.60, 0.42), 0.06) : box(vec2(vP.x, z - 3.98), vec2(0.70 - 0.06 * (z - 3.4), 0.62), 0.12);
+    gap = max(gap, smoothstep(0.005 + pf + fp.z, 0.005, abs(lid)));
+  }
+  col *= 1.0 - 0.75 * gap;
+  // everything low on the body sits in its own shade
+  if (part == 0 || part == 6 || part == 7) col *= mix(0.45, 1.0, smoothstep(0.20, 0.55, y)) ;
   fragColor = vec4(uTunnel > 0.5 ? col : fogged(col, vRel), 1.0);
 }`;
 
@@ -537,11 +625,10 @@ void main() {
 }`;
 export const GLOW_F = FHEAD('in vec2 vP; in vec4 vCol; in vec2 vK;') + `
 void main() {
-  float r = length(vP); if (r > 1.0) discard;
+  float r = length(vP), px = fwidth(r) * 1.5; if (r > 1.0) discard;
   float q = r * vK.x;
   float fade = (1.0 - r) * (1.0 - r);
   float spot = exp(-q * q * 1.6) * 1.35 + 0.20 * fade / (1.0 + q * q * 0.5);
-  float px = fwidth(r) * 1.5;
   float disc = smoothstep(1.0, 0.94 - px, r) * (0.55 + 0.45 * smoothstep(0.55, 0.95, r));
   vec3 c = mix(vCol.rgb * spot + vec3(0.7, 0.62, 0.5) * exp(-q * q * 3.0) * 0.8 * (1.0 - vK.y), vCol.rgb * disc * 0.8, vK.y);
   fragColor = vec4(c * vCol.a, 0.0);
@@ -578,7 +665,7 @@ uniform float uReact;
 void main() {
   float q = vD.y, core = exp(-q * q * 2.2) + 0.12 * (1.0 - smoothstep(0.0, 3.0, abs(q)));
   float k = 1.0;
-  if (vM.y < 0.5) k = pow(1.0 - vD.x, 1.6) * smoothstep(0.0, 0.02, vD.x);          // a streak behind a lamp
+  if (vM.y < 0.5) k = pow(clamp(1.0 - vD.x, 0.0, 1.0), 1.6) * smoothstep(0.0, 0.02, vD.x);          // a streak behind a lamp
   else if (vM.y > 2.5) k = 0.75;                                                      // a steady cable
   else if (vM.y < 1.5) {                                                              // a ribbon the music runs along
     vec2 t = trail(vM.x, max(vD.z, 0.0) / 170.0);
