@@ -222,7 +222,7 @@ void main() {
         float bs = p.x / (W * 0.2), bf = abs(fract(bs) - 0.5);
         glass = mix(mix(uAccent, uGold, step(1.0, mod(bs, 2.0))), hue, field);
         bar = max(bar, (1.0 - field) * line((0.5 - bf) * W * 0.2, th * 0.6));
-        vec2 cell_ = floor(vec2(p.x + p.y, p.x - p.y) / max(W * 1.15, 1e-4) * 0.5); glass = mix(glass, mix(uDeep, hue, 0.5 * tone) * (1.0 - 0.45 * tone), hash12(cell_ + 3.0)), field * 0.6);
+        vec2 cell_ = floor(vec2(p.x + p.y, p.x - p.y) / max(W * 1.15, 1e-4) * 0.5); glass = mix(glass, mix(mix(uDeep, hue * 0.5, tone), hue * 1.1, hash12(cell_ + 3.0)), field * 0.6);
         // a column of roundels, larger where the light is wide
         float pitch_ = W * 1.05, at = clamp(floor((p.x - L * 0.14) / pitch_), 0.0, floor(L * 0.6 / pitch_)), cx = L * 0.14 + (at + 0.5) * pitch_, rr = length(p - vec2(cx, 0.0)), dm = W * 0.4 - rr, dm2 = W * 0.17 - rr;
         dm = min(dm, W * 0.4); if (cx > L * 0.8) { dm = -1.0; dm2 = -1.0; }
@@ -419,7 +419,7 @@ class Mandala implements ArtworkInstance {
   /** How strongly the pitch u was struck `ago` seconds ago (with its neighbors). */
   private struck(u: number, ago: number) {
     const k = Math.max(1, Math.min(SPEC_N - 2, Math.round(u * (SPEC_N - 1)))), f = Math.min(PAST - 2, ago * 60), i = Math.floor(f), t = f - i;
-    const at = (b: number) => { const o = ((this.head - b + PAST * 2) % PAST) * SPEC_N; return Math.max(this.past[o + k], 0.8 * this.past[o + k - 1], 0.8 * this.past[o + k + 1]); };
+    const at = (b: number) => { const o = ((this.head - b + PAST * 2) % PAST) * SPEC_N; return Math.max(this.past[o + k], 0.45 * this.past[o + k - 1], 0.45 * this.past[o + k + 1]); };
     return at(i) * (1 - t) + at(i + 1) * t;
   }
   private ripple(ago: number) {
@@ -448,17 +448,18 @@ class Mandala implements ArtworkInstance {
       for (let j = -2; j <= 2; j++) sp = Math.max(sp, h.at(g.p + j * 0.022));
       const rr = Math.max(0, g.r), rip = this.ripple(0.02 + rr * 1.9) * wave * Math.exp(-rr * 1.2), idle = 0.22 * (0.4 + 0.6 * rest) * (0.5 + 0.5 * Math.sin(f.time * 0.55 - rr * 9));
       this.open[i] = env(this.open[i], Math.min(1, sp * lively * 0.8), f.realDt, 0.07, 0.5);
-      const op = Math.min(1.15, this.open[i] + rip * 0.8 + idle);
+      const op = Math.min(1.05, this.open[i] * 0.85 + rip * 0.55 + idle);
       const grow = (op - 0.35) * bloom, petal = g.m <= ARCH;
       const len = petal ? g.l * (1 + 0.2 * grow) : g.l, rot = Math.PI / 2 + this.turn * (g.s ?? 0) + (g.o ? cell : 0);
       const per = Math.max(1, Math.round(n / sym)), span = Math.min(0.3, 0.05 * per);
+      const amp = lively * Math.min(1, 0.4 + 0.07 / g.l) * (form === DAHLIA || form === ROSETTE ? 0.72 : 1);   // large ones light more softly
       const roundish = g.m === BEAD || g.m === ROUNDEL || g.m === STAR;
       const w = g.hw ? g.hw : g.m === BAND || g.m >= DISC ? 0 : roundish ? g.l / 2 : (g.r + g.l * 0.55) * Math.tan(Math.min(cell, 1.2)) * g.w * (1 + 0.16 * grow);
       for (let k = 0; k < n && c < this.inst.max; k++) {
         const j = k % per, u = Math.min(1, Math.max(0, g.p + (per > 1 ? j / (per - 1) - 0.5 : 0) * span));
-        const now = this.struck(u, 0) * lively + rip * 0.3, then = this.struck(u, 0.16) * lively + rip * 0.3, o = c * 12;
+        const now = 0.5 * (this.struck(u, 0) + this.struck(u, 0.06)) * amp + rip * 0.12, then = 0.5 * (this.struck(u, 0.12) + this.struck(u, 0.2)) * amp + rip * 0.12, o = c * 12;
         d[o] = g.r; d[o + 1] = rot + k * cell * 2; d[o + 2] = len; d[o + 3] = w;
-        d[o + 4] = g.m; d[o + 5] = Math.min(1.1, now); d[o + 6] = Math.min(1.1, then); d[o + 7] = op;
+        d[o + 4] = g.m; d[o + 5] = Math.min(1, now); d[o + 6] = Math.min(1, then); d[o + 7] = op;
         d[o + 8] = g.c ?? 0; d[o + 9] = g.k ?? 0; d[o + 10] = alpha; d[o + 11] = cell;
         c++;
       }
