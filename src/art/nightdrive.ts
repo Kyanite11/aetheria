@@ -161,7 +161,7 @@ function profiles(k: number): Prof[] {
     for (let i = 0; i <= M; i++) { const t = i / M, a = Math.abs(t * 2 - 1), th = Math.PI * (1 - t); arch.push([8.7 * Math.sign(Math.cos(th)) * Math.pow(Math.abs(Math.cos(th)), 0.62), 6.9 * Math.pow(Math.max(0, Math.sin(th)), 0.72), 3, 1 - a]); }
     return [[[-8.8, 0, 0], [8.8, 0, 0]], arch];
   }
-  const cliff: Prof = [[-h - 0.9, 0, 5], [-7, 1.6, 5], [-10, 6, 5], [-15, 13, 5], [-24, 22, 5], [-38, 31, 5], [-60, 38, 5], [-100, 46, 5], [-190, 52, 5]];
+  const cliff: Prof = []; for (let i = 0; i <= 26; i++) { const x = 170 * Math.pow(i / 26, 2.2); cliff.push([-h - 0.9 - x, 62 * (1 - Math.exp(-x / 34)) + 0.8 * Math.min(x, 1), 5]); }
   return [[[-h - 0.9, 0, 0], [h + 0.9, 0, 0]], cliff, rail(1, h + 0.9, 0.7, 0.25, -1), [[h + 1.1, -0.4, 5], [8, -4, 5], [13, -12, 5], [22, -26, 5]]];
 }
 
@@ -349,7 +349,7 @@ class NightDrive implements ArtworkInstance {
     };
     const kick = this.kick * this.react;
     if (!ribbons && (f.params.lead ?? 1) > 0.5) {
-      const t = this.t, u = 1.8 + 0.22 * Math.sin(t * 0.21) + 0.1 * Math.sin(t * 0.53), s = this.lead, b = 0.55 + 0.75 * kick;
+      const t = this.t, u = 1.8 + 0.22 * Math.sin(t * 0.21) + 0.1 * Math.sin(t * 0.53), s = this.lead, b = 0.6 + 0.9 * kick;
       carAt(u, s, 1, b, 0.1);
       for (const x of [-0.70, 0.70]) { this.addGlow(u + x, 0.79, s - 0.06, 0.085, c[5], 1.1 * b, 0, 0.5, 0.0); if (streak > 0.02) this.addLine(u + x, 0.79, s, s - streak * 10, c[5], 0.4 * streak * b, 0.045, 0, 0); }
       this.leadU = u; this.leadB = b;
@@ -372,7 +372,7 @@ class NightDrive implements ArtworkInstance {
           for (const x of [-0.70, 0.70]) { this.addGlow(q.lane + x, 0.79, q.s - 0.06, 0.09, c[5], 1.35 * b * a, 0, 0.5, 1, 0.6); if (streak > 0.02) this.addLine(q.lane + x, 0.79, q.s, q.s - streak * 26, c[5], 0.55 * b * a, 0.05, 0, 0); }
         } else {
           carAt(q.lane, q.s, -1, 1, q.seed);
-          for (const x of [-0.66, 0.66]) { this.addGlow(q.lane + x, 0.64, q.s - 0.1, 0.14, [1, 0.93, 0.8], 2.2 * a, 0, 0.6, 1, 0.55); if (streak > 0.02) this.addLine(q.lane + x, 0.64, q.s, q.s + streak * 46, [1, 0.9, 0.74], 0.75 * a, 0.06, 0, 0); }
+          for (const x of [-0.66, 0.66]) { this.addGlow(q.lane + x, 0.64, q.s - 4.5, 0.13, [1, 0.93, 0.8], 2.2 * a, 0, 0.6, 1, 0.55); if (streak > 0.02) this.addLine(q.lane + x, 0.64, q.s - 4.5, q.s - 4.5 + streak * 46, [1, 0.9, 0.74], 0.75 * a, 0.06, 0, 0); }
         }
       });
     };
@@ -499,10 +499,10 @@ class NightDrive implements ArtworkInstance {
     // ---- set the scene
     this.nB = this.nT = this.nC = this.nG = this.nL = 0;
     if (this.sweepFor !== k) { this.sweep?.dispose(); this.sweep = sweepMesh(gl, profiles(k), far); this.sweepFor = k; }
-    if (k === S.city) { this.city(0, c, false); this.skyline(-6, c, az, 1500, 330, 0.8); }
+    if (k === S.city) { this.city(0, c, false); this.skyline(-6, c, az, 1500, 380, 0.8); }
     if (k === S.high) { this.city(-18, c, true); this.skyline(-18, c, az, 1500, 330, 0.8); }
-    if (k === S.bay) this.skyline(d.water, c, az, 1900, 330, 1);
-    if (k === S.bridge) { this.skyline(d.water, c, az, 2300, 340, 1); this.bridge(c, far); }
+    if (k === S.bay) this.skyline(d.water, c, az, 1900, 520, 1);
+    if (k === S.bridge) { this.skyline(d.water, c, az, 2300, 560, 1); this.bridge(c, far); }
     if (k === S.tunnel) this.tunnelLines(c, far);
     if (k === S.coast) this.town(c, d.water);
     if (d.lamps > 0) this.lampRow(d, k, c, far * 0.8);

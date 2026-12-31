@@ -41,14 +41,15 @@ uniform vec3 uGlow;     // direction of the city's glow
 vec3 air(vec3 d) {
   float y = max(d.y, 0.0);
   float g = max(dot(normalize(vec3(d.x, 0.0001, d.z)), uGlow), 0.0);
-  vec3 lo = uHaze * (0.62 + 0.62 * g * g);
-  return mix(lo, uNight, 1.0 - exp(-y * (4.6 - 1.5 * g)));
+  vec3 lo = uHaze * (0.40 + 0.75 * g * g * g);
+  return mix(lo, uNight * 0.8, 1.0 - exp(-y * (7.5 - 2.5 * g)));
 }
-vec3 fogged(vec3 c, vec3 rel) {
+vec3 foggedBy(vec3 c, vec3 rel, float k) {
   float d = length(rel);
-  float a = 1.0 - exp(-pow(d * uFog, 1.45));
+  float a = 1.0 - exp(-pow(d * uFog * k, 1.45));
   return mix(c, air(rel / max(d, 1e-3)), a);
 }
+vec3 fogged(vec3 c, vec3 rel) { return foggedBy(c, rel, 1.0); }
 `;
 const BEAT = `
 uniform sampler2D uBeat;   // kick and snare over the last two seconds
@@ -81,7 +82,7 @@ void main() {
     }
     vec2 g2 = a * 150.0; vec2 id = floor(g2);
     vec2 h = hash22(id);
-    float st = step(0.972, hash12(id + 7.3)) * exp(-dot(fract(g2) - 0.25 - 0.5 * h, fract(g2) - 0.25 - 0.5 * h) * 34.0);
+    float st = step(0.985, hash12(id + 7.3)) * exp(-dot(fract(g2) - 0.25 - 0.5 * h, fract(g2) - 0.25 - 0.5 * h) * 70.0);
     col += mix(uWin, vec3(1.0), 0.6) * st * uStars * (0.2 + 0.6 * h.x * h.x) * smoothstep(0.06, 0.45, y) * (0.75 + 0.25 * sin(uTime * (0.7 + h.y) + h.x * 40.0));
   }
   if (uMoon.w > 0.0) {
@@ -142,6 +143,10 @@ vec3 cellCol(vec2 g, vec2 L, vec2 fw, vec2 ws, vec2 mus, float floors, float den
   vec2 a = clamp((s - abs(f)) / max(fw / sc, vec2(1e-4)) + 0.5, 0.0, 1.0);
   a = mix(a, vec2(1.0), step(0.5, L));
   float shape = a.x * a.y;
+  // near panes: a mullion, and a blind drawn part of the way down
+  float nearby = 1.0 - smoothstep(0.02, 0.09, max(fw.x, fw.y));
+  shape *= 1.0 - nearby * 0.75 * clamp((0.012 - abs(abs(f.x) - (ws.x > 0.4 ? 0.16 : 0.0))) / max(fw.x, 1e-4) + 0.5, 0.0, 1.0);
+  shape *= 1.0 - nearby * 0.5 * clamp((f.y - s.y + 0.55 * r2.x) / max(fw.y, 1e-4) + 0.5, 0.0, 1.0) * step(0.45, r2.x);
   float fill = mix(1.0, ws.x * 2.0, step(0.5, L.x)) * mix(1.0, ws.y * 2.0, step(0.5, L.y));
   vec3 warm = mix(uWin, uLamp, r2.x * 0.55), cool = mix(uWin, vec3(0.72, 0.86, 1.0), 0.45);
   vec3 tint = mix(warm, cool, step(0.8, r2.y) * 0.8);
@@ -158,13 +163,19 @@ vec3 concrete() {
 vec3 signCol(vec2 fv, vec2 t) {
   vec2 e = vec2(vJ.x, vI.w), p = vec2(vF.x, vF.y - vJ.y), c = p - e * 0.5, q = abs(c) - e * 0.5 + 0.37;
   float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.25, px = max(fv.x, fv.y);
-  float lv = 0.22 + (0.5 * t.x + 1.1 * t.y) * uReact;
+  float lv = 0.28 + (0.6 * t.x + 1.3 * t.y) * uReact;
   vec3 tone = vI.z > 11.5 ? uTail : vI.z > 10.5 ? uWin : uNeon;
-  float x = sd + 0.18, tube = exp(-x * x / max(0.006, px * px));
+  float x = sd + 0.18, tube = exp(-x * x / max(0.0022, px * px)) + 0.15 * exp(-abs(x) * 6.0);
   float seg = p.y / 1.5, k = floor(seg), f = seg - k - 0.5;
-  vec2 r = hash22(vec2(k, vI.x * 91.0));
-  float bar = clamp(((0.16 + 0.24 * r.y) * e.x - abs(c.x)) / px + 0.5, 0.0, 1.0) * clamp((0.12 + 0.16 * r.x - abs(f)) * 1.5 / px + 0.5, 0.0, 1.0) * step(abs(c.y), e.y * 0.5 - 0.7);
-  return tone * lv * (abs(vN.z) < 0.5 ? 0.25 : 0.16 + 0.95 * tube + 0.8 * bar);
+  // letters of bent tube: two or three strokes across and one or two down, no real script
+  vec2 r = hash22(vec2(k, vI.x * 91.0)), r2 = hash22(vec2(k + 31.0, vI.x * 57.0)), q2 = vec2(c.x / e.x, f);
+  float w = 0.27, dl = 9.0;
+  dl = min(dl, length(vec2(max(abs(q2.x) - w, 0.0) * e.x, (q2.y - 0.30 + 0.06 * r.x) * 1.5)));
+  dl = min(dl, length(vec2(max(abs(q2.x - 0.05 + 0.1 * r.y) - w * (0.5 + 0.5 * r.x), 0.0) * e.x, (q2.y - 0.02) * 1.5)));
+  dl = min(dl, length(vec2(max(abs(q2.x) - w * step(0.3, r2.x), 0.0) * e.x, (q2.y + 0.30 - 0.05 * r.y) * 1.5)));
+  dl = min(dl, length(vec2((q2.x - (r2.y - 0.5) * 0.4) * e.x, max(abs(q2.y) - 0.30, 0.0) * 1.5)));
+  float bar = (exp(-dl * dl / max(0.0028, px * px)) + 0.22 * exp(-dl * 7.0)) * step(abs(c.y), e.y * 0.5 - 0.45);
+  return tone * lv * (abs(vN.z) < 0.5 ? 0.12 : 0.07 + 0.55 * tube + 1.7 * bar);
 }
 void main() {
   float style = vI.z, d = length(vRel);
@@ -172,7 +183,7 @@ void main() {
   float yb = clamp(vF.y / max(vI.w, 1.0), 0.0, 1.0);
   vec2 now = trail(vI.y, 0.0);
   vec2 mus = vec2(now.x, trail(vI.y, yb * 0.55).y);
-  vec3 V = vRel / max(d, 1e-3), col = uNight * 0.34 + uHaze * 0.035;
+  vec3 V = vRel / max(d, 1e-3), col = uNight * 0.24 + uHaze * 0.02 * (1.0 - vJ.w);
   if (style > 19.5) col = concrete();
   else if (style > 9.5) col = signCol(fv, now);
   else if (abs(vN.y) < 0.5) {
@@ -192,8 +203,8 @@ void main() {
     float inside = step(0.0, g.x) * step(g.x, n.x) * step(vF.y, vI.w - 0.8) * step(mix(vJ.y + 1.0, 4.6, street), vF.y);
     // glass between the floors catches the sky at a glancing angle
     float gl = 1.0 - abs(abs(vN.x) > 0.5 ? V.x : V.z);
-    col += uHaze * (0.05 + 0.16 * gl * gl * gl) * smoothstep(0.0, 60.0, vF.y);
-    col += w * inside * 1.55;
+    col += uHaze * (0.03 + 0.14 * gl * gl * gl) * smoothstep(0.0, 60.0, vF.y) * (1.0 - vJ.w);
+    col += w * inside * (1.5 + 1.7 * vJ.w);
     // the street's light on the lower floors, and the shop fronts
     float lp = mod(vF.x + vJ.z, 36.0) - 18.0, sn = beat(d / 230.0).y, y0 = max(vF.y, 0.0);
     col += street * uLamp * exp(-y0 / 6.5) * (0.018 + 0.07 * exp(-lp * lp / 40.0) * (0.55 + 1.2 * sn));
@@ -202,10 +213,11 @@ void main() {
     float shop = street * step(vF.y, 4.3) * step(0.5, abs(vN.x)) * step(0.0, vF.y) * step(0.42, r.x);
     float glass = clamp((0.45 - abs(f - 0.5)) * 7.0 / fv.x + 0.5, 0.0, 1.0) * clamp((1.4 - abs(vF.y - 1.9)) / fv.y + 0.5, 0.0, 1.0);
     vec3 c = r.y < 0.6 ? uWin : r.y < 0.82 ? mix(uWin, uNeon, 0.75) : uLamp;
-    float inner = 0.55 + 0.45 * vnoise(vec2(vF.x * 1.6 + vI.x * 40.0, vF.y * 1.3));
+    // shelves and people stand dark in front of the light
+    float inner = 1.0 - 0.6 * smoothstep(0.42, 0.62, vnoise(vec2(vF.x * 2.6 + vI.x * 40.0, 1.0 + vF.y * 0.25))) * smoothstep(2.5, 1.5, vF.y + vnoise(vec2(vF.x * 1.3, 9.0)));
     col += c * shop * (glass * inner * 0.6 * (0.65 + 0.5 * smoothstep(0.6, 3.2, vF.y)) + 0.035);
   } else if (vN.y < -0.5) col *= 0.5;
-  fragColor = vec4(fogged(col, vRel), 1.0);
+  fragColor = vec4(foggedBy(col, vRel, 1.0 - 0.52 * vJ.w), 1.0);
 }`;
 
 // ------------------------------------------------------------------ the road and everything swept along it
@@ -222,7 +234,7 @@ void main() {
     // the hillside: long folds, steeper where it stands back
     float s = q.z + uS0, a = smoothstep(5.0, 40.0, abs(q.x));
     float n = vn(vec2(s / 70.0, 1.7)) * 1.15 + 0.45 * vn(vec2(s / 26.0, q.x / 24.0)) + 0.2 * vn(vec2(s / 9.0, q.x / 9.0));
-    q.y *= 0.35 + n * uCliff;
+    q.y *= q.x < 0.0 ? 0.30 + n * uCliff : 0.8 + 0.3 * n;
   }
   vec3 p = road(q);
   vRel = p - uEye;
@@ -253,9 +265,9 @@ void main() {
     float puddle = smoothstep(0.5, 0.74, rough) * smoothstep(0.0, 0.3, uWet);
     float grit = vnoise(vec2(u * 14.0, s * 7.0)) * exp(-d / 14.0);
     float cosT = clamp(-V.y, 0.0, 1.0), fr = 0.1 + 0.9 * pow(1.0 - cosT, 4.0);
-    vec2 w = vec2(vnoise(vec2(u * 2.2, s * 0.9 + uTime * 0.25)) - 0.5, vnoise(vec2(u * 1.4 + 7.0, s * 0.6)) - 0.5) * vec2(0.006, 0.03) / (0.4 + d * 0.05);
+    vec2 w = vec2(vnoise(vec2(u * 2.2, s * 0.9 + uTime * 0.25)) - 0.5, vnoise(vec2(u * 1.4 + 7.0, s * 0.6)) - 0.5) * vec2(0.0016, 0.028) / (0.4 + d * 0.05);
     vec4 r1 = texture(uSmear, sp + w), r2 = texture(uSmear2, sp + w * 0.6), r0 = texture(uMirror, sp + w * 1.6);
-    vec4 r = mix(mix(r2, r1, 0.42), mix(r1, r0, 0.5), puddle);
+    vec4 r = mix(mix(r2, r1, 0.36), mix(r1, r0, 0.28), puddle);
     vec3 sky = air(vec3(V.x, -V.y, V.z));
     vec3 refl = r.rgb + sky * (1.0 - clamp(r.a, 0.0, 1.0));
     float gloss = uWet * fr * (0.62 + 0.55 * puddle + 0.25 * grit);
@@ -271,7 +283,7 @@ void main() {
       float dash = clamp((2.2 - abs(mod(s, 12.0) - 6.0)) / as + 0.5, 0.0, 1.0);
       dash = mix(dash, 0.37, smoothstep(4.0, 10.0, as));
       float lines = max(band(abs(u), uHalf * 0.5, 0.07, aa) * dash * (1.0 - uSingle), band(abs(u), uHalf - 0.25, 0.07, aa));
-      float mid = band(abs(u), 0.16, 0.06, aa);
+      float mid = band(abs(u), 0.15, 0.048, aa);
       float wear = 0.7 + 0.3 * vnoise(vec2(u * 9.0, s * 2.0));
       vec3 light = uHaze * 0.16 + uLamp * (pool * 0.5 + 0.03) + mix(uWin, vec3(1.0), 0.4) * beam * 0.75;
       col += (lines * vec3(0.95, 0.93, 0.88) + mid * uLamp) * light * wear * (1.0 + 0.8 * kick);
@@ -306,23 +318,23 @@ void main() {
     float ring = mod(s, 24.0) - 12.0;
     float ringL = exp(-ring * ring / 7.0) * (0.35 + 1.1 * b.y * uReact);
     vec3 tone = mix(uLamp, mix(uWin, uNeon, smoothstep(0.35, 1.0, a)), smoothstep(0.0, 0.5, a));
-    col = uNight * 0.35 + uHaze * 0.07;
-    col += tone * (0.03 + (0.34 * t.x + 0.42 * t.y) * uReact) * 0.55;
-    col += uWin * ringL * 0.12;
+    col = uNight * 0.3 + uHaze * 0.03;
+    col += tone * (0.008 + (0.20 * t.x * t.x + 0.34 * t.y) * uReact) * 0.55;
+    col += uWin * ringL * 0.045;
     float sheen = pow(1.0 - abs(V.x * vM.x + V.y * vM.y), 4.0);
-    col *= 1.0 + 0.9 * sheen;
+    col *= 1.0 + 0.7 * sheen;
     col += mix(uWin, vec3(1.0), 0.4) * beam * 0.08 * smoothstep(5.0, 0.0, h);
     col *= 1.0 - 0.3 * joint * exp(-ahead / 90.0);
     float dado = smoothstep(1.15, 1.05, h);
     col *= 1.0 - 0.45 * dado;
   } else {
     // the hillside, black against the sky, brushed by lamps
-    float n = vnoise(vec2(s * 0.35, u * 0.5 + h * 0.3));
-    col = uNight * (0.14 + 0.14 * n) + uHaze * 0.03 * smoothstep(0.0, 30.0, h);
-    col += uLamp * exp(-max(h, 0.0) / 5.0) * uLampOn * (0.02 + 0.07 * exp(-lp * lp / 50.0) * (0.5 + 1.2 * b.y)) * (0.5 + n);
+    float n = fbm(vec2(s * 0.09, u * 0.10 + h * 0.07), 3);
+    col = uNight * (0.10 + 0.22 * n) + uHaze * 0.035 * n * smoothstep(0.0, 30.0, h);
+    col += uLamp * exp(-max(h, 0.0) / 4.0) * uLampOn * step(u, 0.0) * (0.008 + 0.05 * exp(-lp * lp / 90.0) * (0.5 + 1.2 * b.y)) * (0.5 + n);
     col += mix(uWin, vec3(1.0), 0.4) * beam * 0.05 * n;
   }
-  fragColor = vec4(uTunnel > 0.5 ? mix(col, uHaze * 0.55 + uLamp * 0.12, 1.0 - exp(-pow(d * 0.0032, 1.6))) : fogged(col, vRel), 1.0);
+  fragColor = vec4(uTunnel > 0.5 ? mix(col, uHaze * 0.4 + uLamp * 0.10, 1.0 - exp(-pow(d * 0.0032, 1.6))) : fogged(col, vRel), 1.0);
 }`;
 
 // ------------------------------------------------------------------ water
@@ -354,7 +366,7 @@ void main() {
   vec4 r = mix(r1, r2, 0.35 + 0.65 * depth);
   float fr = 0.12 + 0.88 * pow(1.0 - clamp(-V.y, 0.0, 1.0), 5.0);
   vec3 sky = air(vec3(V.x, max(-V.y, 0.0) + 0.05 + 0.25 * abs(n1), V.z));
-  vec3 col = uNight * 0.25 + (sky * 0.72 * (1.0 - clamp(r.a, 0.0, 1.0)) + r.rgb * (0.85 + 1.5 * t.x * uReact)) * fr;
+  vec3 col = uNight * 0.25 + (sky * 0.72 * (1.0 - clamp(r.a, 0.0, 1.0)) + r.rgb * (2.0 + 3.0 * t.x * uReact)) * fr;
   // slow swells catch a little light on their backs
   float g = smoothstep(0.12, 0.42, n1 + 0.5 * n2 * near) ;
   col += uHaze * 0.10 * g * fr;
@@ -364,7 +376,7 @@ void main() {
     float az = atan(V.x, -V.z) - atan(uMoon.x, -uMoon.z);
     float width = 0.035 + 0.10 * depth;
     float path = exp(-pow(az / width, 2.0));
-    vec2 gp = vec2(az * 60.0 / (0.35 + depth), log(max(-V.y, 1e-4)) * 26.0 + uTime * 0.35);
+    vec2 gp = vec2(az * 70.0 / (0.22 + 0.8 * depth), log(max(-V.y, 1e-4)) * 46.0 + uTime * 0.4);
     float glint = vnoise(gp) * 0.6 + 0.4 * vnoise(gp * 2.3 + 9.0);
     vec2 tn = trail(clamp(0.5 + az / width * 0.22, 0.0, 1.0) * 0.8, depth * 0.8);
     float thr = 0.6 - 0.22 * tn.x * uReact - 0.1 * tn.y;
@@ -432,7 +444,7 @@ void main() {
     col = uNight * 0.12 + uHaze * 0.02;
   } else {
     float fres = 0.05 + 0.95 * pow(1.0 - clamp(-dot(v, n), 0.0, 1.0), 4.0);
-    vec3 paint = mix(uNight * 0.22, mix(uTail, uNight, 0.55) * 0.35, step(0.8, vC.y)) ;
+    vec3 paint = mix(uNight * 0.16, mix(uTail, uNight, 0.6) * 0.16, step(0.8, vC.y));
     vec3 sky = air(vec3(R.x, R.y, -R.z)) * (0.35 + 0.65 * smoothstep(-0.1, 0.35, R.y));
     // windows: the greenhouse between the pillars
     float cab = smoothstep(px, -px, abs(y - 1.13) - 0.165);
@@ -441,15 +453,15 @@ void main() {
     float rearw = smoothstep(px, -px, box(vec2(vP.x, y - 1.13), vec2(0.62 - 0.35 * (y - 1.13), 0.15), 0.06));
     float glass = side > 0.5 ? cab * (1.0 - clamp(pil, 0.0, 1.0)) * smoothstep(0.62, 0.72, z) * smoothstep(3.7, 3.5, z) : rearw;
     vec3 base = mix(paint, uNight * 0.1, glass);
-    col = base + sky * fres * mix(0.75, 1.0, glass) + sky * 0.05;
+    col = base + sky * fres * mix(0.5, 0.8, glass) + sky * 0.03;
     // the lamps slide over the roof as we pass under them
     float sAbs = uS0b + vC.w + vP.z * vC.z, k = floor(sAbs / uLampGap);
     for (int i = 0; i < 2; i++) {
       float ls = (k + float(i)) * uLampGap + uLampGap * 0.5 - sAbs;
       for (int j = 0; j < 2; j++) {
         vec3 L = normalize(vec3((j == 0 ? -1.0 : 1.0) * uLampU - vP.x - 1.8, 8.0 - y, ls));
-        float sp = pow(max(dot(R, L), 0.0), 34.0);
-        col += uLamp * uLampOn * (sp * 0.85 + 0.03 * max(dot(n, L), 0.0));
+        float sp = pow(max(dot(R, L), 0.0), 70.0);
+        col += uLamp * uLampOn * (sp * 0.6 + 0.004 * max(dot(n, L), 0.0));
       }
     }
     // the shut line of the boot and a crease along the flank
@@ -471,7 +483,7 @@ void main() {
       col = mix(col, uWin * 0.13, smoothstep(px, -px, pl) * rear);
     } else {
       float hl = length(vec2(x - 0.66, (y - 0.64) * 1.7)) - 0.13;
-      col = mix(col, vec3(1.0, 0.97, 0.9) * vC.x * 1.8, smoothstep(px, -px, hl) * step(z, 0.9));
+      col = mix(col, vec3(1.0, 0.97, 0.9) * vC.x * 1.8, smoothstep(px, -px, hl) * step(3.6, z));
     }
     // dark sill and bumper
     col *= mix(0.35, 1.0, smoothstep(0.24, 0.42, y));
@@ -549,6 +561,7 @@ void main() {
   float q = vD.y, core = exp(-q * q * 2.2) + 0.12 * (1.0 - smoothstep(0.0, 3.0, abs(q)));
   float k = 1.0;
   if (vM.y < 0.5) k = pow(1.0 - vD.x, 1.6) * smoothstep(0.0, 0.02, vD.x);          // a streak behind a lamp
+  else if (vM.y > 2.5) k = 0.75;                                                      // a steady cable
   else if (vM.y < 1.5) {                                                              // a ribbon the music runs along
     vec2 t = trail(vM.x, max(vD.z, 0.0) / 170.0);
     k = 0.10 + (0.85 * t.x + 0.8 * t.y) * uReact;
@@ -612,7 +625,8 @@ void main() {
   float l = max(c.r, max(c.g, c.b));
   // bright lamps burn toward white, then roll off
   c += vec3(l) * 0.10 * smoothstep(1.0, 4.0, l);
-  c = 1.0 - exp(-c * 1.25);
+  c = 1.0 - exp(-c * 1.3);
+  c *= c / (c + 0.006);
   fragColor = vec4(c, 1.0);
 }`;
 
