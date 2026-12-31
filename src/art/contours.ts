@@ -12,6 +12,7 @@ import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { Hear, TRAIL_GLSL } from './lib/hear';
 import { Echo } from './lib/echo';
+import { env } from '../audio/features';
 import { Mesh, SmoothTarget, lookAt, mul, orbitEye, perspective } from './lib/solid';
 
 const HILLS = 18;
@@ -19,6 +20,7 @@ const HILLS = 18;
 const LAND = PRELUDE + TRAIL_GLSL + `
 uniform vec4 uRect;               // center and half size of the piece of land, in frame heights
 uniform vec4 uHill[${HILLS}];     // x, y, pitch, size
+uniform float uUp[${HILLS}];      // how high each hill stands now
 uniform float uT, uRise, uRing, uWild;
 void main() {
   vec2 p = uRect.xy + (vUv * 2.0 - 1.0) * uRect.zw;
@@ -27,7 +29,7 @@ void main() {
     vec4 H = uHill[i];
     vec2 q = p - H.xy;
     float d = length(q), ago = d * 1.75;
-    float now = trail(H.z, 0.02).x;
+    float now = uUp[i];
     float a = 0.25 * (trail(H.z, max(ago - 0.07, 0.0)).y + 2.0 * trail(H.z, ago).y + trail(H.z, ago + 0.07).y);
     float b = 0.25 * (trail(H.z, ago + 0.19).y + 2.0 * trail(H.z, ago + 0.27).y + trail(H.z, ago + 0.35).y);
     float far = exp(-d * 2.6) * smoothstep(0.0, 0.09, d);
@@ -56,6 +58,7 @@ vec2 land(vec2 w) {
 float lines(float s, float slope, float width) {
   float k = max(slope, 0.003), d = abs(fract(s + 0.5) - 0.5) / k;
   float l = smoothstep(width + 0.75, width - 0.75, d) * min(1.0, width / 0.6 + 0.3);
+  l *= smoothstep(0.0012, 0.006, slope);   // on level ground a line would spread into a blot
   return mix(l, min(1.0, 2.0 * width * k), smoothstep(0.22, 0.48, k));
 }
 vec3 map(vec2 w, vec2 dx, vec2 dy, float far) {
@@ -123,6 +126,7 @@ class Contours implements ArtworkInstance {
   private solid: SmoothTarget | null = null;
   private pal = palettes[0];
   private hills = new Float32Array(HILLS * 4);
+  private up = new Float32Array(HILLS);
   private t = 0;
   constructor(private ctx: ArtContext) {
     const gl = ctx.gl;
@@ -164,7 +168,10 @@ class Contours implements ArtworkInstance {
     const tilt = Math.max(0, Math.min(1.25, (P.tilt ?? 0) * 1.12 + f.orbit.pitch * -1 * (P.tilt ? 1 : 0))), flat = tilt < 0.02;
     const zoom = (0.6 + 0.8 * (P.zoom ?? 0.5)) * (f.orbit.zoom ?? 1), m = flat ? 1 / zoom : 1.3;
     const rect: [number, number, number, number] = [0, 0, Math.max(A * 0.5, flat ? 0 : 0.6) * m * 1.02, 0.5 * m * 1.02];
-    this.echo.bind(this.pLand.use()).v4('uHill[0]', this.hills).f('uRect', ...rect).f('uT', this.t).f('uRise', 0.3 * lively).f('uRing', 0.3 * lively * power).f('uWild', 0.4 + 1.2 * (P.land ?? 0.5));
+    // hills swell and settle like breath; the quick part of the music is the light and the rings
+    for (let i = 0; i < HILLS; i++) this.up[i] = env(this.up[i], this.hear.at(this.hills[i * 4 + 2]), f.dt, 1.1, 2.4);
+    gl.uniform1fv(this.pLand.use().loc('uUp[0]'), this.up);
+    this.echo.bind(this.pLand).v4('uHill[0]', this.hills).f('uRect', ...rect).f('uT', this.t).f('uRise', 0.34 * lively).f('uRing', 0.13 * lively * power).f('uWild', 0.4 + 1.2 * (P.land ?? 0.5));
     blit(gl, this.land);
     const c = this.pal.colors.map(lin), dark = this.pal.dark, px = Math.max(1, out.h / 1000);
     const set = (p: Program) => p.tex('uLand', this.land.tex).f('uRect', ...rect).f('uTexel', 1 / this.land.w, 1 / this.land.h)

@@ -49,6 +49,7 @@ import { sumi } from './sumi';
 import { watercolor } from './watercolor';
 import { attractor } from './attractor';
 import { phyllo } from './phyllo';
+import { marble } from './marble';
 import { comb } from './comb';
 import { sparkle } from './sparkle';
 
@@ -66,7 +67,7 @@ export const ARTWORKS: ArtworkDef[] = [
   // Form
   orb, crystals, iris, ferrofluid, bounce, hallway,
   // Painterly
-  impression, nocturne, watercolor, sumi,
+  impression, nocturne, marble, watercolor, sumi,
   // Poster
   slinky, deco, solstice, orbits, lattice,
   // Landscape

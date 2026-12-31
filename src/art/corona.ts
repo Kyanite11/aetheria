@@ -219,6 +219,5 @@ export const corona: ArtworkDef = {
     { name: 'Magnetic dipole', params: { style: 2, size: 0.42, trail: 0.72 }, palette: 'rose' },
     { name: 'Ice halo', params: { style: 3, size: 0.38, trail: 0.48 }, palette: 'ice' },
     { name: 'Ring of fire', params: { style: 4, size: 1, trail: 0.4 }, palette: 'fire' },
-    { name: 'Large totality', params: { style: 0, size: 0.9, trail: 0.35 }, palette: 'gold' },
   ],
 };

@@ -185,7 +185,7 @@ class Rings implements ArtworkInstance {
     this.moon[1] -= f.dt * (0.17 + 0.14 * a.energySlow);
 
     const c = this.pal.colors.map(lin);
-    const baseTilt = 0.08 + 0.58 * (f.params.tilt ?? 0.5);
+    const lean = f.params.tilt ?? 0.5, baseTilt = 0.08 + 0.58 * lean + 2.8 * Math.max(0, lean - 0.5) ** 2;   // the last half opens to a view from above
     const tilt = Math.max(-1.3, Math.min(1.45, baseTilt * (1 - orbit * 0.55) + orbit * (0.58 * Math.sin(this.cam * 0.38)) + f.orbit.pitch * 1.2));
 
     this.p.use()
@@ -218,8 +218,8 @@ export const rings: ArtworkDef = {
   draggable: true,
   variants: [
     { name: 'Sandstone', params: { orbit: 0.55, tilt: 0.5 }, palette: 'sand' },
-    { name: 'Ring Dive', params: { orbit: 0.95, tilt: 0.45 }, palette: 'ice' },
-    { name: 'Edge-On', params: { orbit: 0.08, tilt: 0.04 }, palette: 'mono' },
-    { name: 'Overhead', params: { orbit: 0.25, tilt: 1.0 }, palette: 'rose' },
+    { name: 'Ring Dive', params: { orbit: 0.6, tilt: 0.3, zoom: 1 }, palette: 'ice' },
+    { name: 'Edge-On', params: { orbit: 0.08, tilt: 0.04, zoom: 0.6 }, palette: 'mono' },
+    { name: 'Overhead', params: { orbit: 0.12, tilt: 1.0, zoom: 0.3 }, palette: 'rose' },
   ],
 };
