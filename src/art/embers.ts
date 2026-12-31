@@ -2,8 +2,8 @@
 // on the left, high notes on the right. A held note feeds a tongue of flame and
 // heats the coals under it; a struck note throws a fountain of sparks from its
 // own place. Flames, smoke and sparks all move in the same simulated hot air
-// (lib/fire.ts). Seven settings: a bed of coals, a campfire, a fire whirl, a
-// ring of fire from above, a willow firework and a golden fall over a lake,
+// (lib/fire.ts). Eight settings: a bed of coals, a campfire, a fire whirl, a
+// ring of fire from above, a fire organ (a pipe with a row of flames), a willow firework and a golden fall over a lake,
 // and paper lanterns.
 
 import { PRELUDE, Target, blit, type Program } from '../gl/core';
@@ -14,8 +14,8 @@ import { Instances, QUAD_VERT_HEAD, blendOff, blendPremul } from './lib/gfx';
 import { Rng, noise1 } from '../lib/rng';
 import { SPEC_N, env } from '../audio/features';
 
-const COALS = 0, CAMP = 1, WHIRL = 2, RING = 3, WILLOW = 4, FALL = 5, LANTERNS = 6;
-const LAKE = [WILLOW, FALL, LANTERNS];
+const COALS = 0, CAMP = 1, WHIRL = 2, RING = 3, WILLOW = 4, FALL = 5, LANTERNS = 6, ORGAN = 7;
+const LAKE = [WILLOW, FALL, LANTERNS, ORGAN], NOZZLES = 32;
 
 // ---------------------------------------------------------------- the coals, baked once into a tile
 // r: height of the lump, g: how deep in the gap, b: one random value per coal, a: fine crust
@@ -353,6 +353,51 @@ void main() {
   col += uSmokeAmt * (uDeep * 0.5 + uFlame * 0.25) * uGlowAll * 0.05 * fbm(p * 2.2 + vec2(uTime * 0.03, 0.0), 3) * smoothstep(0.0, 0.3, up);
   fragColor = vec4(col, 1.0);
 }`;
+// a fire organ: a long brass pipe with a row of flames, each as tall as its note is loud
+const ORGAN_F = HEAD + `
+uniform float uShore, uRoot;
+uniform float uCount, uTall, uSway;
+// how hot it is at p in the flame of nozzle k: a slim teardrop. Its height is read from the music a moment ago, later
+// further up, so every note climbs through its flame as a swelling.
+float flameAt(float k, vec2 p) {
+  float pt = (k + 0.5) / uCount, y = p.y - uRoot;
+  if (k < 0.0 || k > uCount - 0.5 || y < -0.004) return 0.0;
+  float ago = 0.02 + y * 0.5;
+  vec2 m = max(trail(pt, ago), max(trail(pt - 0.35 / uCount, ago), trail(pt + 0.35 / uCount, ago)) * 0.9);
+  float H = uTall * (0.06 + (0.52 * pow(m.x + 1e-4, 1.35) + 0.36 * m.y) * uLively) * (0.94 + 0.12 * vnoise(vec2(uTime * 2.3, k * 7.1)));
+  H = 0.6 * (1.0 - exp(-H / 0.6));   // never past the top of the picture
+  float v = y / H, cell = (uPitch.y - uPitch.x) / uCount;
+  if (v > 1.0) return 0.0;
+  // they lean together in the draft, and each tip flickers a little on its own
+  float bend = (vnoise(vec2(y * 2.2 - uTime * 0.8, k * 0.11 + 3.0)) - 0.5) * 1.5 * min(y * 4.0, 1.4) + (vnoise(vec2(y * 7.0 - uTime * 1.9, k * 1.7)) - 0.5) * 0.9 * v * v;
+  bend *= uSway * cell;
+  float x = p.x - uPitch.x - (k + 0.5) * cell - bend;
+  float w = cell * (0.5 + 0.9 * H) * pow(max(v, 0.0) + 0.03, 0.4) * pow(max(1.0 - v, 0.0), 0.8) * 1.5;
+  float q = x / max(w, 1e-4), body = max(1.0 - q * q, 0.0);
+  return body * (0.5 + 0.55 * smoothstep(0.0, 0.35, v) * (1.0 - 0.75 * v * v)) * smoothstep(-0.004, 0.012, y);
+}
+void main() {
+  vec2 p = vec2(vUv.x * uAspect, vUv.y);
+  float up = clamp((p.y - uRoot) / (1.0 - uRoot), 0.0, 1.0), pt = pitchAt(p.x);
+  vec2 m = (trail(pt, 0.03) + trail(pt - 0.03, 0.05) + trail(pt + 0.03, 0.05)) / 3.0;
+  float ends = smoothstep(-0.12, 0.06, pt) * smoothstep(1.12, 0.94, pt);
+  vec3 col = uNight * (0.75 - 0.25 * up) + (uDeep * 0.07 + uFlame * 0.018) * exp(-up * 3.4) * ends * (0.5 + m.x) * mix(0.35, 1.0, smoothstep(uShore, uRoot + 0.05, p.y));
+  // smoke drifting up behind the flames
+  float sm = fbm(vec2(p.x * 2.6 + 0.5 * vnoise(p * 3.0 - uTime * 0.1), p.y * 1.6 - uTime * 0.12), 4);
+  col += uSmokeAmt * smoothstep(0.4, 0.8, sm) * ends * (uSmoke * 0.02 + (uDeep * 0.5 + uFlame * 0.3) * exp(-up * 3.0) * 0.16 * (0.4 + m.x)) * smoothstep(0.0, 0.2, up);
+  // the pipe, lit from above
+  float r = 0.0115, cy = uRoot - r - 0.004, d = max(abs(p.y - cy) - r, max(uPitch.x - 0.03 - p.x, p.x - uPitch.y - 0.03));
+  float y = clamp((p.y - cy) / r, -1.0, 1.0), on = smoothstep(uPx, -uPx, d);
+  float cell = pt * uCount, near_ = exp(-pow((fract(cell) - 0.5) * 3.2, 2.0));
+  vec3 brass = (uFlame * 0.5 + uHot * 0.12) * (0.05 + 0.85 * pow(max(y * 0.8 + 0.25, 0.0), 2.0) * (0.35 + 0.65 * near_) * (0.3 + 1.1 * m.x + 0.5 * m.y)) + uDeep * 0.05;
+  col = mix(col, brass, on);
+  // two slim legs
+  float legs = min(abs(p.x - mix(uPitch.x, uPitch.y, 0.12)), abs(p.x - mix(uPitch.x, uPitch.y, 0.88))) - 0.003;
+  col = mix(col, uDeep * 0.05 + uFlame * 0.03 * smoothstep(uShore, cy, p.y), smoothstep(uPx, -uPx, legs) * step(p.y, cy - r));
+  float k0 = floor(pt * uCount);
+  for (int i = -1; i <= 1 + uZero_; i++) col += flameLight(flameAt(k0 + float(i), p)) * 1.1;
+  fragColor = vec4(max(col, 0.0), 1.0);
+}`;
 const LAKE_F = HEAD + `
 uniform sampler2D uSky;
 uniform float uShore, uMist;
@@ -436,7 +481,7 @@ class Embers implements ArtworkInstance {
   private trail: Trail;
   private air: Air; private sparks: Sparks;
   private pLump: Program; private pBed: Program; private pCoals: Program; private pCamp: Program; private pRing: Program; private pWhirl: Program;
-  private pSky: Program; private pLake: Program; private pLant: Program;
+  private pOrgan: Program; private pSky: Program; private pLake: Program; private pLant: Program;
   private lump: Target | null = null; private sky: Target | null = null; private bed: Target | null = null;
   private inst: Instances;
   private rng = new Rng();
@@ -462,6 +507,7 @@ class Embers implements ArtworkInstance {
     this.pRing = ctx.program('embers.ring', RING_F);
     this.pWhirl = ctx.program('embers.whirl', WHIRL_F);
     this.pSky = ctx.program('embers.sky', SKY_F);
+    this.pOrgan = ctx.program('embers.organ', ORGAN_F);
     this.pLake = ctx.program('embers.lake', LAKE_F);
     this.pLant = ctx.program('embers.lantern', LANT_F, LANT_V);
     this.inst = new Instances(ctx.gl, 160, 2);
@@ -524,8 +570,8 @@ class Embers implements ArtworkInstance {
     if (scene === CAMP) { const hw = Math.min(0.46, A * 0.4); x0 = A / 2 - hw; x1 = A / 2 + hw; }
     const L = ring ? 2.6 : A;
     const at = (u: number) => ring ? (r.next() < 0.5 ? u * 0.5 : 1 - u * 0.5) * L : x0 + (x1 - x0) * u;
-    const cx = A / 2, horizon = scene === COALS ? 0.4 : 0.42, ground = scene === COALS ? 0.17 : scene === CAMP ? 0.2 : ring ? 0.07 : 0.1;
-    const shore = tall ? 0.24 : 0.25;
+    const cx = A / 2, horizon = scene === COALS ? 0.4 : 0.42, ground = scene === COALS ? 0.17 : scene === CAMP ? 0.2 : ring ? 0.07 : scene === ORGAN ? 0.29 : 0.1;
+    const shore = scene === ORGAN ? 0.2 : tall ? 0.24 : 0.25;
     const ringR = tall ? A * 0.23 : 0.17, ringPer = tall ? A * 0.62 : 0.5;
     this.turn += dt * (1.6 + 1.1 * hear.energy) * (0.5 + wind);
     this.glowAll = env(this.glowAll, Math.min(1.5, hear.energy + 0.6 * hear.low + 0.4 * hear.mid), f.realDt, 0.15, 0.8);
@@ -552,7 +598,15 @@ class Embers implements ArtworkInstance {
       cam: [cx, scene === COALS ? horizon : 0.45, A, 1], px: 1 / this.h, bokeh: 0.35 + 1.3 * (P.bokeh ?? 0.5), size: tall ? 0.8 : 1, time: f.time, flick: 0.3, cooling: 0.8,
       long: 0.06 + 0.45 * trailLen * trailLen + 0.16 * trailLen, tail: 1.3, halo: 1, segs: this.ctx.tier >= 2 ? 14 : 9, hot, flame, deep,
     };
-    if (scene === COALS || scene === CAMP || ring) {
+    if (scene === ORGAN) {
+      // a struck note lets a pinch of sparks go from the tip of its flame
+      mv.floor = [shore + 0.004, 0.2, 1]; sl.cam = [cx, 0.45, A, 1];
+      this.struck(f.realDt, (k, s) => {
+        const u = (Math.floor(k / (SPEC_N - 1) * (NOZZLES - 0.01)) + 0.5) / NOZZLES;
+        for (let i = (6 + 26 * s * s) * many; i > 0; i--) S.add(x0 + (x1 - x0) * u + r.gauss() * 0.004, ground + 0.02 + r.next() * 0.1 * s, 0, r.gauss() * 0.05, (0.3 + 0.9 * s) * (0.3 + 0.7 * r.next()), 0, 0.9 + 2 * r.next(), fine(), 0.6 + 0.6 * r.next(), 0.2);
+      });
+      for (let i = this.due(1, 10 * many, dt); i > 0; i--) S.add(at(this.pick()), ground + 0.05, r.range(0, 0.8), r.gauss() * 0.03, 0.2, 0, 3 + 3 * r.next(), 0.0006, 0.4, 0);
+    } else if (scene === COALS || scene === CAMP || ring) {
       const depth = () => (ring ? 0 : scene === CAMP ? r.range(-0.12, 0.25) : r.range(-0.25, 0.7));
       this.struck(f.realDt, (k, s) => { if (this.jets.length < 24) this.jets.push({ x: at(k / (SPEC_N - 1)), z: depth() * 0.5, s: s * Math.min(1.2, lively), t: 0, left: 0, k }); });
       for (const j of this.jets) {
@@ -625,7 +679,8 @@ class Embers implements ArtworkInstance {
       .v3('uNight', night).v3('uHot', hot).v3('uFlame', flame).v3('uDeep', deep).v3('uSmoke', smokeC);
     if (lake) {
       if (!this.sky) this.sky = new Target(gl, this.w, this.h, this.ctx.caps.floatRT);
-      common(this.pSky).f('uShore', shore).f('uGlowAll', this.glowAll);
+      if (scene === ORGAN) common(this.pOrgan).f('uTall', 0.45 + 1.0 * flames).f('uSway', 0.15 + 0.9 * wind).f('uShore', shore).f('uRoot', ground).f('uCount', NOZZLES);
+      else common(this.pSky).f('uShore', shore).f('uGlowAll', this.glowAll);
       blit(gl, this.sky);
       this.sky.bind();
       S.draw(sl);
@@ -635,7 +690,7 @@ class Embers implements ArtworkInstance {
         this.inst.draw();
         blendOff(gl);
       }
-      common(this.pLake).tex('uSky', this.sky.tex).f('uShore', shore).f('uMist', 1);
+      common(this.pLake).tex('uSky', this.sky.tex).f('uShore', shore).f('uMist', scene === ORGAN ? 0 : 1);
       blit(gl, out);
     } else {
       if (scene === COALS) {
@@ -692,8 +747,8 @@ class Embers implements ArtworkInstance {
   dispose() { this.air.dispose(); this.sparks.dispose(); this.trail.dispose(); this.inst.dispose(); this.lump?.dispose(); this.sky?.dispose(); this.bed?.dispose(); }
 }
 
-const SCENES = ['Coals', 'Campfire', 'Whirl', 'Ring', 'Willow', 'Golden fall', 'Lanterns'];
-const fireplace = (p: Record<string, number>) => [COALS, CAMP, RING].includes(Math.round(p.scene ?? 0));
+const SCENES = ['Coals', 'Campfire', 'Whirl', 'Ring', 'Willow', 'Golden fall', 'Lanterns', 'Fire organ'];
+const fireplace = (p: Record<string, number>) => [COALS, CAMP, RING, ORGAN].includes(Math.round(p.scene ?? 0));
 
 export const embers: ArtworkDef = {
   id: 'embers',
@@ -704,7 +759,7 @@ export const embers: ArtworkDef = {
   roles: ['Night', 'White heat', 'Flame', 'Ember', 'Smoke'],
   tint: 2,
   controls: [
-    { id: 'scene', label: 'Fire', hint: 'What is burning', min: 0, max: 6, step: 1, default: 0, hidden: true, format: (v) => SCENES[Math.round(v)] ?? '' },
+    { id: 'scene', label: 'Fire', hint: 'What is burning', min: 0, max: 7, step: 1, default: 0, hidden: true, format: (v) => SCENES[Math.round(v)] ?? '' },
     { id: 'sparks', label: 'Sparks', hint: 'How many sparks the music throws', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'flames', label: 'Flames', hint: 'How high the flames reach', min: 0, max: 1, step: 0.01, default: 0.45, when: fireplace },
     { id: 'wind', label: 'Air', hint: 'Still air, or wild eddies that carry the sparks around', min: 0, max: 1, step: 0.01, default: 0.55 },
@@ -720,6 +775,7 @@ export const embers: ArtworkDef = {
     { name: 'Campfire', palette: 'fire', params: { scene: CAMP, flames: 0.55, sparks: 0.5 } },
     { name: 'Whirl', palette: 'dusk', params: { scene: WHIRL, trail: 0.6 } },
     { name: 'Ring', palette: 'fire', params: { scene: RING, flames: 0.5 } },
+    { name: 'Fire organ', palette: 'fire', params: { scene: ORGAN, flames: 0.55 } },
     { name: 'Willow', palette: 'gold', params: { scene: WILLOW, trail: 0.5 } },
     { name: 'Golden fall', palette: 'gold', params: { scene: FALL } },
     { name: 'Lanterns', palette: 'dusk', params: { scene: LANTERNS } },
