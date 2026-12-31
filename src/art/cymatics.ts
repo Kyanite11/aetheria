@@ -1,257 +1,276 @@
-// Cymatics — real sand on a vibrating metal plate. Tens of thousands of grains
-// lie on the plate; while the music plays the plate rings in a Chladni mode
-// picked by the dominant pitch (simple when low, intricate when high), and
-// every grain hops as hard as its spot on the plate vibrates. Grains on the
-// still nodal lines stay put; everywhere else they are thrown about and drift
-// toward the stillness, so the figure gathers itself out of the sand. Louder
-// music shakes harder and the sand moves faster; when the music stops the
-// grains settle and stay exactly where they are; when the pitch moves to a new
-// mode, the sand visibly migrates to the new figure. Beats make it jump.
+// Cymatics — sound made visible on a plate of sand or a dish of water.
 //
-// The grains live in a float texture (position per texel) updated by a
-// fragment pass, and are drawn as one batch of points.
+// Every stretch of the scale has its own figure, simple for low notes and
+// intricate for high ones. The plate rings with all the notes that sound now,
+// each as strongly as it is played, so the figure is a true mixture and turns
+// into the next one as the notes change. Sand is thrown off wherever the plate
+// moves and gathers along the lines that stay still; water shows the same
+// figure as light focused by its waves.
+//
+// The grains live in a float texture (one position per texel), moved by a
+// fragment pass. They are drawn as points into a height map that is then lit
+// like real little dunes.
 
-import { PRELUDE, PingPong, blit, type Program, type Target } from '../gl/core';
+import { PRELUDE, PingPong, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
+import { blendAdd, blendOff } from './lib/gfx';
+import { Hear } from './lib/hear';
 import { env } from '../audio/features';
 
-// mode pairs (n, m), simple to intricate
-const MODES: [number, number][] = [
-  [1, 2], [1, 3], [2, 3], [1, 4], [2, 5], [3, 4], [1, 5], [3, 5], [2, 7], [4, 5], [3, 7], [1, 7], [5, 6], [4, 7], [5, 8], [6, 7],
-];
+const NOTES = 9; // figures, from the lowest notes to the highest
 
-const COMMON = `
-uniform vec2 uA, uB, uC;
-uniform float uMix, uOver;
-uniform int uPlateShape;
-float chladni(vec2 p, vec2 nm) {
-  float n = nm.x, m = nm.y;
-  return cos(n * 3.14159 * p.x) * cos(m * 3.14159 * p.y) - cos(m * 3.14159 * p.x) * cos(n * 3.14159 * p.y);
+const FIELD = `
+uniform float uW[${NOTES * 2}];    // how strongly each figure rings (second half: the right-hand twin)
+uniform float uFine;               // how intricate the figures are
+uniform int uPlate, uFold;
+// value, slope x, slope y, curvature of the plate at p (radius 1)
+vec4 field(vec2 p, float id, float t) {
+  vec4 o = vec4(0.0);
+  for (int j = 0; j < ${NOTES} + uZero_; j++) {
+    float w = uW[j + (id > 0.5 ? ${NOTES} : 0)];
+    if (w < 0.004) continue;
+    float fj = float(j), k = (3.1 + fj * 2.35) * (0.55 + 0.75 * uFine) * (id > 0.5 ? 1.5 : 1.0), off = mod(fj, 2.0) * 0.5;
+    vec4 s = vec4(0.0);
+    for (int i = 0; i < uFold + uZero_; i++) {
+      float a = (float(i) + off) * 3.14159265 / float(uFold);
+      vec2 d = vec2(cos(a), sin(a)) * k;
+      float ph = dot(d, p), c = cos(ph), n = sin(ph);
+      s += vec4(c, -d * n, -k * k * c);
+    }
+    o += s * w * (mod(fj, 3.0) < 1.5 ? 1.0 : -1.0) * (t > 0.0 ? cos(t * (0.8 + fj * 0.23) + fj * 2.0) : 1.0);
+  }
+  return o * 1.7 / sqrt(float(uFold));
 }
-// the plate's vibration at p (plate units, radius 1); the right-hand twin rings in the overtone
-float field(vec2 p, float id) {
-  vec2 q = p * 0.96;
-  vec2 a = id > 0.5 ? uC : uA, b = id > 0.5 ? uA : uB, c = id > 0.5 ? uB : uC;
-  return mix(chladni(q, a), chladni(q, b), uMix) + uOver * chladni(q, c) * 0.25;
-}
-float plateSdf(vec2 p, int shape) {
-  if (shape == 1) { vec2 d = abs(p) - vec2(0.92); return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 0.05; }
-  if (shape == 2) { vec2 q = abs(p); return max(dot(q, normalize(vec2(1.0, 1.73205))), q.x) - 0.94; }
+float plateSdf(vec2 p) {
+  if (uPlate == 1) { vec2 d = abs(p) - vec2(0.86); return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 0.07; }
+  if (uPlate == 2) { vec2 q = abs(p.yx); return max(dot(q, vec2(0.5, 0.8660254)), q.x) - 0.92; }
   return length(p) - 1.0;
 }
 `;
 
-// grain update: positions in plate units, plate id in z
-const SIM = PRELUDE + COMMON + `
+const SIM = PRELUDE + FIELD + `
 uniform sampler2D uPos;
-uniform float uAmp, uHop, uDt, uTime, uInit;
+uniform float uAmp, uHop, uDt, uSeed, uInit;
 void main() {
   ivec2 ci = ivec2(gl_FragCoord.xy);
-  float id = (uPlateShape == 3) ? float(ci.x % 2) : 0.0;
-  int shape = uPlateShape == 3 ? 0 : uPlateShape;
+  float id = uPlate == 3 ? float(ci.x % 2) : 0.0;
   vec4 s = texelFetch(uPos, ci, 0);
   vec2 p = s.xy;
-  if (uInit > 0.5 || abs(s.z - id) > 0.25) {
-    // scatter the sand evenly over the plate
-    vec2 h = hash22(gl_FragCoord.xy * 1.37 + 11.0);
-    float r = sqrt(h.x) * 0.97, t = h.y * 6.28318;
-    p = vec2(cos(t), sin(t)) * r;
-    if (shape == 1) p = (h * 2.0 - 1.0) * 0.93;
-    fragColor = vec4(p, id, 1.0);
+  vec2 h = hash22(gl_FragCoord.xy * 1.37 + uSeed);
+  if (uInit > 0.5) {
+    float r = sqrt(h.x) * 0.95, t = h.y * 6.28318;
+    fragColor = vec4(uPlate == 1 ? (h * 2.0 - 1.0) * 0.86 : vec2(cos(t), sin(t)) * r * (uPlate == 2 ? 0.92 : 1.0), id, h.x);
     return;
   }
-  float e = 0.004;
-  float f = field(p, id);
-  vec2 g = vec2(field(p + vec2(e, 0.0), id) - field(p - vec2(e, 0.0), id), field(p + vec2(0.0, e), id) - field(p - vec2(0.0, e), id)) / (2.0 * e);
-  float gLen = length(g) + 1e-4;
-  float shake = min(abs(f), 1.2);
-  // slide toward the still line, and hop about in proportion to how hard this spot vibrates
-  vec2 slide = -sign(f) * g / gLen * min(abs(f) / gLen, 0.05) * uAmp * 4.0 * uDt;
-  vec2 j = hash22(gl_FragCoord.xy + fract(uTime * 13.7) * 917.0) - 0.5;
-  vec2 hop = j * uAmp * (0.0045 + 0.03 * shake) * (1.0 + 4.0 * uHop) * min(uDt * 60.0, 2.0);
-  p += slide + hop;
-  // keep it on the plate: grains that bounce off the edge land back just inside
-  if (plateSdf(p, shape) > -0.02) {
-    for (int k = 0; k < 6; k++) { if (plateSdf(p, shape) > -0.02) p *= 0.97; }
-  }
-  fragColor = vec4(p, id, 1.0);
-}`;
-
-// the plate itself (no sand): brushed metal, a bevelled lip
-const PLATE = PRELUDE + COMMON + `
-uniform float uAspect, uScale, uSep;
-uniform vec3 uPlate, uRim, uBg;
-vec3 renderPlate(vec2 p, int shape, vec3 col) {
-  float sd = plateSdf(p, shape);
-  float r = length(p);
-  if (sd > 0.14) return col;
-  float brushed = 0.92 + 0.08 * vnoise(vec2(atan(p.y, p.x) * 40.0, r * 3.0));
-  vec3 plate = uPlate * brushed * (1.0 - 0.22 * r * r);
-  float px = max(fwidth(sd), 0.002);
-  col = mix(col, plate, smoothstep(0.06 + px, 0.06 - px, sd));
-  float lip = 1.0 - smoothstep(0.0, px * 1.6, abs(sd - 0.045));
-  float bevel = smoothstep(0.0, 0.04, sd) * smoothstep(0.06, 0.045, sd);
-  col = mix(col, uRim * 0.35, bevel * 0.6);
-  return col + uRim * lip * 0.55;
-}
-void main() {
-  vec2 c = vec2(vUv.x * uAspect, vUv.y) - vec2(uAspect * 0.5, 0.5);
-  vec3 col = uBg;
-  if (uPlateShape == 3) {
-    col = renderPlate((c + vec2(uSep, 0.0)) / uScale, 0, col);
-    col = renderPlate((c - vec2(uSep, 0.0)) / uScale, 0, col);
-  } else col = renderPlate(c / uScale, uPlateShape, col);
-  fragColor = vec4(col, 1.0);
+  vec4 f = field(p, id, 0.0);
+  float shake = min(abs(f.x), 1.3);
+  // toward the nearest still line, as fast as the plate throws it, never past the line
+  vec2 to = -f.x * f.yz / (dot(f.yz, f.yz) + 3.0);
+  float l = length(to);
+  p += to * min(1.0, 0.16 / max(l, 1e-4)) * (1.0 - exp(-uDt * uAmp * (3.0 + 5.0 * fract(s.w * 7.3))));
+  p += (h - 0.5) * uAmp * (0.0035 + 0.022 * shake) * (1.0 + 2.2 * uHop) * sqrt(clamp(uDt * 60.0, 0.0, 3.0));
+  float e = plateSdf(p) + 0.035;
+  if (e > 0.0) p -= normalize(p + 1e-5) * (e + 0.03 * h.x);
+  fragColor = vec4(p, id, s.w);
 }`;
 
 const GRAIN_V = `#version 300 es
 precision highp float;
 uniform sampler2D uPos;
 uniform int uW;
-uniform float uAspect, uScale, uSep, uPt;
-uniform int uPlateShape;
-out float vShade;
+uniform float uAspect, uScale, uPt;
+uniform vec2 uSep;
+out float vTone;
 void main() {
   int i = gl_VertexID;
   vec4 s = texelFetch(uPos, ivec2(i % uW, i / uW), 0);
-  vec2 centre = vec2(uAspect * 0.5, 0.5);
-  if (uPlateShape == 3) centre.x += s.z > 0.5 ? uSep : -uSep;
-  vec2 w = centre + s.xy * uScale;
+  vec2 w = vec2(uAspect * 0.5, 0.5) + (s.z > 0.5 ? uSep : -uSep) + s.xy * uScale;
   gl_Position = vec4(w.x / uAspect * 2.0 - 1.0, w.y * 2.0 - 1.0, 0.0, 1.0);
   gl_PointSize = uPt;
-  vShade = fract(sin(float(i) * 12.9898) * 43758.5453);
+  vTone = fract(s.w * 91.7);
 }`;
-const GRAIN_F = PRELUDE.replace('in vec2 vUv;', 'in float vShade;') + `
-uniform vec3 uSand;
+const GRAIN_F = PRELUDE.replace('in vec2 vUv;', 'in float vTone;') + `
 void main() {
-  vec2 q = gl_PointCoord - 0.5;
-  float d = length(q);
-  // a tiny lit grain: brighter on its upper side, each one a slightly different tone
-  float a = smoothstep(0.5, 0.25, d);
-  vec3 c = uSand * (0.72 + 0.4 * vShade) * (1.0 + 0.25 * (-q.y - q.x));
-  fragColor = vec4(c, a * 0.85);
+  float d = length(gl_PointCoord - 0.5);
+  float a = smoothstep(0.5, 0.1, d);
+  fragColor = vec4(a, a * vTone, 0.0, 1.0);
+}`;
+
+const SHOW = PRELUDE + FIELD + `
+uniform sampler2D uSand;
+uniform float uAspect, uScale, uT, uAmp, uWater, uPx;
+uniform vec2 uSep, uTexel;
+uniform vec3 uBg, uMetal, uRim, uGrain;
+void main() {
+  vec2 c = vec2(vUv.x * uAspect, vUv.y) - vec2(uAspect * 0.5, 0.5);
+  float id = 0.0;
+  if (uPlate == 3) { id = dot(c, uSep) > 0.0 ? 1.0 : 0.0; c += id > 0.5 ? -uSep : uSep; }
+  vec2 p = c / uScale;
+  float sd = plateSdf(p), px = 1.2 * uPx / uScale;
+  vec3 col = uBg * (1.0 + 0.6 * exp(-max(sd, 0.0) * 2.2));
+  // the shadow it stands in
+  col *= 1.0 - 0.55 * exp(-max(plateSdf(p + vec2(-0.03, 0.06)), 0.0) * 9.0);
+  float in_ = smoothstep(px, -px, sd);
+  if (in_ > 0.0) {
+    vec4 f = field(p, id, uWater > 0.5 ? uT * 1.3 : 0.0);
+    float r = length(p);
+    vec3 s;
+    if (uWater > 0.5) {
+      // the skin of the water, lit by a window at the upper left and a ring lamp straight above
+      vec2 g = f.yz * (0.085 + 0.05 * uAmp) / (0.6 + 0.6 * uFine);
+      vec3 n = normalize(vec3(-g, 1.0)), v = normalize(vec3(-p * 0.35, 2.2));
+      vec3 re = reflect(-v, n);
+      float key = max(dot(n, normalize(vec3(-0.55, 0.65, 0.6))), 0.0);
+      float win = smoothstep(0.9, 1.0, dot(re, normalize(vec3(-0.5, 0.62, 0.62))));
+      float ring = exp(-pow((length(re.xy) - 0.42) * 15.0, 2.0)) * 0.5 + exp(-pow((length(re.xy) - 0.78) * 9.0, 2.0)) * 0.22;
+      // where the surface cups like a lens it focuses light on the bottom of the dish
+      float focus = smoothstep(0.35, 1.6, -f.w * 0.012 / (0.5 + 0.7 * uFine)) ;
+      s = uMetal * (0.25 + 1.25 * key * key) + uRim * (0.16 * focus + 0.24 * ring + 0.1 * smoothstep(0.2, 1.4, f.x)) + mix(uRim, uGrain, 0.8) * (0.62 * win + 0.42 * ring);
+      s *= 1.0 - 0.5 * smoothstep(0.7, 1.0, r);
+    } else {
+      // metal turned on a lathe: fine rings and two soft fans of light
+      float a = atan(p.y, p.x), turned = vnoise(vec2(r * 260.0, 1.0)) * 0.6 + vnoise(vec2(r * 90.0, 5.0)) * 0.4;
+      float fan = pow(0.5 + 0.5 * cos(2.0 * (a - 0.9)), 3.0);
+      s = uMetal * (0.62 + 0.5 * fan * (0.4 + 0.6 * turned) + 0.14 * (turned - 0.5)) * (1.0 - 0.2 * r);
+      // the parts that swing catch the light
+      float swing = min(abs(f.x), 1.4);
+      s += uRim * 0.085 * uAmp * swing * swing;
+      // dunes: height from the grains, lit from the upper left, with a shadow on the metal
+      vec2 q = vUv, o = uTexel;
+      vec3 g = texture(uSand, q).rgb;
+      float h0 = textureLod(uSand, q, 1.0).r, sh = textureLod(uSand, q + vec2(-3.0, 4.0) * o, 2.0).r;
+      vec2 gr = vec2(textureLod(uSand, q + vec2(2.0, 0.0) * o, 1.0).r - textureLod(uSand, q - vec2(2.0, 0.0) * o, 1.0).r, textureLod(uSand, q + vec2(0.0, 2.0) * o, 1.0).r - textureLod(uSand, q - vec2(0.0, 2.0) * o, 1.0).r);
+      s *= 1.0 - 0.6 * (1.0 - exp(-sh * 0.7));
+      float cover = 1.0 - exp(-(g.r * 0.75 + h0 * 0.35)), tone = g.r > 0.01 ? g.g / g.r : 0.5;
+      float lit = 0.72 + clamp(dot(gr, vec2(0.42, -0.5)), -0.34, 0.42);
+      s = mix(s, uGrain * lit * (0.68 + 0.5 * tone), cover);
+    }
+    col = mix(col, s, in_);
+  }
+  // a rounded lip, brighter where it faces the lamp
+  float lip = exp(-pow((sd - 0.004) / (0.011 + px), 2.0)), face = 0.45 + 0.55 * dot(normalize(p + 1e-5), vec2(-0.55, 0.83));
+  col += uRim * lip * (0.12 + 0.75 * max(face, 0.0));
+  fragColor = vec4(col, 1.0);
 }`;
 
 const palettes: Palette[] = [
   // background, plate, rim, sand
-  { id: 'iron', name: 'Iron', colors: ['#09090a', '#17181b', '#6d6a64', '#efe6d2'], dark: true },
-  { id: 'brass', name: 'Brass', colors: ['#0b0907', '#2a2116', '#b8925a', '#fff1d6'], dark: true },
-  { id: 'indigo', name: 'Indigo', colors: ['#06070d', '#10162a', '#5a6aa8', '#dfe8ff'], dark: true },
-  { id: 'jade', name: 'Jade', colors: ['#050908', '#0f1f1b', '#5f9a86', '#e8fff4'], dark: true },
+  { id: 'iron', name: 'Iron', colors: ['#09090a', '#1d1e22', '#8a857c', '#efe6d2'], dark: true },
+  { id: 'brass', name: 'Brass', colors: ['#0b0907', '#3a2b18', '#c79a62', '#fff1d6'], dark: true },
+  { id: 'indigo', name: 'Indigo', colors: ['#06070d', '#141c38', '#6a7bbd', '#dfe8ff'], dark: true },
+  { id: 'jade', name: 'Jade', colors: ['#050908', '#12281f', '#6fae98', '#e8fff4'], dark: true },
+  { id: 'copper', name: 'Copper', colors: ['#0a0708', '#33181a', '#d0785a', '#ffd9b8'], dark: true },
+  { id: 'deep', name: 'Deep water', colors: ['#04080c', '#06222e', '#1f8fa6', '#ffe9c4'], dark: true },
 ];
 
 class Cymatics implements ArtworkInstance {
-  private pSim: Program; private pPlate: Program; private pGrain: Program;
+  private pSim: Program; private pGrain: Program; private pShow: Program;
   private pos!: PingPong;
   private side = 0;
+  private sand: Target | null = null;
   private vao: WebGLVertexArrayObject;
   private pal = palettes[0];
-  private cur = 0; private next = 0; private mix = 1;
-  private amp = 0; private hop = 0; private over = 0;
-  private hold = 0;
-  private kickPrev = 0;
-  private pitch = 0.3;
-  private init = true;
-  private lastShape = -1;
-  private h = 1;
+  private hear = new Hear(0.35, 0.5);
+  private w = new Float32Array(NOTES * 2);
+  private amp = 0; private hop = 0; private kickPrev = 0; private init = true; private plate = -1; private t = 0;
   constructor(private ctx: ArtContext) {
     this.pSim = ctx.program('cymatics.sim', SIM);
-    this.pPlate = ctx.program('cymatics.plate', PLATE);
     this.pGrain = ctx.program('cymatics.grain', GRAIN_F, GRAIN_V);
+    this.pShow = ctx.program('cymatics.show', SHOW);
     this.vao = ctx.gl.createVertexArray()!;
   }
-  resize(_w: number, h: number) {
-    this.h = h;
-    const side = this.ctx.preview ? 96 : [180, 220, 256, 288][this.ctx.tier] ?? 220;
+  resize(w: number, h: number) {
+    const gl = this.ctx.gl;
+    if (!this.sand || this.sand.w !== w || this.sand.h !== h) {
+      this.sand?.dispose();
+      this.sand = new Target(gl, w, h, this.ctx.caps.floatRT);
+      gl.bindTexture(gl.TEXTURE_2D, this.sand.tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    }
+    const side = this.ctx.preview ? 128 : [220, 280, 360, 420][this.ctx.tier] ?? 280;
     if (side === this.side) return;
     this.side = side;
-    this.pos?.a.dispose(); this.pos?.b.dispose();
-    this.pos = new PingPong(this.ctx.gl, side, side, true, false, true);
+    this.pos?.dispose();
+    this.pos = new PingPong(gl, side, side, true, false, true);
     this.init = true;
   }
   setPalette(p: Palette) { this.pal = p; }
+  /** How strongly the figure of each stretch of the scale rings, for the pitches lo..hi. */
+  private ring(o: number, lo: number, hi: number, f: Frame) {
+    const h = this.hear;
+    let sum = 0;
+    const raw: number[] = this.raw;
+    for (let j = 0; j < NOTES; j++) {
+      let v = 0;
+      for (let i = 0; i < 7; i++) { const x = lo + (hi - lo) * ((j + i / 6) / NOTES); v = Math.max(v, h.at(x) + 0.7 * h.hitAt(x)); }
+      raw[j] = Math.pow(v, 2.4); sum += raw[j];
+    }
+    // when it goes quiet the last figure stays where it is
+    if (sum < 0.02 || (f.rest ?? 0) > 0.3) return;
+    for (let j = 0; j < NOTES; j++) this.w[o + j] = env(this.w[o + j], raw[j] / sum, f.realDt, 0.16, 0.32);
+  }
+  private raw = new Array(NOTES).fill(0);
   render(f: Frame, out: Target) {
-    const gl = this.ctx.gl;
-    const a = f.audio;
-    const lively = 0.4 + f.shared.lively * 1.2;
-    let sw = 0, sx = 0;
-    for (let k = 0; k < a.spectrum.length; k++) { const v = a.spectrum[k] ** 3; sw += v; sx += v * k; }
-    const centre = sw > 1e-4 ? sx / sw / a.spectrum.length : this.pitch;
-    this.pitch = env(this.pitch, 0.6 * centre + 0.4 * a.centroid, f.realDt, 0.6, 0.6);
-    const range = 0.4 + 0.6 * (f.params.range ?? 0.6);
-    const want = Math.max(0, Math.min(MODES.length - 1, Math.round(this.pitch * (MODES.length - 1) * range)));
-    this.hold -= f.realDt;
-    // a new figure only now and then, and only while the music is there to drive it
-    if (this.mix >= 1 && want !== this.cur && this.hold <= 0 && a.silence < 0.5) { this.next = want; this.mix = 0; this.hold = 6; }
-    if (this.mix < 1) {
-      this.mix = Math.min(1, this.mix + f.realDt / 3);
-      if (this.mix >= 1) this.cur = this.next;
-    }
-    const kickHit = a.kick > 0.35 && a.kick > this.kickPrev + 0.1;
+    const gl = this.ctx.gl, a = f.audio, lively = 0.4 + f.shared.lively * 1.2, awake = 1 - (f.rest ?? 0);
+    this.hear.update(f);
+    const plate = Math.max(0, Math.min(3, Math.round(f.params.plate ?? 0))), water = Math.round(f.params.water ?? 0);
+    if (plate !== this.plate) { this.init = true; this.plate = plate; if (this.w.every((x) => x === 0)) { this.w[2] = 0.7; this.w[4] = 0.3; this.w[NOTES + 5] = 1; } }
+    if (plate === 3) { this.ring(0, 0, 0.5, f); this.ring(NOTES, 0.42, 1, f); } else this.ring(0, 0.02, 0.92, f);
+    const kick = a.kick > 0.35 && a.kick > this.kickPrev + 0.1;
     this.kickPrev = a.kick;
-    // the plate rings as loud as the music; silence leaves the sand lying still
-    this.amp = env(this.amp, Math.min(1.2, a.energyFast * lively * 1.3) * (1 - a.silence), f.realDt, 0.08, 0.5);
-    this.hop = kickHit ? Math.min(1, this.hop + 0.6 * a.kick * lively) : this.hop * Math.exp(-f.realDt / 0.15);
-    this.over = env(this.over, a.snap * lively, f.realDt, 0.03, 0.4);
-    const A = MODES[this.cur], B = MODES[this.mix < 1 ? this.next : this.cur];
-    const C = MODES[Math.min(MODES.length - 1, this.cur + 3)];
-    const shape = Math.round(f.params.plate ?? 0);
-    if (shape !== this.lastShape) { this.init = true; this.lastShape = shape; }
-    const mixS = this.mix * this.mix * (3 - 2 * this.mix);
-    const setModes = (p: Program) => p.f('uA', A[0], A[1]).f('uB', B[0], B[1]).f('uC', C[0], C[1]).f('uMix', mixS).f('uOver', this.over).i('uPlateShape', shape);
-    // 1. move the sand (two half steps for smoother motion)
-    const dt = Math.min(f.dt, 0.05) * f.motion;
-    for (let s = 0; s < 2; s++) {
-      setModes(this.pSim.use().tex('uPos', this.pos.read.tex)).f('uAmp', this.amp).f('uHop', this.hop)
-        .f('uDt', dt * 0.5).f('uTime', f.time + s * 0.37).f('uInit', this.init ? 1 : 0);
-      blit(gl, this.pos.write); this.pos.swap();
-      this.init = false;
+    this.amp = env(this.amp, Math.min(1.25, (0.35 + a.energyFast) * lively) * awake, f.realDt, 0.08, 0.5);
+    this.hop = kick ? Math.min(1, this.hop + 0.7 * a.kick * lively) : this.hop * Math.exp(-f.realDt / 0.16);
+    this.t += f.dt * (0.35 + 0.9 * this.amp) * f.motion;
+    const fold = Math.max(2, Math.min(7, Math.round(f.params.fold ?? 4)));
+    const field = (p: Program) => p.fv('uW', this.w).f('uFine', f.params.range ?? 0.5).i('uPlate', plate).i('uFold', fold);
+    const portrait = f.aspect < 1.15, zoom = 0.7 + 0.6 * (f.params.zoom ?? 0.5);
+    const scale = (plate === 3 ? (portrait ? Math.min(0.225, f.aspect * 0.42) : Math.min(0.33, f.aspect * 0.21)) : Math.min(0.415, f.aspect * 0.44)) * zoom;
+    const sep: [number, number] = plate === 3 ? (portrait ? [0, scale * 1.12] : [scale * 1.14, 0]) : [0, 0];
+    if (!water) {
+      const dt = Math.min(f.dt, 0.05) * f.motion;
+      for (let s = 0; s < 2; s++) {
+        field(this.pSim.use().tex('uPos', this.pos.read.tex)).f('uAmp', this.amp).f('uHop', this.hop).f('uDt', dt * 0.5).f('uSeed', (f.time * 97 + s * 31) % 811).f('uInit', this.init ? 1 : 0);
+        blit(gl, this.pos.write); this.pos.swap(); this.init = false;
+      }
+      this.sand!.clear();
+      blendAdd(gl);
+      this.pGrain.use().tex('uPos', this.pos.read.tex).i('uW', this.side).f('uAspect', f.aspect).f('uScale', scale).f('uSep', ...sep).f('uPt', Math.max(1.5, out.h / 460 * (0.75 + 0.5 * (f.params.grain ?? 0.5))));
+      gl.bindVertexArray(this.vao); gl.drawArrays(gl.POINTS, 0, this.side * this.side); gl.bindVertexArray(null);
+      blendOff(gl);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.sand!.tex); gl.generateMipmap(gl.TEXTURE_2D);
     }
-    // 2. the plate
-    const twin = shape === 3;
-    const scale = twin ? Math.min(0.32, f.aspect * 0.21) : 0.42;
-    const sep = twin ? scale * 1.18 : 0;
     const c = this.pal.colors.map(lin);
-    setModes(this.pPlate.use()).f('uAspect', f.aspect).f('uScale', scale).f('uSep', sep)
-      .v3('uBg', c[0]).v3('uPlate', c[1]).v3('uRim', c[2]);
+    field(this.pShow.use().tex('uSand', this.sand!.tex)).f('uAspect', f.aspect).f('uScale', scale).f('uSep', ...sep).f('uT', this.t).f('uAmp', this.amp).f('uWater', water)
+      .f('uPx', 1 / out.h).f('uTexel', 1 / out.w, 1 / out.h).v3('uBg', c[0]).v3('uMetal', c[1]).v3('uRim', c[2]).v3('uGrain', c[3]);
     blit(gl, out);
-    // 3. the grains, one batch of points
-    out.bind();
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const pt = Math.max(1.4, this.h / 620);
-    this.pGrain.use().tex('uPos', this.pos.read.tex).i('uW', this.side).f('uAspect', f.aspect).f('uScale', scale).f('uSep', sep)
-      .f('uPt', pt).i('uPlateShape', shape).v3('uSand', c[3]);
-    gl.bindVertexArray(this.vao);
-    gl.drawArrays(gl.POINTS, 0, this.side * this.side);
-    gl.bindVertexArray(null);
-    gl.disable(gl.BLEND);
   }
-  dispose() {
-    this.pos?.a.dispose(); this.pos?.b.dispose();
-    this.ctx.gl.deleteVertexArray(this.vao);
-  }
+  dispose() { this.pos?.dispose(); this.sand?.dispose(); this.ctx.gl.deleteVertexArray(this.vao); }
 }
 
 export const cymatics: ArtworkDef = {
   id: 'cymatics',
   name: 'Cymatics',
   collection: 'Flow',
-  blurb: 'Real sand on a vibrating plate: the music shakes it, the grains gather on the still lines of the figure its pitch rings, and they lie still when the music stops.',
+  blurb: 'Sand on a ringing plate, or water in a dish. Every note has its own figure, and the sand runs to the still lines of whatever is playing now.',
   palettes,
   roles: ['Background', 'Plate', 'Rim', 'Sand'],
   tint: 3,
   controls: [
-    { id: 'plate', label: 'Plate', hint: 'Geometry of the vibrating metal plate', min: 0, max: 3, step: 1, default: 0, hidden: true, format: (v) => ['Round', 'Square', 'Hexagon', 'Twin'][Math.round(v)] ?? '' },
-    { id: 'range', label: 'Intricacy', hint: 'How intricate the figures can become', min: 0, max: 1, step: 0.01, default: 0.6 },
+    { id: 'plate', label: 'Plate', hint: 'The shape of the plate', min: 0, max: 3, step: 1, default: 0, hidden: true, format: (v) => ['Round', 'Square', 'Hexagon', 'Twin'][Math.round(v)] ?? '' },
+    { id: 'water', label: 'Filling', hint: 'Sand on metal, or a dish of water', min: 0, max: 1, step: 1, default: 0, hidden: true, format: (v) => (Math.round(v) ? 'Water' : 'Sand') },
+    { id: 'range', label: 'Intricacy', hint: 'From a few broad lines to fine lace', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'fold', label: 'Symmetry', hint: 'How many times the figure repeats around the middle', min: 2, max: 7, step: 1, default: 4, format: (v) => String(Math.round(v) * 2) },
+    { id: 'grain', label: 'Grain', hint: 'Size of the sand', min: 0, max: 1, step: 0.01, default: 0.5, when: (p) => Math.round(p.water ?? 0) === 0 },
+    { id: 'zoom', label: 'Zoom', hint: 'Closer or further from the plate', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
   ],
-  finish: { grain: 0.06, bloom: 0.04, vignette: 0.24, lift: [0.003, 0.003, 0.003], gain: [1, 1, 1], gamma: 1, saturation: 0.95 },
+  finish: { grain: 0.05, bloom: 0.05, vignette: 0.24, lift: [0.003, 0.003, 0.003], gain: [1, 1, 1], gamma: 1, saturation: 0.97 },
   ambientFps: 30,
   create: (ctx) => new Cymatics(ctx),
   variants: [
-    { name: 'Iron disc', params: { plate: 0, range: 0.6 }, palette: 'iron' },
-    { name: 'Square plate', params: { plate: 1, range: 0.75 }, palette: 'brass' },
-    { name: 'Twin plates', params: { plate: 3, range: 0.65 }, palette: 'indigo' },
-    { name: 'Hexagon', params: { plate: 2, range: 0.8 }, palette: 'jade' },
+    { name: 'Iron disc', params: { plate: 0, water: 0, fold: 4, range: 0.5 }, palette: 'iron' },
+    { name: 'Water dish', params: { plate: 0, water: 1, fold: 6, range: 0.75 }, palette: 'deep' },
+    { name: 'Square plate', params: { plate: 1, water: 0, fold: 2, range: 0.75 }, palette: 'brass' },
+    { name: 'Twin plates', params: { plate: 3, water: 0, fold: 5, range: 0.4 }, palette: 'indigo' },
+    { name: 'Hexagon', params: { plate: 2, water: 0, fold: 3, range: 0.7 }, palette: 'jade' },
+    { name: 'Star pool', params: { plate: 0, water: 1, fold: 5, range: 0.8 }, palette: 'copper' },
   ],
 };
