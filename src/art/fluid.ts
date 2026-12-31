@@ -35,7 +35,8 @@ void main() {
   vec2 a = vec2(1.0 / uAspect, 1.0), mid = vUv - 0.5 * v * uDt * a;
   v = texture(uVel, mid).xy + drift(mid, hole);
   vec2 p = vUv - v * uDt * a;
-  vec4 c = texture(uSrc, p) * uDiss;
+  drift(vUv, hole);
+  vec4 c = texture(uSrc, p) * uDiss * exp(-hole * uDt * 7.0);   // still water in the hole keeps it round
   if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0);
   fragColor = c;
 }`;
@@ -43,7 +44,9 @@ void main() {
 const ADVECT_DYE = PRELUDE + DRIFT + `
 uniform sampler2D uVel, uSrc;
 uniform vec2 uSrcSize;
-uniform float uDt, uDiss, uSoft;
+uniform float uDt, uDiss, uSoft, uFine, uTime;
+// small eddies the coarse water can't hold: they fold the dye into fine clouds
+float eddy(vec2 p) { return vnoise(p * 9.0 + vec2(uTime * 0.11, 0.0)) / 9.0 + vnoise(p * 23.0 - vec2(0.0, uTime * 0.23)) / 21.0 + vnoise(p * 57.0 + uTime * 0.3) / 60.0; }
 vec3 cubic(vec2 uv) {
   vec2 x = uv * uSrcSize - 0.5, f = fract(x), i = (x - f + 0.5) / uSrcSize, o = 1.0 / uSrcSize;
   vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
@@ -60,6 +63,11 @@ void main() {
   vec2 v = texture(uVel, vUv).xy, a = vec2(1.0 / uAspect, 1.0), mid = vUv - 0.5 * v * uDt * a;
   vec2 dr = drift(mid, hole);
   v = texture(uVel, mid).xy * (1.0 - 0.8 * hole) + dr;
+  if (uFine > 0.0) {
+    vec2 g = vUv * vec2(uAspect, 1.0);
+    float e0 = eddy(g);
+    v += vec2(eddy(g + vec2(0.0, 0.004)) - e0, e0 - eddy(g + vec2(0.004, 0.0))) * 250.0 * uFine * (1.0 - hole);
+  }
   vec2 p = vUv - v * uDt * a, o = 1.6 / uSrcSize;
   // old color melts very slowly into its surroundings: fresh strokes stay crisp, their history turns to silk
   vec3 near = 0.25 * (texture(uSrc, p + vec2(o.x, 0.4 * o.y)).rgb + texture(uSrc, p + vec2(-0.4 * o.x, o.y)).rgb + texture(uSrc, p - vec2(o.x, 0.4 * o.y)).rgb + texture(uSrc, p - vec2(-0.4 * o.x, o.y)).rgb);
@@ -146,17 +154,17 @@ void main() {
 }`;
 // the nebula and the vortex open on a full frame: clouds already wound around the center
 const SEED = PRELUDE + `
-uniform float uAspect, uHole, uTurn, uAmt;
+uniform float uAspect, uHole, uTurn, uAmt, uTwist;
 uniform vec3 uA, uB, uC;
 void main() {
   vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
   float r = length(q), a = atan(q.y, q.x);
-  float w = a + 1.5 * log(max(r, 0.02) / 0.3);
+  float w = a + uTwist * log(max(r, 0.02) / 0.3);
   vec2 n = vec2(cos(w), sin(w)) * (1.4 + r * 1.6);
   float f = fbm(n * 1.6 + fbm(n * 2.3 + 7.0, 3) * 1.6, 4);
-  float m = abs(mod(w - uTurn + (f - 0.5) * 1.6 + 3.14159, 6.28318) - 3.14159) / 3.14159;
+  float m = abs(mod(w - uTurn + (f - 0.5) * (0.6 + uTwist) + 3.14159, 6.28318) - 3.14159) / 3.14159;
   vec3 c = m < 0.5 ? mix(uA, uB, m * 2.0) : mix(uB, uC, m * 2.0 - 1.0);
-  fragColor = vec4(c * uAmt * smoothstep(0.12, 0.75, f) * smoothstep(uHole * 0.8, uHole * 1.5, r), 1.0);
+  fragColor = vec4(c * uAmt * mix(0.55 + 0.45 * smoothstep(0.2, 0.7, f), smoothstep(0.12, 0.75, f), min(uTwist, 1.0)) * smoothstep(uHole * 0.8, uHole * 1.5, r), 1.0);
 }`;
 const SHOW = PRELUDE + `
 uniform sampler2D uDye;
@@ -172,7 +180,7 @@ void main() {
   if (uLook > 1.5) {
     // suminagashi: the dye's density drawn as nested lines of ink, like marbled paper
     float L = (lum(d) * 2.0 + xa + xb + ya + yb) / 6.0;
-    float x = log2(max(L, 1e-4) / 0.02) * 2.4, fw = max(fwidth(x), 1e-4);
+    float x = log2(max(L, 1e-4) / 0.02) * 3.6, fw = max(fwidth(x), 1e-4);
     float e = abs(fract(x) - 0.5);                       // 0 at the line's middle
     float ring = 1.0 - smoothstep(0.21 - fw, 0.21 + fw, e);
     ring = mix(ring, 0.42, smoothstep(0.16, 0.5, fw)) * smoothstep(0.02, 0.05, L);
@@ -227,8 +235,6 @@ class Fluid implements ArtworkInstance {
   // ink drops: each a bead of dye sinking through the water
   private drops: { x: number; y: number; vx: number; vy: number; life: number; m: number; s: number }[] = [];
   private dropWait = 0;
-  private blotWait = 0;
-  private blots: { x: number; y: number; life: number; m: number; s: number; a: number }[] = [];
   private lastMode = -1;
   constructor(private ctx: ArtContext) {
     this.pA = ctx.program('fluid.advect', ADVECT);
@@ -290,14 +296,14 @@ class Fluid implements ArtworkInstance {
 
     const mode = Math.round(f.params.mode ?? 0);
     // a new current starts in clear water
-    if (mode !== this.lastMode) { if (this.lastMode >= 0) { this.dye.clear(); this.vel.clear(); } this.lastMode = mode; this.drops = []; this.blots = []; this.seeded = false; }
+    if (mode !== this.lastMode) { if (this.lastMode >= 0) { this.dye.clear(); this.vel.clear(); } this.lastMode = mode; this.drops = []; this.seeded = false; }
     // currents that fill the frame start filled
     const hole = (0.05 + 0.3 * Math.max(0.5, f.params.ring ?? 0.7)) * Math.min(1, 0.4 + 0.6 * this.aspect);   // smaller on a phone, so the ring fits
     if (!this.seeded) {
       this.seeded = true;
       if (mode === 0 || mode === 2) {
         const t = paper ? c.map((q) => q.map((x) => Math.max(0.08, 1 - x) * 1.1)) : c;
-        this.pSeed.use().f('uAspect', this.aspect).f('uHole', mode === 0 ? hole : 0.09).f('uTurn', this.spin * 0.6).f('uAmt', 0.62).v3('uA', t[1]).v3('uB', t[2]).v3('uC', t[3]);
+        this.pSeed.use().f('uAspect', this.aspect).f('uHole', mode === 0 ? hole : 0.09).f('uTurn', this.spin * 0.6).f('uAmt', 0.62).f('uTwist', mode === 0 ? 0.25 : 1.5).v3('uA', t[1]).v3('uB', t[2]).v3('uC', t[3]);
         blit(gl, this.dye.write); this.dye.swap();
       }
     }
@@ -316,16 +322,9 @@ class Fluid implements ArtworkInstance {
       for (const d of this.drops) { d.life += dt; d.x += d.vx * dt * 0.3; d.y += d.vy * dt * 0.5; d.vy *= Math.exp(-dt * 1.1); }
       this.drops = this.drops.filter((d) => d.life < 1.6 && d.y > 0.05);
     }
-    // inkblots: a beat presses a new blot (two at most at once)
-    if (mode === 9) {
-      this.blotWait -= dt;
-      if ((kickHit || (a.onset && a.onsetStrength > 0.35)) && this.blots.length < 2 && this.blotWait <= 0) {
-        this.blotWait = 0.9;
-        this.blots.push({ x: 0.2 + 0.24 * Math.random(), y: 0.22 + 0.56 * Math.random(), life: 0, m: Math.min(0.999, Math.random()), s: 0.7 + 0.6 * Math.max(a.kick, a.onsetStrength), a: Math.random() * 6.28 });
-      }
-      for (const b of this.blots) b.life += dt;
-      this.blots = this.blots.filter((b) => b.life < 0.5);
-    }
+    let strike = 0;
+    for (let k = 0; k < SPEC_N; k++) strike = Math.max(strike, hear.hit[k]);
+    strike = Math.max(0, strike * 1.5 - 0.35) ** 2;
     for (let i = 0; i < NE; i++) {
       const u = i / NE;
       let m = u <= 0.5 ? u * 2 : (1 - u) * 2;
@@ -338,23 +337,14 @@ class Fluid implements ArtworkInstance {
         // 0: Nebula ring: emitters ride a turning ring and push along it, so the dye winds into a
         // rotating ring with arms; beats throw a gust inward across it
         const push = hole / 0.3;   // the current slows with the ring, so a smaller one doesn't spin faster
-        const R = hole * (1 + 0.1 * Math.sin(this.spin * 0.7 + u * 12.566));
+        const R = hole * (1.06 + 0.05 * Math.sin(this.spin * 0.7 + u * 12.566));
         const th = u * Math.PI * 2 + this.spin * 0.6;   // turns slowly, so every pitch keeps its place for a while
         x = 0.5 + Math.cos(th) * R / this.aspect;
         y = 0.5 + Math.sin(th) * R;
+        rad = 2.6;
         const inward = -0.1;
         vx = (-Math.sin(th) * 1.1 - Math.cos(th) * inward) * push;
         vy = (Math.cos(th) * 1.1 - Math.sin(th) * inward) * push;
-      } else if (mode === 1) {
-        // 1: Twin colliding jets: left & right streams slamming into the center
-        const right = i >= NE / 2;
-        const lu = (i % (NE / 2) + 0.5) / (NE / 2);
-        const spread = (lu - 0.5) * 0.28;
-        const sway = Math.sin(this.spin * 1.4 + lu * 3.1) * 0.08;
-        x = right ? 0.86 : 0.14;
-        y = 0.5 + spread + sway;
-        vx = right ? -1.15 : 1.15;
-        vy = -spread * 0.9 + Math.cos(this.spin * 1.7 + i) * 0.28;
       } else if (mode === 2) {
         // 2: Center vortex bloom: spiraling outward from the heart
         const R = 0.09 + 0.05 * Math.sin(this.spin * 1.3 + u * 6.28);
@@ -364,6 +354,7 @@ class Fluid implements ArtworkInstance {
         const ox = Math.cos(th), oy = Math.sin(th);
         vx = ox * 0.9 - oy * 0.65;
         vy = oy * 0.9 + ox * 0.65;
+        rad = 1.6;
       } else if (mode === 3) {
         // 3: Opposing shear currents: horizontal ribbons flowing across each other
         const top = i % 2 === 0;
@@ -427,33 +418,6 @@ class Fluid implements ArtworkInstance {
         vx = -Math.sin(th) * 0.95 + Math.cos(th) * 0.12;
         vy = Math.cos(th) * 0.95 + Math.sin(th) * 0.12;
         rad = 0.4;
-      } else if (mode === 9) {
-        // 9: Inkblot: each beat presses a blot of ink into the paper, mirrored left and right like a folded sheet
-        const b = this.blots[i >> 3];
-        const k = i & 7;
-        if (!b) on = 0;
-        else {
-          const th = ((k & 3) / 4) * Math.PI * 2 + b.a;
-          const mir = k >= 4;
-          const px = b.x + Math.cos(th) * 0.018 / this.aspect;
-          x = mir ? 1 - px : px;
-          y = b.y + Math.sin(th) * 0.018;
-          vx = Math.cos(th) * (mir ? -1 : 1) * 0.35; vy = Math.sin(th) * 0.35 - 0.05;
-          m = b.m;
-          v = b.s * Math.max(0, 1 - b.life / 0.5);
-          vFloor = v * 0.6;
-          rad = 0.7;
-        }
-      } else if (mode === 10) {
-        // 10: Fountain: jets fan up from the floor and fall back, bass in the middle, treble at the sides
-        m = Math.abs(u - 0.5) * 2;
-        k0 = Math.min(SPEC_N - 4, Math.floor(m * (SPEC_N - 4)));
-        v = loud(k0);
-        const ang = Math.PI / 2 + (u - 0.5) * (1.2 + 0.35 * Math.sin(this.spin * 0.9));
-        x = 0.5 + (u - 0.5) * 0.16 / this.aspect;
-        y = 0.04;
-        vx = Math.cos(ang) * 1.6; vy = Math.sin(ang) * 1.5;
-        rad = 0.8;
       } else if (mode === 11) {
         // 11: Waterfall: the spectrum along the top edge, bass at the left and treble at the right; each
         // emitter pours down as its band plays, so the music falls as a curtain of dye
@@ -472,15 +436,16 @@ class Fluid implements ArtworkInstance {
         const th = u * Math.PI * 2 + this.spin * 0.6;
         x = 0.5 + Math.cos(th) * 0.062 / this.aspect;
         y = 0.5 + Math.sin(th) * 0.062;
-        const burst = kickHit ? 2.2 : 0.25;
-        vx = Math.cos(th) * burst; vy = Math.sin(th) * burst;
-        rad = 0.5;
+        vx = Math.cos(th) * 0.4; vy = Math.sin(th) * 0.4;
+        rad = 1;
+        // every strike of the music lays one more ring, thickest where its own pitch sits
+        v = 0.2 * v + 1.2 * Math.min(1, strike);
       }
 
       // a struck note pushes its own current and pours a bright drop of its own color right there
-      const st = on * (mode === 6 || mode === 9 ? 0 : struck(k0, mode === 4 ? 16 : 4)) * lively;
+      const st = on * (mode === 6 ? 0 : struck(k0, mode === 4 ? 16 : 4)) * lively;
       if (mode === 0) { const r = Math.hypot((x - 0.5) * this.aspect, y - 0.5) || 1; vx += (x - 0.5) * this.aspect / r * 1.5 * st; vy += (y - 0.5) / r * 1.5 * st; }
-      const calm = [0.26, 0.75, 0.12, 0.4, 0.22, 0.26, 0.12, 0.05, 0.1, 0.5, 1, 0.35][mode] ?? 0.4;   // some currents are gentle water
+      const calm = [0.07, 0.75, 0.07, 0.4, 0.16, 0.26, 0.12, 0.012, 0.1, 0.5, 1, 0.35][mode] ?? 0.4;   // some currents are gentle water
       const force = (on * vFloor * vFloor * 28 * lively + st * 26) * calm;
       this.pv.set([x, y, 0.00055 * rad, on], i * 4);
       this.cv.set([vx * force * dt, vy * force * dt, 0, 0], i * 4);
@@ -493,23 +458,23 @@ class Fluid implements ArtworkInstance {
       const dyeRgb = paper > 0.5
         ? [Math.max(0.08, 1 - col[0]) * 2.6, Math.max(0.08, 1 - col[1]) * 2.6, Math.max(0.08, 1 - col[2]) * 2.6]
         : col;
-      const drop = st * dt * (paper ? 5 : 11) * (0.5 + inkParam);
-      const amt = on * (0.04 + v * v * 1.15) * dt * 10.5 * (0.65 + inkParam * 1.1) * (mode === 6 ? 2.6 : mode === 9 ? 0.16 : mode === 8 ? 0.45 : mode === 10 ? 1.3 : mode === 11 ? 0.9 : mode === 5 ? 1.6 : mode === 7 ? 0.05 : 1);
+      const drop = (mode === 7 ? 0 : st) * dt * (paper ? 5 : 11) * (0.5 + inkParam);
+      const amt = on * (0.04 + v * v * 1.15) * dt * 10.5 * (0.65 + inkParam * 1.1) * (mode === 6 ? 2.6 : mode === 8 ? 0.45 : mode === 11 ? 0.9 : mode === 5 ? 1.6 : mode === 0 ? 0.35 : mode === 4 ? 0.35 : mode === 7 ? 0.05 : mode === 2 ? 0.3 : 1);
       this.pd.set([x, y, (0.00032 + 0.00045 * v) * rad, on], i * 4);
-      this.cd.set(dyeRgb.map((q) => q * amt + (paper ? q : q * 1.05 + 0.1) * drop).concat(drop), i * 4);
+      this.cd.set(dyeRgb.map((q) => q * amt + (paper ? q : q * 1.05 + 0.05) * drop).concat(drop), i * 4);
     }
     // 1. splat velocity and dye
     this.pS.use().tex('uSrc', this.vel.read.tex).f('uAspect', this.aspect).f('uFull', 0).i('uN', NE).v4('uP', this.pv).v4('uC', this.cv);
     blit(gl, this.vel.write); this.vel.swap();
-    this.pS.use().tex('uSrc', this.dye.read.tex).f('uAspect', this.aspect).f('uFull', paper ? 1.0 : 0.3 + 0.56 * inkParam).i('uN', NE).v4('uP', this.pd).v4('uC', this.cd);
+    this.pS.use().tex('uSrc', this.dye.read.tex).f('uAspect', this.aspect).f('uFull', paper ? 1.0 : mode === 7 ? 0.8 : 0.3 + (mode === 0 ? 0.42 : 0.56) * inkParam).i('uN', NE).v4('uP', this.pd).v4('uC', this.cd);
     blit(gl, this.dye.write); this.dye.swap();
     // 2. vorticity confinement: keeps the small swirls alive
     this.pC.use().tex('uVel', this.vel.read.tex).f('uTexel', tx, ty);
     blit(gl, this.curl);
-    this.pV.use().tex('uVel', this.vel.read.tex).tex('uCurl', this.curl.tex).f('uTexel', tx, ty).f('uDt', dt).f('uK', (0.6 + 6 * (f.params.swirl ?? 0.5)) * (mode === 4 || mode === 6 || mode === 1 ? 0.35 : 1));
+    this.pV.use().tex('uVel', this.vel.read.tex).tex('uCurl', this.curl.tex).f('uTexel', tx, ty).f('uDt', dt).f('uK', (0.6 + 6 * (f.params.swirl ?? 0.5)) * (mode === 4 || mode === 6 ? 0.35 : mode === 7 ? 0.15 : 1));
     blit(gl, this.vel.write); this.vel.swap();
     // buoyancy: incense smoke rises, ink drops sink
-    const buoy = mode === 4 ? 0.8 : mode === 6 ? -0.55 : mode === 10 ? -0.9 : mode === 11 ? -0.35 : 0;
+    const buoy = mode === 4 ? 0.9 : mode === 6 ? -0.55 : mode === 11 ? -0.35 : 0;
     if (buoy) {
       this.pB.use().tex('uVel', this.vel.read.tex).tex('uDye', this.dye.read.tex).f('uDt', dt).f('uB', buoy * (paper > 0.5 ? 0.6 : 1));
       blit(gl, this.vel.write); this.vel.swap();
@@ -527,13 +492,13 @@ class Fluid implements ArtworkInstance {
     blit(gl, this.vel.write); this.vel.swap();
     // 4. advect velocity, then dye; the ring and the vortex also drift slowly outward
     const e = hear.energy, sw = 0.5 + (f.params.swirl ?? 0.5);
-    const flowOut: [number, number, number, number] = mode === 0 ? [0.05 + 0.055 * e, hole, 1, (0.045 + 0.05 * e) * sw] : mode === 2 ? [0.05 + 0.06 * e, 0.09, 1, (0.16 + 0.16 * e) * sw]
-      : mode === 7 ? [0.045 + 0.05 * e, 0.06, 1, 0.02 * sw] : mode === 8 ? [0.02, 0.1, 0, (0.17 + 0.12 * e) * sw] : [0, 0.1, 0, 0];
+    const flowOut: [number, number, number, number] = mode === 0 ? [0.06 + 0.06 * e, hole, 1, (0.012 + 0.02 * e) * sw] : mode === 2 ? [0.05 + 0.06 * e, 0.09, 1, (0.16 + 0.16 * e) * sw]
+      : mode === 7 ? [0.1 + 0.05 * e, 0.06, 1, 0.02 * sw] : mode === 8 ? [0.02, 0.1, 0, (0.17 + 0.12 * e) * sw] : [0, 0.1, 0, 0];
     this.pA.use().tex('uVel', this.vel.read.tex).tex('uSrc', this.vel.read.tex).f('uAspect', this.aspect).f('uOut', ...flowOut).f('uDt', dt).f('uDiss', Math.pow(0.55, dt));
     blit(gl, this.vel.write); this.vel.swap();
     const look = Math.round(f.params.look ?? 0);
     const fade = Math.pow(0.5, dt / (2.5 + 8.5 * (f.params.linger ?? 0.5)));
-    this.pAD.use().tex('uVel', this.vel.read.tex).tex('uSrc', this.dye.read.tex).f('uSrcSize', this.dye.w, this.dye.h).f('uAspect', this.aspect).f('uOut', ...flowOut).f('uDt', dt).f('uDiss', fade).f('uSoft', mode === 7 ? 1.2 : 2.6);
+    this.pAD.use().tex('uVel', this.vel.read.tex).tex('uSrc', this.dye.read.tex).f('uSrcSize', this.dye.w, this.dye.h).f('uAspect', this.aspect).f('uOut', ...flowOut).f('uDt', dt).f('uDiss', fade).f('uSoft', mode === 7 ? 1.2 : mode === 0 ? 0.9 : 2.6).f('uFine', mode === 0 ? 0.016 : mode === 2 ? 0.006 : 0).f('uTime', f.time);
     blit(gl, this.dye.write); this.dye.swap();
     // show
     const sheen = c[3].map((q) => 0.6 + 0.4 * q);
@@ -568,7 +533,7 @@ export const fluid: ArtworkDef = {
   create: (ctx) => new Fluid(ctx),
   variants: [
     { name: 'Nebula Ring', params: { mode: 0, look: 0, swirl: 0.6, ink: 0.75, linger: 0.6 }, palette: 'night' },
-    { name: 'Gold Vortex', params: { mode: 2, look: 0, swirl: 0.85, ink: 0.45, linger: 0.65 }, palette: 'gold' },
+    { name: 'Gold Vortex', params: { mode: 2, look: 0, swirl: 0.85, ink: 0.3, linger: 0.65 }, palette: 'gold' },
     { name: 'Incense', params: { mode: 4, look: 1, swirl: 0.55, ink: 0.65, linger: 0.75 }, palette: 'smoke' },
     { name: 'Ink Drops', params: { mode: 6, look: 0, swirl: 0.5, ink: 0.8, linger: 0.8 }, palette: 'ink' },
     { name: 'Koi Pens', params: { mode: 5, look: 1, swirl: 0.6, ink: 0.7, linger: 0.7 }, palette: 'koi' },
