@@ -23,7 +23,7 @@ float pitchAt(float x) {
 const FORCE = PRELUDE + TRAIL_GLSL + PITCH_GLSL + `
 uniform sampler2D uVel, uHeat;
 uniform vec2 uCell;          // one grid cell, uv
-uniform float uW, uDt, uTime, uRise, uStir, uSwirl, uBase, uFuel, uLively;
+uniform float uW, uDt, uTime, uRise, uStir, uSwirl, uBase, uFuel, uLively, uUpright;
 float curlAt(vec2 p) {
   return textureLod(uVel, p + vec2(uCell.x, 0.0), 0.0).y - textureLod(uVel, p - vec2(uCell.x, 0.0), 0.0).y
        - textureLod(uVel, p + vec2(0.0, uCell.y), 0.0).x + textureLod(uVel, p - vec2(0.0, uCell.y), 0.0).x;
@@ -50,6 +50,8 @@ void main() {
   float at = exp(-pow((w.y - uBase) / 0.05, 2.0)) * smoothstep(-0.03, 0.02, pt) * smoothstep(1.03, 0.98, pt);
   v.y += at * m.y * uDt * 5.0 * uLively * uFuel;
   v *= exp(-uDt * 0.35);
+  // a fire stands up straight unless the wind takes it
+  v.x *= exp(-uDt * uUpright);
   // the air calms at the walls of the box (except around a ring, which has none)
   if (uRing <= 0.0) v *= smoothstep(-0.01, 0.05, vUv.x) * smoothstep(1.01, 0.95, vUv.x);
   v.y *= smoothstep(0.0, 0.03, vUv.y);
@@ -87,7 +89,7 @@ void main() {
 const HEAT = PRELUDE + TRAIL_GLSL + PITCH_GLSL + `
 uniform sampler2D uVel, uHeat;
 uniform vec2 uTexel;
-uniform float uW, uDt, uTime, uCool, uBase, uDepth, uFuel, uIdle, uSmoke, uLively, uHeart;
+uniform float uW, uDt, uTime, uCool, uBase, uDepth, uFuel, uIdle, uSmoke, uLively, uHeart, uRagged;
 // a sharper filter than bilinear, so tongues of flame keep their edges as they travel
 vec4 sharp(vec2 uv) {
   vec2 x = uv / uTexel - 0.5, i = floor(x), f = x - i;
@@ -115,8 +117,10 @@ void main() {
   // a campfire burns hottest in its heart
   float heart = mix(1.0, exp(-pow((pt - 0.5) * 2.0, 2.0)) * 1.4, uHeart);
   float feed = (uIdle * heart + (0.8 * pow(m.x + 1e-4, 1.4) + 0.6 * m.y) * uLively * mix(1.0, 0.45 + 0.55 * heart, uHeart)) * uFuel * ends * mix(smoothstep(0.1, 0.8, n), 1.0, 0.25);
-  float at = smoothstep(uBase - uDepth, uBase - uDepth * 0.4, w.y) * smoothstep(uBase + uDepth, uBase, w.y);
-  h.x = max(h.x, min(1.25, feed) * at);
+  // the flames spring up here and there, not from a ruled line
+  float y0 = uBase + (vnoise(q * 7.0 + vec2(3.0, uTime * 0.13)) - 0.5) * uRagged;
+  float at = smoothstep(y0 - uDepth, y0, w.y) * smoothstep(y0 + uDepth, y0, w.y);
+  h.x = max(h.x, min(mix(1.2, 1.06, uHeart), feed) * at);
   h.y += (0.25 + 2.4 * m.y * uLively + 1.2 * m.x * m.x) * uSmoke * ends * at * uDt * (0.4 + n);
   h.xy *= smoothstep(1.0, 0.94, vUv.y);
   if (any(isnan(h)) || any(isinf(h))) h = vec4(0.0);
@@ -134,6 +138,8 @@ export interface AirLook {
   rise: number; cool: number; stir: number; swirl: number; lively: number;
   /** 0 = burns evenly along its width, 1 = hottest in the middle. */
   heart: number;
+  /** How much the foot of the flames wanders up and down. */
+  ragged: number;
 }
 
 export class Air {
@@ -174,7 +180,7 @@ export class Air {
   step(dt: number, time: number, trail: Trail, L: AirLook) {
     const gl = this.ctx.gl, cx = 1 / this.w, cy = 1 / this.h, ring = L.ring ? L.w : 0;
     this.pF.use().tex('uVel', this.vel.read.tex).tex('uHeat', this.heat.read.tex).tex('uTrail', trail.tex).f('uTrailHead', ...trail.head)
-      .f('uCell', cx, cy).f('uW', L.w).f('uDt', dt).f('uTime', time).f('uRise', L.rise).f('uStir', L.stir).f('uSwirl', L.swirl)
+      .f('uCell', cx, cy).f('uW', L.w).f('uDt', dt).f('uTime', time).f('uRise', L.rise).f('uStir', L.stir).f('uSwirl', L.swirl).f('uUpright', L.heart)
       .f('uBase', L.base).f('uFuel', L.fuel).f('uLively', L.lively).f('uPitch', L.pitch[0], L.pitch[1]).f('uRing', ring);
     blit(gl, this.vel.write); this.vel.swap();
     this.pD.use().tex('uVel', this.vel.read.tex).f('uCell', cx, cy);
@@ -186,7 +192,7 @@ export class Air {
     blit(gl, this.vel.write); this.vel.swap();
     this.pH.use().tex('uVel', this.vel.read.tex).tex('uHeat', this.heat.read.tex).tex('uTrail', trail.tex).f('uTrailHead', ...trail.head)
       .f('uTexel', 1 / this.heat.w, 1 / this.heat.h).f('uW', L.w).f('uDt', dt).f('uTime', time).f('uCool', L.cool).f('uBase', L.base).f('uDepth', L.depth)
-      .f('uFuel', L.fuel).f('uIdle', L.idle).f('uSmoke', L.smoke).f('uLively', L.lively).f('uHeart', L.heart).f('uPitch', L.pitch[0], L.pitch[1]).f('uRing', ring);
+      .f('uFuel', L.fuel).f('uIdle', L.idle).f('uSmoke', L.smoke).f('uLively', L.lively).f('uHeart', L.heart).f('uRagged', L.ragged).f('uPitch', L.pitch[0], L.pitch[1]).f('uRing', ring);
     blit(gl, this.heat.write); this.heat.swap();
   }
   private drop() { for (const t of [this.vel, this.prs, this.heat, this.div]) t?.dispose(); }

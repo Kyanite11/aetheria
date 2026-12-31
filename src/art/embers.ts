@@ -81,7 +81,7 @@ void main() {
   if (d > 0.004) {
     float s = d / drop, H = 0.0, hs = 0.0;
     vec2 g = vec2(0.0);
-    float lod = clamp(log2(uPx * 1024.0 / TILE / max(s * s * drop, 1e-4) * 0.35), 0.0, 7.0) + 2.0 * smoothstep(1.3, 2.4, s);
+    float lod = clamp(log2(uPx * 1024.0 / TILE / max(s * s * drop, 1e-4) * 0.35), 0.0, 7.0) + 1.0 * smoothstep(1.3, 2.4, s);
     // down along the line of sight, in small steps wherever it passes close over a coal
     float dh = 0.0;
     H = 1.0;
@@ -142,7 +142,7 @@ void main() {
   if (p.y < uTop) {
     // the front of the bed is out of focus
     vec2 q = vec2(vUv.x, vUv.y / uTop);
-    float r = 0.0012 + 0.006 * smoothstep(0.14, 0.0, p.y);
+    float r = 0.001 + 0.0038 * smoothstep(0.14, 0.0, p.y);
     vec4 b = vec4(0.0);
     for (int i = 0; i < 8 + uZero_; i++) {
       float a = float(i) * 2.4 + 0.5, k = sqrt((float(i) + 0.5) / 8.0);
@@ -154,7 +154,7 @@ void main() {
   // smoke, lit by the coals under it
   float lit = exp(-up * 2.6);
   col += uSmokeAmt * air.y * (uSmoke * (0.06 + 0.1 * lit) + (uDeep * 0.6 + uFlame * 0.4) * lit * (0.3 + 0.5 * near_.x + 0.4 * near_.y));
-  col += flames(p, uBed.z, uBed.x, 1.0);
+  col += flames(p, uBed.z, uBed.x, 1.0) * smoothstep(uBed.z - 0.07, uBed.z + 0.06, p.y);
   fragColor = vec4(max(col, 0.0), 1.0);
 }`;
 
@@ -215,13 +215,17 @@ void main() {
   }
   vec3 flame = flames(p, uBed.z, uBed.x, -1.0);
   if (abs(off) < uBed.y * 0.68 && abs(p.y - uBed.z) < uBed.y * 0.34) {
-    float t = 0.4, id = 0.0, d = 1.0, closest = 1.0; vec2 uv;
-    for (int i = 0; i < 44 + uZero_; i++) { d = map(ro + rd * t, id, uv); closest = min(closest, d); if (d < 0.0007 || t > 2.2) break; t += d * 0.85; }
+    float t = 0.4, id = 0.0, d = 1.0, closest = 1.0, tc = 0.0; vec2 uv;
+    for (int i = 0; i < 44 + uZero_; i++) { d = map(ro + rd * t, id, uv); if (d < closest) { closest = d; tc = t; } if (d < 0.0007 || t > 2.2) break; t += d * 0.85; }
     float cover = 1.0 - smoothstep(0.0009, 0.0009 + uPx * 1.5 / uBed.y, closest);
     if (cover > 0.0) {
-      vec3 q = ro + rd * t; float i2; vec2 u2;
-      vec2 e = vec2(0.0015, 0.0);
-      vec3 n = normalize(vec3(map(q + e.xyy, i2, u2) - map(q - e.xyy, i2, u2), map(q + e.yxy, i2, u2) - map(q - e.yxy, i2, u2), map(q + e.yyx, i2, u2) - map(q - e.yyx, i2, u2)) + 1e-6);
+      vec3 q = ro + rd * tc; float i2; vec2 u2;
+      vec3 n = vec3(0.0);
+      for (int k = 0; k < 4 + uZero_; k++) {
+        vec3 e = k == 0 ? vec3(1.0) : k == 1 ? vec3(-1.0, -1.0, 1.0) : k == 2 ? vec3(-1.0, 1.0, -1.0) : vec3(1.0, -1.0, -1.0);
+        n += e * map(q + e * 0.0012, i2, u2);
+      }
+      n = normalize(n + 1e-6);
       map(q, id, uv);
       // bark split into charred blocks along the grain
       vec3 toFire = vec3(-q.x, 0.2 - q.y, -q.z);
@@ -241,7 +245,7 @@ void main() {
       }
       col = mix(col, what, cover);
       // the logs in front stand dark against the fire
-      flame *= mix(1.0, 0.25, cover * smoothstep(0.08, -0.12, q.z));
+      flame *= mix(1.0, 0.06, cover * smoothstep(0.08, -0.12, q.z));
     }
   }
   col += smoke + flame;
@@ -443,7 +447,7 @@ class Embers implements ArtworkInstance {
   private was = new Float32Array(SPEC_N);
   private carry = new Float32Array(8);
   private scene = -1;
-  private turn = 0; private glowAll = 0; private burstWait = 0; private warm = 0;
+  private turn = 0; private glowAll = 0; private burstWait = 0; private lastBurst = 30; private warm = 0;
   private w = 1600; private h = 1000; private A = 1.6;
   private logA = new Float32Array(21); private logB = new Float32Array(21); private logR = new Float32Array(7);
   constructor(private ctx: ArtContext) {
@@ -530,8 +534,8 @@ class Embers implements ArtworkInstance {
     const usesAir = !lake && scene !== WHIRL;
     const look: AirLook = {
       w: L, pitch: [x0, x1], ring, base: ground, depth: scene === CAMP ? 0.045 : 0.03, lively,
-      fuel: (0.35 + 0.95 * flames) * (scene === COALS ? 0.8 : 1.0), heart: scene === CAMP ? 1 : 0, idle: (scene === CAMP ? 0.8 : ring ? 0.7 : 0.42) * (1 - 0.45 * rest), smoke: 0.4 + 1.2 * smoke,
-      rise: scene === CAMP ? 2.7 : 2.6, cool: (scene === CAMP ? 1.0 : scene === COALS ? 1.7 : 0.95) / (0.6 + 0.8 * flames), stir: (scene === CAMP ? 0.8 : 0.45) + 1.1 * wind, swirl: ring ? 0.9 : 0,
+      fuel: (0.35 + 0.95 * flames) * (scene === COALS ? 0.8 : 1.0), heart: scene === CAMP ? 1 : 0, ragged: scene === COALS ? 0.07 : 0, idle: (scene === CAMP ? 0.8 : ring ? 0.7 : 0.42) * (1 - 0.45 * rest), smoke: 0.4 + 1.2 * smoke,
+      rise: scene === CAMP ? 2.7 : scene === COALS ? 3.6 : 2.6, cool: (scene === CAMP ? 0.82 : scene === COALS ? 1.7 : 0.95) / (0.6 + 0.8 * flames), stir: (scene === CAMP ? 0.8 : 0.45) + 1.1 * wind, swirl: ring ? 0.9 : 0,
     };
     if (usesAir) {
       const fresh = this.air.fit(L, ring);
@@ -588,22 +592,24 @@ class Embers implements ArtworkInstance {
       mv.fall = 0.2; mv.turb *= 0.35;
       sl.long = 0.5 + 1.3 * trailLen; sl.tail = 1.1; sl.flick = 0.55; sl.cooling = 0.62; sl.cam = [cx, 0.5, A, 1]; sl.segs = this.ctx.tier >= 2 ? 22 : 13;
       this.burstWait -= f.realDt;
-      this.struck(f.realDt, (k, s) => {
-        if (this.burstWait > 0 && s < 0.75 || this.burstWait > 0.16) return;
-        this.burstWait = 0.3;
+      // of the notes struck together, the one that has waited longest for the sky opens
+      let best = -1, bs = 0, bw = 0;
+      this.struck(f.realDt, (k, s) => { const w = s * (0.25 + Math.min(1, Math.abs(k - this.lastBurst) / 18)); if (w > bw) { bw = w; best = k; bs = s; } });
+      if (best >= 0 && this.burstWait <= 0) {
+        const k = best, s = bs;
+        this.burstWait = 0.34; this.lastBurst = k;
         const u = k / (SPEC_N - 1), x = x0 + (x1 - x0) * (0.06 + 0.88 * u), y = 0.62 + 0.2 * r.next() + 0.06 * s, z = r.range(0.15, 0.7);
         const v0 = (0.24 + 0.3 * s) * (tall ? 0.7 : 1), rise = 0.12;
         for (let i = (50 + 120 * s) * many; i > 0; i--) {
           const c = r.next() * 2 - 1, a = r.next() * 6.2832, q = Math.sqrt(1 - c * c), v = v0 * (0.75 + 0.3 * r.next());
           S.add(x, y, z, Math.cos(a) * q * v, c * v + rise, Math.sin(a) * q * v, 2.0 + 1.9 * r.next(), 0.0008 + 0.0008 * r.next(), 0.7 + 0.5 * r.next(), 1);
         }
-      });
-      if (rest > 0.5 || !f.listening) { /* the last stars fall and the lake keeps the light */ }
+      }
     } else if (scene === FALL) {
       mv.fall = 0.5; mv.turb *= 0.3; mv.floor = [shore + 0.004, 0.25, 1];
       sl.long = 0.14 + 0.75 * trailLen; sl.flick = 0.5; sl.cooling = 0.6; sl.cam = [cx, 0.5, A, 1];
       for (let i = this.due(0, 4600 * many * (0.35 + 0.65 * hear.energy), dt); i > 0; i--) {
-        const u = this.pick(), v = hear.at(u), h2 = hear.hitAt(u), lifeT = 0.55 + 1.5 * v + 0.6 * h2;
+        const u = this.pick(), v = hear.at(u), h2 = hear.hitAt(u), lifeT = 0.75 + 1.6 * v + 0.6 * h2;
         S.add(x0 + (x1 - x0) * u + r.gauss() * 0.004, 0.93 + r.gauss() * 0.004, r.range(0, 0.25), r.gauss() * (0.03 + 0.1 * h2), 0.03 - 0.12 * r.next(), r.gauss() * 0.04, lifeT * (0.45 + 0.7 * r.next()), 0.0004 + 0.0007 * r.next(), 0.35 + 0.4 * v + 0.5 * h2, 1);
       }
     } else {
@@ -678,9 +684,9 @@ class Embers implements ArtworkInstance {
     const d = this.inst.data;
     this.inst.count = Math.min(this.lanterns.length, this.inst.max);
     for (let i = 0; i < this.inst.count; i++) {
-      const l = this.lanterns[i], s = 1 / (1 + l.z), o = i * 8, size = 0.034 * s * l.sz * (A < 1 ? 0.8 : 1);
+      const l = this.lanterns[i], s = 1 / (1 + l.z), o = i * 8, born = Math.min(1, l.age / 3), size = 0.034 * s * l.sz * (A < 1 ? 0.8 : 1) * (0.25 + 0.75 * born * (2 - born));
       d[o] = l.x + 0.006 * Math.sin(f.time * 0.6 + l.ph); d[o + 1] = l.y; d[o + 2] = size; d[o + 3] = l.g;
-      d[o + 4] = 0; d[o + 5] = Math.min(1, l.age / 1.2) * (0.55 + 0.45 * Math.min(1, s * 1.6)); d[o + 6] = 0.07 * Math.sin(f.time * 0.5 + l.ph * 1.7); d[o + 7] = Math.max(1.1 / this.h / size, s > 1.25 ? (s - 1.25) * 0.12 : 0);
+      d[o + 4] = 0; d[o + 5] = Math.min(1, l.age / 0.35) * (0.55 + 0.45 * Math.min(1, s * 1.6)); d[o + 6] = 0.07 * Math.sin(f.time * 0.5 + l.ph * 1.7); d[o + 7] = Math.max(1.1 / this.h / size, s > 1.25 ? (s - 1.25) * 0.12 : 0);
     }
   }
   dispose() { this.air.dispose(); this.sparks.dispose(); this.trail.dispose(); this.inst.dispose(); this.lump?.dispose(); this.sky?.dispose(); this.bed?.dispose(); }
