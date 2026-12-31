@@ -556,12 +556,12 @@ interface Leaf { fx: number; fy: number; x: number; y: number; vx: number; vy: n
 
 /** What each scene is made of. */
 const SCENES = [
-  { floor: 2, koi: 1, pads: 0, basin: 0, night: 0, sun: 1.5, amb: 0.4, tint: [0.45, 0.6], mirror: 0.02, swell: 0.6, crest: 0.5 },     // koi pond
-  { floor: 0, koi: 0, pads: 0, basin: 0, night: 0, sun: 1.0, amb: 0.5, tint: [0.1, 1], mirror: 0.02, swell: 0.6, crest: 0.22 },   // sand, shelving into deeper water
-  { floor: 1, koi: 0, pads: 0, basin: 0, night: 0, sun: 1.0, amb: 0.5, tint: [0.1, 1], mirror: 0.02, swell: 0.4, crest: 0.2 },   // mosaic
-  { floor: 2, koi: 0.5, pads: 1, basin: 0, night: 0, sun: 1.5, amb: 0.36, tint: [0.5, 0.75], mirror: 0.03, swell: 0.5, crest: 0.55 }, // lilies
-  { floor: 3, koi: 0, pads: 2, basin: 1, night: 0, sun: 1.05, amb: 0.4, tint: [0.55, 0.55], mirror: 0.05, swell: 0.6, crest: 0.3 },   // stone basin
-  { floor: 2, koi: 0, pads: 0, basin: 0, night: 1, sun: 0.5, amb: 0.5, tint: [1, 1], mirror: 0.85, swell: 0.16, crest: 0.5 },         // moon
+  { floor: 2, koi: 1, pads: 0, basin: 0, night: 0, sun: 1.5, amb: 0.4, tint: [0.45, 0.6], mirror: 0.02, swell: 0.6, crest: 0.16 },    // koi pond
+  { floor: 0, koi: 0, pads: 0, basin: 0, night: 0, sun: 1.0, amb: 0.5, tint: [0.1, 1], mirror: 0.02, swell: 0.6, crest: 0.12 },   // sand, shelving into deeper water
+  { floor: 1, koi: 0, pads: 0, basin: 0, night: 0, sun: 1.0, amb: 0.5, tint: [0.1, 1], mirror: 0.02, swell: 0.4, crest: 0.1 },   // mosaic
+  { floor: 2, koi: 0.5, pads: 1, basin: 0, night: 0, sun: 1.5, amb: 0.36, tint: [0.5, 0.75], mirror: 0.03, swell: 0.5, crest: 0.18 }, // lilies
+  { floor: 3, koi: 0, pads: 2, basin: 1, night: 0, sun: 1.05, amb: 0.4, tint: [0.55, 0.55], mirror: 0.05, swell: 0.6, crest: 0.14 },   // stone basin
+  { floor: 2, koi: 0, pads: 0, basin: 0, night: 1, sun: 0.5, amb: 0.5, tint: [1, 1], mirror: 0.85, swell: 0.16, crest: 0.42 },        // moon
 ];
 
 class Caustics implements ArtworkInstance {

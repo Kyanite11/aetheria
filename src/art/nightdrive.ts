@@ -73,14 +73,14 @@ const crom = (p: number[][], t: number, k: number) => {
 function carMesh(gl: GL) {
   // z from the rear bumper: belt height, half width, roof height, roof half width
   const st = [
-    [0, 0.90, 0.80, 0.93, 0.62], [0.12, 0.97, 0.88, 1.0, 0.66], [0.45, 1.0, 0.92, 1.05, 0.66], [0.8, 0.99, 0.94, 1.15, 0.62],
-    [1.25, 0.96, 0.95, 1.29, 0.57], [1.8, 0.94, 0.94, 1.36, 0.56], [2.3, 0.93, 0.93, 1.35, 0.57], [2.8, 0.93, 0.92, 1.22, 0.60],
-    [3.25, 0.92, 0.92, 1.0, 0.66], [3.7, 0.86, 0.91, 0.92, 0.66], [4.2, 0.74, 0.86, 0.79, 0.62], [4.42, 0.62, 0.76, 0.65, 0.55]];
+    [0, 0.87, 0.90, 0.90, 0.74], [0.10, 0.90, 0.955, 0.925, 0.76], [0.45, 0.865, 1.0, 0.90, 0.72], [0.9, 0.86, 1.015, 0.965, 0.66],
+    [1.4, 0.84, 1.0, 1.09, 0.57], [1.95, 0.82, 0.965, 1.16, 0.53], [2.35, 0.81, 0.95, 1.145, 0.54], [2.85, 0.80, 0.95, 1.01, 0.60],
+    [3.25, 0.79, 0.965, 0.845, 0.66], [3.7, 0.72, 0.955, 0.755, 0.68], [4.2, 0.60, 0.90, 0.635, 0.64], [4.42, 0.50, 0.80, 0.53, 0.56]];
   const N = 40, H = 13, ring = H * 2 - 1, pos: V3[][] = [];
   for (let i = 0; i <= N; i++) {
     const e = i / N, z = 4.42 * (e < 0.5 ? 2 * e * e * 0.5 + e * 0.5 : 1 - (2 * (1 - e) * (1 - e) * 0.5 + (1 - e) * 0.5));
     const belt = crom(st, z, 1), w = crom(st, z, 2), roof = Math.max(belt + 0.02, crom(st, z, 3)), rw = crom(st, z, 4);
-    const y0 = 0.22 + 0.10 * smooth(0.5, 0, z) + 0.06 * smooth(3.9, 4.42, z);
+    const y0 = 0.17 + 0.13 * smooth(0.6, 0, z) + 0.06 * smooth(3.9, 4.42, z);
     // half of the ring, from under the floor to the middle of the roof
     const half: [number, number][] = [
       [0, y0], [w * 0.72, y0], [w * 0.93, y0 + 0.05], [w * 0.985, y0 + 0.18], [w, y0 + (belt - y0) * 0.55], [w * 0.985, belt - 0.10], [w * 0.95, belt - 0.02], [w * 0.88, belt + 0.02 * (roof - belt > 0.1 ? 1 : 0.4)],
@@ -99,14 +99,14 @@ function carMesh(gl: GL) {
   }
   // the flat ends, slightly domed
   for (const [i, nz] of [[0, -1], [N, 1]] as const) {
-    const o = v.length / 7, r = pos[i], cy = 0.62;
+    const o = v.length / 7, r = pos[i], cy = 0.60;
     v.push(0, cy, r[0][2] + nz * 0.045, 0, 0, nz, 0);
     for (let k = 1; k <= 3; k++) for (const p of r) { const t = k / 3; v.push(p[0] * t, cy + (p[1] - cy) * t, p[2] + nz * 0.045 * (1 - t * t), ...norm([p[0] * 0.25 * t, (p[1] - cy) * 0.3 * t, nz]), 0); }
     for (let j = 0; j < ring; j++) { const q = (j + 1) % ring; ix.push(o, o + 1 + j, o + 1 + q); for (let k = 0; k < 2; k++) { const a = o + 1 + k * ring; ix.push(a + j, a + ring + j, a + q, a + q, a + ring + j, a + ring + q); } }
   }
-  for (const x of [-0.80, 0.80]) for (const z of [0.86, 3.42]) {
+  for (const x of [-0.845, 0.845]) for (const z of [0.86, 3.42]) {
     const o = v.length / 7, M = 20;
-    for (const [dx, r] of [[-0.11, 0.0], [-0.11, 0.30], [-0.09, 0.325], [0.09, 0.325], [0.11, 0.30], [0.11, 0]]) for (let j = 0; j < M; j++) { const a = j / M * Math.PI * 2; v.push(x + dx, 0.325 + Math.sin(a) * r, z + Math.cos(a) * r, 0, Math.sin(a), Math.cos(a), 1); }
+    for (const [dx, r] of [[-0.15, 0.0], [-0.15, 0.30], [-0.125, 0.325], [0.125, 0.325], [0.15, 0.30], [0.15, 0]]) for (let j = 0; j < M; j++) { const a = j / M * Math.PI * 2; v.push(x + dx, 0.325 + Math.sin(a) * r, z + Math.cos(a) * r, 0, Math.sin(a), Math.cos(a), 1); }
     for (let k = 0; k < 5; k++) for (let j = 0; j < M; j++) { const q = (j + 1) % M, a = o + k * M; ix.push(a + j, a + M + j, a + q, a + q, a + M + j, a + M + q); }
   }
   return new Mesh(gl, new Float32Array(v), [3, 4], new Uint16Array(ix), [4, 4], MAXC);
@@ -337,7 +337,7 @@ class NightDrive implements ArtworkInstance {
 
   // ---------------------------------------------------------------- traffic
   private drive(f: Frame, d: SceneDef, k: number, c: number[][], far: number) {
-    const tr = f.params.traffic ?? 0.6, streak = f.params.streaks ?? 0.35, ribbons = (f.params.lapse ?? 0) > 0.5, dt = f.dt * f.motion;
+    const tr = f.params.traffic ?? 0.6, streak = f.params.streaks ?? 0.45, ribbons = (f.params.lapse ?? 0) > 0.5, dt = f.dt * f.motion;
     if (this.trafficFor !== k) {
       this.trafficFor = k; this.ours = []; this.theirs = [];
       for (let i = 0; i < 8; i++) this.ours.push({ s: 40 + i * far / 8 + rnd(i, 1) * 30, lane: d.lanes === 2 ? 1.9 : 5.4, v: 0, seed: rnd(i, 2) });
@@ -349,9 +349,9 @@ class NightDrive implements ArtworkInstance {
     };
     const kick = this.kick * this.react;
     if (!ribbons && (f.params.lead ?? 1) > 0.5) {
-      const t = this.t, u = 1.8 + 0.22 * Math.sin(t * 0.21) + 0.1 * Math.sin(t * 0.53), s = this.lead, b = 0.6 + 0.9 * kick;
+      const t = this.t, u = 1.8 + 0.85 * Math.sin(t * 0.23) * Math.sin(t * 0.071 + 1) + 0.16 * Math.sin(t * 0.53), s = this.lead, b = 0.6 + 0.9 * kick;
       carAt(u, s, 1, b, 0.1);
-      for (const x of [-0.70, 0.70]) { this.addGlow(u + x, 0.79, s - 0.06, 0.085, c[5], 1.1 * b, 0, 0.5, 0.0); if (streak > 0.02) this.addLine(u + x, 0.79, s, s - streak * 10, c[5], 0.4 * streak * b, 0.045, 0, 0); }
+      for (const x of [-0.74, 0.74]) { this.addGlow(u + x, 0.725, s - 0.06, 0.085, c[5], 1.1 * b, 0, 0.5, 0.0); if (streak > 0.02) this.addLine(u + x, 0.725, s, s - streak * 10, c[5], 0.4 * streak * b, 0.045, 0, 0); }
       this.leadU = u; this.leadB = b;
     } else this.leadB = -1;
     const move = (list: Car[], own: boolean) => {
@@ -369,10 +369,10 @@ class NightDrive implements ArtworkInstance {
         if (own) {
           const b = 0.55 + 0.35 * kick;
           carAt(q.lane, q.s, 1, b, q.seed);
-          for (const x of [-0.70, 0.70]) { this.addGlow(q.lane + x, 0.79, q.s - 0.06, 0.09, c[5], 1.35 * b * a, 0, 0.5, 0, 0.6); if (streak > 0.02) this.addLine(q.lane + x, 0.79, q.s, q.s - streak * 26, c[5], 0.55 * b * a, 0.05, 0, 0); }
+          for (const x of [-0.74, 0.74]) { this.addGlow(q.lane + x, 0.725, q.s - 0.06, 0.09, c[5], 1.35 * b * a, 0, 0.5, 0, 0.6); if (streak > 0.02) this.addLine(q.lane + x, 0.725, q.s, q.s - streak * 26, c[5], 0.55 * b * a, 0.05, 0, 0); }
         } else {
           carAt(q.lane, q.s, -1, 1, q.seed);
-          for (const x of [-0.66, 0.66]) { this.addGlow(q.lane + x, 0.64, q.s - 4.5, 0.13, [1, 0.93, 0.8], 2.0 * a * smooth(1, 9, q.s), 0, 0.6, 0, 0.55); if (streak > 0.02) this.addLine(q.lane + x, 0.64, q.s - 4.5, q.s - 4.5 + streak * 46, [1, 0.9, 0.74], 0.75 * a, 0.06, 0, 0); }
+          for (const x of [-0.70, 0.70]) { this.addGlow(q.lane + x, 0.54, q.s - 4.5, 0.13, [1, 0.93, 0.8], 2.0 * a * smooth(1, 9, q.s), 0, 0.6, 0, 0.55); if (streak > 0.02) this.addLine(q.lane + x, 0.54, q.s - 4.5, q.s - 4.5 + streak * 46, [1, 0.9, 0.74], 0.75 * a, 0.06, 0, 0); }
         }
       });
     };
@@ -475,11 +475,11 @@ class NightDrive implements ArtworkInstance {
     gl.bindTexture(gl.TEXTURE_2D, this.beatTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BN, 1, gl.RG, gl.FLOAT, this.beats);
 
     const far = (PN - PBACK - 3) * d.step, bend = (P.bends ?? 0.5) * 1.5;
-    const want = (5 + 20 * (P.speed ?? 0.5)) * (0.72 + 0.62 * this.hear.energy) * (1 - 0.45 * rest);
+    const want = (8 + 44 * (P.speed ?? 0.5)) * (0.74 + 0.6 * this.hear.energy) * (1 - 0.45 * rest);
     this.v = env(this.v, want, f.realDt, 1.6, 2.2);
     const go = this.v * f.dt * f.motion;
     this.s0 += go;
-    this.lead = env(this.lead, 15.5 + 2.6 * Math.sin(this.t * 0.083) - 2.5 * this.hear.energy, f.realDt, 2.5, 2.5);
+    this.lead = env(this.lead, 10.6 + 1.5 * Math.sin(this.t * 0.083) - 1.2 * this.hear.energy, f.realDt, 2.5, 2.5);
     this.layPath(d, bend);
     this.wx += Math.sin(this.H0) * go; this.wz -= Math.cos(this.H0) * go;
 
@@ -492,7 +492,7 @@ class NightDrive implements ArtworkInstance {
     const yaw = Math.max(-1.1, Math.min(1.1, f.orbit.yaw * 0.6)), pit = clamp(-f.orbit.pitch * 0.35, -0.16, 0.32);
     const h = Math.atan2(to[0] - eye[0], -(to[2] - eye[2])) * 0.8 - yaw, p = Math.atan2(to[1] + eyeH * 0.9 - eye[1], look) * 0.75 + (k === S.tunnel ? 0.0 : 0.055) + pit;
     const curv = (this.heading(this.s0 + 14, d, bend) - this.heading(this.s0 - 2, d, bend)) / 16;
-    this.roll = env(this.roll, clamp(curv * 7, -0.04, 0.04), f.realDt, 0.6, 0.6);
+    this.roll = env(this.roll, clamp(curv * 11, -0.07, 0.07), f.realDt, 0.6, 0.6);
     const fw: V3 = [Math.sin(h) * Math.cos(p), Math.sin(p), -Math.cos(h) * Math.cos(p)];
     const view = lookAt(eye, [eye[0] + fw[0], eye[1] + fw[1], eye[2] + fw[2]], [Math.sin(this.roll) * Math.cos(h), Math.cos(this.roll), Math.sin(this.roll) * Math.sin(h)]);
     this.vp = mul(perspective(fov, f.aspect, 0.25, 9000), view); this.eye = eye;
@@ -592,7 +592,7 @@ export const nightdrive: ArtworkDef = {
     { id: 'speed', label: 'Speed', hint: 'How fast you drive', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'traffic', label: 'Traffic', hint: 'How many other cars are out', min: 0, max: 1, step: 0.01, default: 0.6, when: (p) => (p.lapse ?? 0) < 0.5 },
     { id: 'wet', label: 'Wet road', hint: 'From dry asphalt to a mirror after rain', min: 0, max: 1, step: 0.01, default: 0.7 },
-    { id: 'streaks', label: 'Light streaks', hint: 'How long the car lights smear, like a slow shutter', min: 0, max: 1, step: 0.01, default: 0.25, when: (p) => (p.lapse ?? 0) < 0.5 },
+    { id: 'streaks', label: 'Light streaks', hint: 'How long the car lights smear, like a slow shutter', min: 0, max: 1, step: 0.01, default: 0.45, when: (p) => (p.lapse ?? 0) < 0.5 },
     { id: 'rain', label: 'Rain on glass', hint: 'Look through a wet windshield. Struck notes land as drops, low on the left and high on the right', min: 0, max: 1, step: 0.01, default: 0 },
     { id: 'bends', label: 'Curves', hint: 'How much the road winds', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
     { id: 'height', label: 'Height', hint: 'From the driver’s seat to a camera above the road', min: 0, max: 1, step: 0.01, default: 0.25, group: 'camera' },

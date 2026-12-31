@@ -22,16 +22,34 @@ uniform vec4 uRect;               // center and half size of the piece of land, 
 uniform vec4 uHill[${HILLS}];     // x, y, pitch, size
 uniform float uUp[${HILLS}];      // how high each hill stands now
 uniform float uT, uRise, uRing, uWild;
+// noise on a cubic B-spline: plain noise has creases along its grid, and every contour line turned a corner there
+float roundNoise(vec2 p) {
+  vec2 i = floor(p), f = p - i, g = 1.0 - f;
+  vec4 X = vec4(g.x * g.x * g.x, 4.0 - 6.0 * f.x * f.x + 3.0 * f.x * f.x * f.x, 4.0 - 6.0 * g.x * g.x + 3.0 * g.x * g.x * g.x, f.x * f.x * f.x) / 6.0;
+  vec4 Y = vec4(g.y * g.y * g.y, 4.0 - 6.0 * f.y * f.y + 3.0 * f.y * f.y * f.y, 4.0 - 6.0 * g.y * g.y + 3.0 * g.y * g.y * g.y, f.y * f.y * f.y) / 6.0;
+  float s = 0.0;
+  for (int k = 0; k < 16 + uZero_; k++) { ivec2 o = ivec2(k & 3, k >> 2); s += hash12(i + vec2(o) - 1.0) * X[o.x] * Y[o.y]; }
+  return 0.5 + (s - 0.5) * 1.7;
+}
+float hillsides(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 3 + uZero_; i++) { s += a * roundNoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 17.13; a *= 0.5; }
+  return s;
+}
 void main() {
   vec2 p = uRect.xy + (vUv * 2.0 - 1.0) * uRect.zw;
-  float h = (fbm(p * 1.25 + vec2(uT * 0.012, -uT * 0.008), 3) - 0.44) * 0.62 * uWild, lit = 0.0;
+  float h = (hillsides(p * 1.25 + vec2(uT * 0.012, -uT * 0.008)) - 0.44) * 0.62 * uWild, lit = 0.0;
   for (int i = 0; i < ${HILLS} + uZero_; i++) {
     vec4 H = uHill[i];
     vec2 q = p - H.xy;
     float d = length(q), ago = d * 1.75;
     float now = uUp[i];
-    float a = 0.25 * (trail(H.z, max(ago - 0.07, 0.0)).y + 2.0 * trail(H.z, ago).y + trail(H.z, ago + 0.07).y);
-    float b = 0.25 * (trail(H.z, ago + 0.19).y + 2.0 * trail(H.z, ago + 0.27).y + trail(H.z, ago + 0.35).y);
+    // a wide, round average over time: a sudden note would otherwise put a corner in every line it crosses
+    float a = 0.0, b = 0.0;
+    for (int j = 0; j < 7 + uZero_; j++) {
+      float o = float(j) - 3.0, k = exp(-o * o * 0.28) / 3.31;
+      a += k * trailRound(H.z, max(ago + o * 0.055, 0.0)).y; b += k * trailRound(H.z, ago + 0.29 + o * 0.06).y;
+    }
     float far = exp(-d * 2.6) * smoothstep(0.0, 0.09, d);
     h += uRise * now * exp(-d * d / (H.w * H.w)) + uRing * (a - 0.7 * b) * far;
     lit += now * exp(-d * d / (H.w * H.w * 1.6)) * 0.55 + a * far * 1.1;

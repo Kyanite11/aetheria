@@ -294,7 +294,7 @@ class Paint implements ArtworkInstance {
     }
     this.lastPaper = paper;
 
-    const mode = Math.round(f.params.mode ?? 0);
+    const mode = Math.round(f.params.mode ?? 11);
     // a new current starts in clear water
     if (mode !== this.lastMode) { if (this.lastMode >= 0) { this.dye.clear(); this.vel.clear(); } this.lastMode = mode; this.drops = []; this.seeded = false; }
     // currents that fill the frame start filled
@@ -516,29 +516,24 @@ export const paint: ArtworkDef = {
   id: 'paint',
   name: 'Liquid Paint',
   collection: 'Flow',
-  blurb: 'Dye in moving water, a real fluid simulation stirred by the music. Every note you hear pours its own color in at its own place and pushes the water there.',
+  blurb: 'Thick, glossy paint that folds into itself. Every note pours its own color in at its own place and pushes the paint there, so a song slowly marbles the whole picture.',
   palettes,
-  roles: ['Water', 'Low', 'Mid', 'High'],
+  roles: ['Background', 'Low', 'Mid', 'High'],
   tint: 2,
   controls: [
-    { id: 'mode', label: 'Current', hint: 'Emitter geometry stirring the fluid', min: 0, max: 11, step: 1, default: 0, hidden: true, format: (v) => ['Ring', 'Twin jets', 'Vortex', 'Shear', 'Incense', 'Pens', 'Ink drops', 'Pulse', 'Galaxy', 'Inkblot', 'Fountain', 'Waterfall'][Math.round(v)] ?? '' },
-    { id: 'look', label: 'Look', hint: 'Glowing light, lit silk, or marbled rings', min: 0, max: 2, step: 1, default: 0, format: (v) => ['Glow', 'Silk', 'Marbled'][Math.round(v)] ?? '' },
-    { id: 'ring', label: 'Ring center', hint: 'How wide the dark center of the ring is', min: 0.5, max: 1, step: 0.01, default: 0.7, when: (p) => Math.round(p.mode ?? 0) === 0 },
-    { id: 'swirl', label: 'Swirl', hint: 'How much the water curls into eddies', min: 0, max: 1, step: 0.01, default: 0.6 },
-    { id: 'ink', label: 'Dye', hint: 'How much color each band pours', min: 0, max: 1, step: 0.01, default: 0.75 },
-    { id: 'linger', label: 'Linger', hint: 'How long the color stays before it clears', min: 0, max: 1, step: 0.01, default: 0.6 },
+    { id: 'mode', label: 'Current', hint: 'Emitter geometry stirring the fluid', min: 0, max: 11, step: 1, default: 11, hidden: true, format: (v) => ['Ring', 'Twin jets', 'Vortex', 'Shear', 'Incense', 'Pens', 'Ink drops', 'Pulse', 'Galaxy', 'Inkblot', 'Fountain', 'Waterfall'][Math.round(v)] ?? '' },
+    { id: 'look', label: 'Look', hint: 'Glowing light, lit silk, or marbled rings', min: 0, max: 2, step: 1, default: 1, format: (v) => ['Glow', 'Silk', 'Marbled'][Math.round(v)] ?? '' },
+    { id: 'ring', label: 'Ring center', hint: 'How wide the dark center of the ring is', min: 0.5, max: 1, step: 0.01, default: 0.7, when: (p) => Math.round(p.mode ?? 11) === 0 },
+    { id: 'swirl', label: 'Swirl', hint: 'How much the paint curls into eddies', min: 0, max: 1, step: 0.01, default: 0.45 },
+    { id: 'ink', label: 'Paint', hint: 'How much color each band pours', min: 0, max: 1, step: 0.01, default: 0.6 },
+    { id: 'linger', label: 'Linger', hint: 'How long the color stays before it clears', min: 0, max: 1, step: 0.01, default: 0.5 },
   ],
   finish: { grain: 0.04, bloom: 0.06, vignette: 0.2, lift: [0.002, 0.002, 0.003], gain: [1, 1, 1], gamma: 1, saturation: 1 },
   ambientFps: 30,
   create: (ctx) => new Paint(ctx),
   variants: [
-    { name: 'Nebula Ring', params: { mode: 0, look: 0, swirl: 0.6, ink: 0.75, linger: 0.6 }, palette: 'night' },
-    { name: 'Gold Vortex', params: { mode: 2, look: 0, swirl: 0.85, ink: 0.3, linger: 0.65 }, palette: 'gold' },
-    { name: 'Incense', params: { mode: 4, look: 1, swirl: 0.55, ink: 0.65, linger: 0.75 }, palette: 'smoke' },
-    { name: 'Ink Drops', params: { mode: 6, look: 0, swirl: 0.5, ink: 0.8, linger: 0.8 }, palette: 'ink' },
-    { name: 'Koi Pens', params: { mode: 5, look: 1, swirl: 0.6, ink: 0.7, linger: 0.7 }, palette: 'koi' },
-    { name: 'Aurora Silk', params: { mode: 3, look: 1, swirl: 0.4, ink: 0.7, linger: 0.8 }, palette: 'aurora' },
-    { name: 'Galaxy', params: { mode: 8, look: 0, swirl: 0.55, ink: 0.65, linger: 0.75 }, palette: 'cosmos' },
-    { name: 'Waterfall', params: { mode: 11, look: 1, swirl: 0.45, ink: 0.6, linger: 0.5 }, palette: 'aurora' },
+    { name: 'Pour', params: { mode: 11, look: 1, swirl: 0.45, ink: 0.6, linger: 0.5 }, palette: 'night' },
+    { name: 'Ribbons', params: { mode: 3, look: 1, swirl: 0.4, ink: 0.7, linger: 0.8 }, palette: 'aurora' },
+    { name: 'Whirlpool', params: { mode: 8, look: 0, swirl: 0.55, ink: 0.65, linger: 0.75 }, palette: 'cosmos' },
   ],
 };

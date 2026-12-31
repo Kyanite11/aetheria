@@ -112,7 +112,7 @@ void main() {
   }
   // the light at the end of the road
   float ahead = max(rd.z, 0.0);
-  vec3 sky = uBg + uDust * 0.05 * smoothstep(0.55, 1.0, ahead) + mix(uLow, uMid, 0.55) * uGlow * (0.035 * pow(ahead + 1e-4, 20.0) + 0.10 * pow(ahead + 1e-4, 380.0)) * (0.5 + uSpeed);
+  vec3 sky = uBg * (uSteps < 0.5 && uOpen < 2.0 ? 0.45 : 1.0) + (uSteps < 0.5 && uOpen < 2.0 ? 0.0 : 1.0) * (uDust * 0.05 * smoothstep(0.55, 1.0, ahead) + mix(uLow, uMid, 0.55) * uGlow * (0.035 * pow(ahead + 1e-4, 20.0) + 0.10 * pow(ahead + 1e-4, 380.0)) * (0.5 + uSpeed));   // the plain starfield is black sky and nothing else
   fragColor = vec4(sky * T + sum, T);
 }`;
 const SOFTEN_F = PRELUDE + `
@@ -167,7 +167,7 @@ void main() {
   I /= 1.0 + pow(half_ / w, 0.8) * 0.11;
   I /= 1.0 + near * 0.35;
   // the middle of the road stays calm: a soft light there, not a swarm
-  I *= mix(0.10, 1.0, smoothstep(0.02, 0.30, length(s1 - toScreen(place(0.0, 0.0, 20.0)).xy / max(toScreen(place(0.0, 0.0, 20.0)).w, 0.1) * asp)));
+  I *= mix(uFade < 4.5 && uStreak < 1.0 ? 0.03 : 0.10, 1.0, smoothstep(0.02, 0.30, length(s1 - toScreen(place(0.0, 0.0, 20.0)).xy / max(toScreen(place(0.0, 0.0, 20.0)).w, 0.1) * asp)));
   float through = mix(1.0, textureLod(uDustTex, s1 / asp * 0.5 + 0.5, 0.0).a, smoothstep(2.0, 12.0, z));
   vC = col * I * through;
   gl_Position = B.w > 0.13 && I > 0.0006 && id < uCount ? vec4(pos / asp, 0.0, 1.0) : vec4(3.0, 3.0, 0.0, 1.0);
@@ -303,12 +303,12 @@ const palettes: Palette[] = [
 interface Scene { stars: number; speed: number; streak: number; cloud: number; open: number; steps: number; base: number; glow: number; note: [number, number]; noteSpeed: number; swirl: number; curve: number; room: number; dust: number }
 const SCENES: Scene[] = [
   /* nebula  */ { stars: 4600, speed: 1.0, streak: 0.10, cloud: 0.66, open: 1.25, steps: 34, base: 0.8, glow: 1, note: [6, 1.0], noteSpeed: 9, swirl: 0, curve: 1, room: 2.6, dust: 1 },
-  /* drift   */ { stars: 5200, speed: 0.55, streak: 0.012, cloud: 0.66, open: 1.6, steps: 26, base: 1.5, glow: 1.1, note: [3.2, 0.7], noteSpeed: 6, swirl: 0, curve: 0.6, room: 3.2, dust: 0.7 },
-  /* hyper   */ { stars: 5600, speed: 3.2, streak: 4.2, cloud: 0.45, open: 2.0, steps: 22, base: 0.9, glow: 1.5, note: [13, 0.9], noteSpeed: 17, swirl: 0, curve: 0.5, room: 2.2, dust: 0.7 },
+  /* drift   */ { stars: 5200, speed: 0.55, streak: 0.012, cloud: 0.42, open: 1.9, steps: 26, base: 1.7, glow: 1.1, note: [3.2, 0.7], noteSpeed: 6, swirl: 0, curve: 0.6, room: 3.2, dust: 0.7 },
+  /* hyper   */ { stars: 5600, speed: 3.2, streak: 4.2, cloud: 0.16, open: 2.2, steps: 22, base: 0.9, glow: 1.5, note: [13, 0.9], noteSpeed: 17, swirl: 0, curve: 0.5, room: 2.2, dust: 0.7 },
   /* hole    */ { stars: 4200, speed: 0.7, streak: 0.06, cloud: 0.7, open: 0.7, steps: 30, base: 1.2, glow: 1, note: [4, 0.8], noteSpeed: 7, swirl: 0, curve: 0, room: 3, dust: 1.1 },
   /* gate    */ { stars: 1600, speed: 1.8, streak: 0.5, cloud: 0, open: 3, steps: 0, base: 0.8, glow: 0.8, note: [0, 0], noteSpeed: 10, swirl: 0, curve: 0.7, room: 2.4, dust: 0 },
   /* vortex  */ { stars: 5600, speed: 1.6, streak: 2.0, cloud: 0.25, open: 1.9, steps: 28, base: 0.8, glow: 1.4, note: [9, 1.0], noteSpeed: 11, swirl: 0.15, curve: 0.4, room: 2.2, dust: 0.9 },
-  /* field   */ { stars: 7200, speed: 1.15, streak: 0.22, cloud: 0.07, open: 1.4, steps: 16, base: 2.1, glow: 1.1, note: [5, 0.55], noteSpeed: 9, swirl: 0, curve: 0.25, room: 3.4, dust: 0.5 },
+  /* field   */ { stars: 4600, speed: 1.15, streak: 0.22, cloud: 0, open: 1.4, steps: 0, base: 2.7, glow: 0.8, note: [5, 0.5], noteSpeed: 9, swirl: 0, curve: 0.25, room: 3.4, dust: 0 },
 ];
 
 class Warp implements ArtworkInstance {
@@ -426,7 +426,7 @@ class Warp implements ArtworkInstance {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     if (id === 4) { bind(this.pGate); gl.drawArrays(gl.TRIANGLES, 0, 3); }
     const count = Math.round(S.stars * (0.25 + 1.5 * (P.stars ?? 0.5)) * (this.ctx.preview ? 0.4 : 1));
-    bind(this.pStar).f('uStreak', S.streak * (0.12 + 2.0 * (P.streak ?? 0.45)) * (0.25 + 1.1 * this.quick)).f('uBase', S.base * (this.size < 500 ? 0.8 : 1)).f('uFade', S.streak > 1 ? 5 : 15).f('uRoom', S.room).f('uCount', count).tex('uDustTex', lowB.tex);
+    bind(this.pStar).f('uStreak', S.streak * (0.12 + 2.0 * (P.streak ?? 0.45)) * (0.25 + 1.1 * this.quick)).f('uBase', S.base * (this.size < 500 ? 0.8 : 1)).f('uFade', S.streak > 1 || id === 6 ? 4 : 15).f('uRoom', S.room).f('uCount', count).tex('uDustTex', lowB.tex);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
     if (S.note[0]) {
       const q = bind(this.pNote); q.v4('uN', this.n).v4('uM', this.m);

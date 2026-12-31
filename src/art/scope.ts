@@ -45,7 +45,7 @@ vec3 curve(float c, float u) {
     for (int i = 0; i < 7 + uZero_; i++) {
       float n = float(i / 2 + 1), s = i % 2 == 0 ? -1.0 : 1.0;
       float k = 1.0 + s * n * uFold;
-      z += (0.06 / (1.0 + float(i)) + 0.5 * voice(i, ago) / (1.0 + 0.32 * float(i))) * cis(k * a + s * T * (0.16 + 0.05 * float(i)) + float(i));
+      z += (0.06 / (1.0 + float(i)) + 0.5 * voice(i, ago) / (1.0 + 0.32 * float(i) + 0.045 * float(i * i))) * cis(k * a + s * T * (0.16 + 0.05 * float(i)) + float(i));
     }
     return vec3(z * (0.72 + 0.34 * age), 0.0);
   }

@@ -78,7 +78,7 @@ vec3 field(float r, float th) {
   for (int i = 0; i < 3 + uZero_; i++) {
     vec2 d = p - uStar[i].xz;
     float R = uStar[i].w;
-    y -= (0.16 + 0.5 * R) * step(0.001, R) / sqrt(dot(d, d) * 1.5 + 0.12 + R * R * 0.6);
+    y -= 0.3 * (0.16 + 0.5 * R) * step(0.001, R) / sqrt(dot(d, d) * 1.5 + 0.12 + R * R * 0.6);
   }
   float ph = th - uAng + uTwist * r;
   float pitch = 1.0 - tri(ph);
@@ -137,8 +137,9 @@ void main() {
   float side = clamp(0.5 - vH.y * 1.1, 0.0, 1.0);
   float far = exp(-r * r / (uReach * uReach)) * smoothstep(${RMAX}.0, ${RMAX}.0 * 0.7, r);
   vec3 c = (uTint * 0.10 + light * 0.46) * (0.20 + 0.3 * vK.z * side + 2.4 * crest * (0.3 + 0.7 * side));
-  vec3 col = c * (line * 0.55 + 0.15);
-  far *= smoothstep(0.05, 0.9, r) * smoothstep(0.02, 0.24, face);
+  // no grid: the waves are light in thin gas, soft and unbroken, with only a breath of its flow in it
+  vec3 col = c * (0.24 + 0.05 * line * smoothstep(0.2, 0.7, crest));
+  far *= smoothstep(0.05, 0.9, r) * smoothstep(0.05, 0.4, face);
   // the disk of gas hides some of what lies below it
   vec3 rd = vP - uEye; vec3 on = uEye + rd * (-uEye.y / min(rd.y, -0.01)) - uStar[1].xyz;
   col *= 1.0 - uPlate.y * smoothstep(uPlate.x * 1.12, uPlate.x * 0.85, length(on.xz));
@@ -194,12 +195,13 @@ void main() {
   float g1 = n3(q * 21.0 + mid * 5.0 + vec3(0.0, uTime * 0.12, 0.0)), g2 = n3(q * 43.0 - mid * 6.0 + vec3(uTime * 0.17, 0.0, 0.0));
   float cell = 1.0 - abs(g1 * 2.0 - 1.0), fil = 1.0 - abs(mid * 4.0 - 2.0);
   float mu = clamp(-dot(n, rd), 0.0, 1.0);
-  float heat = 0.62 + 0.95 * (mid - 0.47) * 1.6 + 0.26 * (cell - 0.5) + 0.22 * (g2 - 0.5);
-  heat += smoothstep(0.80, 1.0, fil) * 0.10 - 0.22 * smoothstep(0.52, 0.40, big) * smoothstep(0.75, 0.2, mid);
-  heat += smoothstep(0.46, 0.72, big) * (0.15 + 0.85 * br) * (0.3 + mid + 0.3 * cell);
-  heat *= 0.30 + 0.70 * pow(mu + 1e-4, 0.6);
+  // too bright to look at: the skin only shimmers, and turns to pure light toward the middle
+  float heat = 1.22 + 0.34 * (mid - 0.47) + 0.15 * (cell - 0.5) + 0.12 * (g2 - 0.5);
+  heat += smoothstep(0.80, 1.0, fil) * 0.10 - 0.08 * smoothstep(0.52, 0.40, big) * smoothstep(0.75, 0.2, mid);
+  heat += (0.05 + 0.16 * br) * (0.3 + mid + 0.3 * cell);
+  heat *= 0.34 + 0.80 * pow(mu + 1e-4, 0.9);
   float rim = pow(1.0 - mu, 4.0);
-  heat += rim * 0.75;
+  heat += rim * 0.7;
   heat = mix(heat, 1.75, white * 0.8);
   vec3 deep = base * (base * 0.5 + 0.12) * mix(vec3(1.0, 0.5, 0.42), vec3(0.6, 0.55, 1.0), smoothstep(-0.1, 0.2, base.b - base.r));
   vec3 hot = mix(base, vec3(1.0, 0.95, 0.86), 0.6);
@@ -254,11 +256,11 @@ void main() {
   float L = uCorona * (0.16 + 1.05 * loud * (0.3 + 1.1 * soft)) + 0.02;
   // every streamer is a soft plume that narrows to a point where its light runs out
   float q1 = min(xo / (3.6 * L), 1.0), out1 = clamp(xo * 1.6, 0.0, 1.0);
-  float part = mix(0.75, 1.45 * smoothstep(0.10 + 0.5 * q1, 0.85 + 0.35 * q1, nv[1] * 0.75 + soft * 0.35), out1) * (0.3 + 1.1 * soft);
+  float part = mix(0.75, 1.3 * smoothstep(0.02 + 0.45 * q1, 1.0 + 0.35 * q1, nv[1] * 0.7 + soft * 0.4), out1) * (0.3 + 1.1 * soft);
   float ray = exp(-xo / L * 0.7) * (1.0 - q1) * (1.0 - q1) * (0.20 + 0.85 * loud) * part;
   // prominences: tongues of plasma that stand on the rim and lean with the field
   ray += smoothstep(0.50, 0.95, nv[3] * 0.72 + nv[4] * 0.36) * exp(-xo * xo * 26.0 / (0.12 + loud)) * (0.2 + 1.1 * loud);
-  float halo = 0.38 * exp(-xo * 11.0) + 0.07 * exp(-xo * 2.2);
+  float halo = 0.42 * exp(-xo * 9.0) + 0.15 * exp(-xo * 1.7);
   vec3 cc = mix(uOne, vec3(1.0, 0.96, 0.9), 0.45 * exp(-xo * 6.0) + 0.2 * uPitch.w);
   float inside = mine * smoothstep(-1.0, 1.0, off * uFoc / t / uPx);
   fragColor = vec4(cc * (ray + halo) * smoothstep(6.0, 2.0, x) * inside * (uShared > 0.0 ? 1.0 : seen(uEye + rd * (t - R * 1.02 - 0.03))), 0.0);

@@ -10,6 +10,15 @@ Stefan went through every artwork and asked for a version to look at before anyt
 - **Checked:** every variant filmed with funk, a selection with the other songs, every default at phone size, paused music, a drop in resolution on the pieces that build up over time, hard hits, all sliders at both ends, the gallery on desktop and phone, and a tour with Evolve on and broken saved settings. No errors. First load of the heaviest ones takes about a second (Singularity, Jellyfish, Crystals, Embers).
 - **Not tested:** a phone you can hold, Safari, a weak laptop.
 
+### Second pass, after Stefan looked at it (2026-12-31)
+- **Fluid** is the original again (loose pressure, strong curls, fine grid), with light through the smoke and clearer notes. An exact pressure solve made it creamy ("melted ice cream"). The thick version lives on as **Liquid Paint** with its three best currents: Pour, Ribbons, Whirlpool.
+- **Smooth lines:** straight lines between the 64 pitches showed as corners. `trailRound` (cubic B-spline) in `lib/hear.ts` is for anything whose shape the music bends. Wave, Light Fall and Contours use it. Contours also has its own round noise, because plain value noise puts a corner in every line that crosses its grid.
+- **Night Drive:** a new low, wide car with a full light bar, dark diffuser and two pipes. About twice as fast, the car ahead is closer and drifts in its lane, longer light streaks. Buildings right beside the road are dimmer, so bright shop fronts don't blink as they pass (flash 4 to 6 downtown, under 2 elsewhere).
+- **Binary:** the suns are light now, not textured balls, and the line grid of space is gone. **Warp** opens on a plain Starfield on black. **Caustics:** rings mostly bend the picture and are hardly drawn. **Wisp** has a Width slider. **Voyage's** boat sits in the water, **Solstice's** horizon reaches both edges, **Bounce** ripples less.
+- **Out:** Mandala, Binary's Embrace, Hallway's Doors, Orbits' Nested Moons (a guess from "the best ones one" in the voice note), Sunflower's Succulent and Cone.
+- **Gallery** opens at the artwork you are looking at. Fractal and Sunflower moved to Form.
+- **Checked:** films with several songs, 1:1 cuts of the line artworks, sliders of the 15 changed pieces at both ends, phone size, pause, hard hits and a resolution drop on a selection, gallery on desktop and phone, a tour of all 55, and the build. No errors.
+
 ## Round 16 · Logo and Stefan's own songs (2026-12-30)
 - **Logo:** a jellyfish drawn in `src/ui/icons.ts` (`logoGlyph`). In the bar, `App.onFrame` pushes its four threads on every onset (each a little later than the one before) and floats it up when the music gets louder. In the veil and the welcome card, CSS sways it.
 - **Demo music:** Bach stays first and default. The other demos are now 14 songs by Kyanite11 (Stefan), made with Suno, in their order. Data in `DEMOS` (`src/audio/engine.ts`): title, artist, length.

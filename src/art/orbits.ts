@@ -143,9 +143,9 @@ export const orbits: ArtworkDef = {
   roles: ['Field', 'Second field', 'Disc', 'Light line', 'Ink line'],
   tint: 2,
   controls: [
-    { id: 'form', label: 'Composition', hint: 'Poster layout', min: 0, max: 3, step: 1, default: 0, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
+    { id: 'form', label: 'Composition', hint: 'Poster layout', min: 0, max: 2, step: 1, default: 0, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
     { id: 'reach', label: 'Reach', hint: 'How far the lines go when their notes play', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'count', label: 'Lines', hint: 'How many lines or circles the picture is made of', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'count', label: 'Lines', hint: 'How many lines the picture is made of', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'size', label: 'Scale', hint: 'Size of the figure', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'border', label: 'Border', hint: 'Width of the paper around the picture', min: 0, max: 1, step: 0.01, default: 0 },
   ],
@@ -156,6 +156,5 @@ export const orbits: ArtworkDef = {
     { name: 'Deco Print', params: { form: 0 }, palette: 'deco' },
     { name: 'Two Suns', params: { form: 1 }, palette: 'dusk' },
     { name: 'Cardioid', params: { form: 2 }, palette: 'mars' },
-    { name: 'Nested Moons', params: { form: 3 }, palette: 'swiss' },
   ],
 };
