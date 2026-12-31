@@ -14,9 +14,9 @@ const MAX = 3600;
 
 const palettes: Palette[] = [
   // background, root, tip, light inside, light inside (treble), rim light
+  { id: 'aura', name: 'Kyanite', colors: ['#0c1419', '#c4dbe2', '#3aa0c8', '#ffc890', '#9ff0ff', '#c79cff'], dark: true },
   { id: 'amethyst', name: 'Amethyst', colors: ['#130f1a', '#bfb0dc', '#5f2bb8', '#ffb070', '#ffc9b8', '#8fa8ff'], dark: true },
   { id: 'citrine', name: 'Smoky citrine', colors: ['#17110c', '#d8c4a4', '#b8691c', '#ff9c42', '#ffd08a', '#9fb4c8'], dark: true },
-  { id: 'aura', name: 'Aqua aura', colors: ['#0c1419', '#c4dbe2', '#3aa0c8', '#ffc890', '#9ff0ff', '#c79cff'], dark: true },
   { id: 'rose', name: 'Rose quartz', colors: ['#1b1115', '#ecd2d0', '#e08a9a', '#ffb888', '#ffd0dc', '#a8b4e8'], dark: true },
   { id: 'tourmaline', name: 'Tourmaline', colors: ['#0e1512', '#3fa06e', '#d8508a', '#ffc27a', '#ff9ab8', '#8fe0c8'], dark: true },
   { id: 'clear', name: 'Clear quartz', colors: ['#1a130d', '#dcd2c4', '#dfe0dc', '#ffa650', '#ffe0b0', '#a8c4e0'], dark: true },
@@ -467,9 +467,9 @@ export const crystals: ArtworkDef = {
   drift: 0.4,
   draggable: true,
   variants: [
-    { name: 'Little Planet', params: { form: 0 }, palette: 'amethyst' },
+    { name: 'Little Planet', params: { form: 0 }, palette: 'aura' },
     { name: 'Geode', params: { form: 1 }, palette: 'citrine' },
-    { name: 'Cave', params: { form: 2 }, palette: 'aura' },
+    { name: 'Cave', params: { form: 2 }, palette: 'amethyst' },
     { name: 'Point', params: { form: 3, tilt: 0.25 }, palette: 'clear' },
     { name: 'Crown', params: { form: 4 }, palette: 'tourmaline' },
     { name: 'Snowflake', params: { form: 5 }, palette: 'aura' },

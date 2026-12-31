@@ -18,7 +18,7 @@ const SHOCKS = 8;
 const palettes: Palette[] = [
   // background, ball 1, ball 2, ball 3
   { id: 'paper', name: 'Night print', colors: ['#0d0c0b', '#f1e4c8', '#ff7a4a', '#8fd0ff'], dark: true },
-  { id: 'deco', name: 'Deco', colors: ['#1a2633', '#f4d58c', '#e4482d', '#f3ecdd'], dark: true },
+  { id: 'deco', name: 'Harbor', colors: ['#1a2633', '#f4d58c', '#e4482d', '#f3ecdd'], dark: true },
   { id: 'mint', name: 'Mint', colors: ['#05100d', '#9ff5d2', '#e8fff6', '#4fc7a8'], dark: true },
   { id: 'rose', name: 'Rose', colors: ['#0d080b', '#ffb3c7', '#ffd9a8', '#c79bff'], dark: true },
   { id: 'dusk', name: 'Dusk', colors: ['#0b0a12', '#8f9dff', '#ffb48c', '#e6dcff'], dark: true },
@@ -226,10 +226,10 @@ export const bounce: ArtworkDef = {
   tint: 1,
   controls: [
     { id: 'count', label: 'Balls', hint: 'How many spheres share the music', min: 1, max: MAXB, step: 1, default: 2, format: (v) => String(Math.round(v)) },
-    { id: 'size', label: 'Size', hint: 'Size of the spheres', min: 0, max: 1, step: 0.01, default: 0.45 },
+    { id: 'size', label: 'Size', hint: 'Size of the spheres', min: 0, max: 1, step: 0.01, default: 0.2 },
     { id: 'reach', label: 'Reach', hint: 'How far a note pushes its ring outward', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'speed', label: 'Speed', hint: 'How fast they travel', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'impact', label: 'Ripples', hint: 'Size of the rings that leave a knock', min: 0, max: 1, step: 0.01, default: 0.16 },
+    { id: 'impact', label: 'Ripples', hint: 'Size of the rings that leave a knock', min: 0, max: 1, step: 0.01, default: 0.05 },
     { id: 'trail', label: 'Trail', hint: 'How long the light of their path lingers', min: 0, max: 1, step: 0.01, default: 0.25 },
     { id: 'zoom', label: 'Zoom', hint: 'Closer or further from the spheres', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
   ],
@@ -238,9 +238,9 @@ export const bounce: ArtworkDef = {
   create: (ctx) => new Bounce(ctx),
   drift: 0.4,
   variants: [
-    { name: 'Colliding Pair', params: { count: 2, size: 0.45, speed: 0.5, impact: 0.16, trail: 0.15 }, palette: 'paper' },
-    { name: 'Solo Globe', params: { count: 1, size: 0.75, speed: 0.4, impact: 0.18, trail: 0.15, reach: 0.65 }, palette: 'mint' },
-    { name: 'Ricochet Trio', params: { count: 3, size: 0.45, speed: 0.75, impact: 0.26, trail: 0.4 }, palette: 'deco' },
-    { name: 'Long Exposure', params: { count: 2, size: 0.4, speed: 0.5, impact: 0.12, trail: 0.95 }, palette: 'rose' },
+    { name: 'Colliding Pair', params: { count: 2, size: 0.2, speed: 0.5, impact: 0.05, trail: 0.15 }, palette: 'paper' },
+    { name: 'Solo Globe', params: { count: 1, size: 0.75, speed: 0.4, impact: 0.08, trail: 0.15, reach: 0.65 }, palette: 'mint' },
+    { name: 'Ricochet Trio', params: { count: 3, size: 0.24, speed: 0.75, impact: 0.08, trail: 0.4 }, palette: 'deco' },
+    { name: 'Long Exposure', params: { count: 2, size: 0.2, speed: 0.5, impact: 0.05, trail: 0.95 }, palette: 'rose' },
   ],
 };

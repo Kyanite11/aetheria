@@ -16,7 +16,7 @@ import { Past, Print, legible, mixc, slot, type RGB } from './lib/print';
 const palettes: Palette[] = [
   // paper, field, sun, ink, accent
   { id: 'kyoto', name: 'Kyoto print', colors: ['#efe6d5', '#1d2d3d', '#e44d2e', '#171615', '#e8b64c'] },
-  { id: 'bauhaus', name: 'Bauhaus', colors: ['#f2ece0', '#233a5c', '#d93c26', '#181818', '#eab838'] },
+  { id: 'bauhaus', name: 'Primary', colors: ['#f2ece0', '#233a5c', '#d93c26', '#181818', '#eab838'] },
   { id: 'midnight', name: 'Midnight litho', colors: ['#141722', '#25314a', '#f0744a', '#efe7d6', '#72c8b8'], dark: true },
   { id: 'matcha', name: 'Matcha', colors: ['#eee8d8', '#2f4538', '#d96b38', '#1b201c', '#d8b464'] },
   { id: 'persimmon', name: 'Persimmon', colors: ['#e8873c', '#6d2430', '#fbe9c6', '#2a1320', '#f6c66a'] },

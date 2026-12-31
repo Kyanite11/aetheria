@@ -45,14 +45,14 @@ Ask the user before adding any dependency. Run it with `npm run dev`; build with
 The user considers Aetheria finished for the portfolio. Favour fixes over features. `CASE-STUDY.md` holds the portfolio and résumé material. Before relying on it in public, test phones, Safari and a low-end laptop (not done).
 
 ## Current state (end of round 17)
-- There are **55 active artworks** in nine groups (319 variants, 321 palettes, 350 visible controls):
+- There are **55 active artworks** in nine groups (319 variants, 321 palettes, 347 visible controls):
   - Flow 8: fluid, paint, silk, lightfall, kaleido, attractor, cymatics, embers
   - Living Light 3: medusa, comb, sparkle
   - Line 11: harmonics, loom, currents, wisp, strings, slipstream, wave, ridges, contours, mesh, scope
   - Cosmos 6: tunnel, rings, singularity, binary, corona, warp
-  - Form 9: orb, crystals, julia, iris, lava, ferrofluid, phyllo, bounce, hallway
+  - Form 8: orb, crystals, julia, iris, lava, ferrofluid, bounce, hallway
   - Painterly 5: impression, nocturne, marble, watercolor, sumi
-  - Poster 5: slinky, deco, solstice, orbits, lattice
+  - Poster 6: slinky, deco, solstice, orbits, lattice, phyllo
   - Landscape 5: horizon, aurora, caustics, nightdrive, lanterns
   - Meters 3: spectrum, vinyl, studio
 - Ids that differ from their file: `mesh` is meshgrid.ts, `ridges` is waterfall.ts. Names that differ from their id: Jellyfish `medusa`, Soap Film `iris`, Sunflower `phyllo`, Fractal `julia`, Turntable `vinyl`, Voyage `deco`.
@@ -178,7 +178,7 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
 2. Optional later: one more painterly piece, only if it can be really good.
 
 ## Latest session
-- **2026-12-31 · Claude Code (Opus 5.6) · Round 17, WAITING FOR STEFAN'S OK:** nearly every artwork rebuilt or polished, 13 new ones, Rain gone. Stefan looked at it and sent a long list; that second pass is done too (see NIGHT-LOG, "Second pass"). **HARD RULE from Stefan: nothing of this goes to GitHub or the website before they have seen it and said yes.** Everything is committed locally on the branch `round-17-artworks`. Details in NIGHT-LOG.md. To look at it: `npm run dev` on that branch; stills of before and now: `.snaps/show/index.html` (git-ignored). **After the yes:** merge into `main`, push, refresh the site copy (`node tools/lab/aetheria.mjs` in stefantilke-site), update the counts in the public case study (43/229/191/163 there), then remove the worktrees in `.claude/worktrees` and the local `r17/*` branches.
+- **2026-12-31 · Claude Code (Opus 5.6) · Round 17, WAITING FOR STEFAN'S OK:** nearly every artwork rebuilt or polished, 13 new ones, Rain gone. Stefan looked at it and sent a long list; that second pass is done too, and so is a third one (see NIGHT-LOG, "Second pass" and "Third pass"). The public case study waits until Stefan says everything looks good. **HARD RULE from Stefan: nothing of this goes to GitHub or the website before they have seen it and said yes.** Everything is committed locally on the branch `round-17-artworks`. Details in NIGHT-LOG.md. To look at it: `npm run dev` on that branch; stills of before and now: `.snaps/show/index.html` (git-ignored). **After the yes:** merge into `main`, push, refresh the site copy (`node tools/lab/aetheria.mjs` in stefantilke-site), update the counts in the public case study (43/229/191/163 there), then remove the worktrees in `.claude/worktrees` and the local `r17/*` branches.
 - **2026-12-30 · Claude Code (Opus 5.6):** Round 16. The logo is a jellyfish whose threads sway with the music. The demo music is Bach plus 14 of Stefan's own songs (made with Suno) in a list that scrolls. Tooltips no longer pop up after the pointer has left. The clips on stefantilke.com were recorded again. Later that day: no more shadow or glow behind the interface text, and the song list has a slim scroll bar and a count. Gallery previews dissolve straight into each other (`queued` and `from` in `src/core/stage.ts`), so the kept artwork no longer flashes up in between. Next: Stefan has ideas for more artworks.
 
 <!-- Next agent: replace the line above with your own entry (date · tool/model · what you did · what's next), and push the previous one into the history below. -->

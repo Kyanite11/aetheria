@@ -353,7 +353,7 @@ class NightDrive implements ArtworkInstance {
 
   // ---------------------------------------------------------------- traffic
   private drive(f: Frame, d: SceneDef, k: number, c: number[][], far: number) {
-    const tr = f.params.traffic ?? 0.6, streak = f.params.streaks ?? 0.45, ribbons = (f.params.lapse ?? 0) > 0.5, dt = f.dt * f.motion;
+    const tr = f.params.traffic ?? 0.6, streak = f.params.streaks ?? 0.25, ribbons = (f.params.lapse ?? 0) > 0.5, dt = f.dt * f.motion;
     if (this.trafficFor !== k) {
       this.trafficFor = k; this.ours = []; this.theirs = [];
       for (let i = 0; i < 8; i++) this.ours.push({ s: 40 + i * far / 8 + rnd(i, 1) * 30, lane: d.lanes === 2 ? 1.9 : 5.4, v: 0, seed: rnd(i, 2) });
@@ -610,7 +610,7 @@ export const nightdrive: ArtworkDef = {
     { id: 'speed', label: 'Speed', hint: 'How fast you drive', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'traffic', label: 'Traffic', hint: 'How many other cars are out', min: 0, max: 1, step: 0.01, default: 0.6, when: (p) => (p.lapse ?? 0) < 0.5 },
     { id: 'wet', label: 'Wet road', hint: 'From dry asphalt to a mirror after rain', min: 0, max: 1, step: 0.01, default: 0.7 },
-    { id: 'streaks', label: 'Light streaks', hint: 'How long the car lights smear, like a slow shutter', min: 0, max: 1, step: 0.01, default: 0.45, when: (p) => (p.lapse ?? 0) < 0.5 },
+    { id: 'streaks', label: 'Light streaks', hint: 'How long the car lights smear, like a slow shutter', min: 0, max: 1, step: 0.01, default: 0.25, when: (p) => (p.lapse ?? 0) < 0.5 },
     { id: 'rain', label: 'Rain on glass', hint: 'Look through a wet windshield. Struck notes land as drops, low on the left and high on the right', min: 0, max: 1, step: 0.01, default: 0 },
     { id: 'bends', label: 'Curves', hint: 'How much the road winds', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
     { id: 'height', label: 'Height', hint: 'From the driver’s seat to a camera above the road', min: 0, max: 1, step: 0.01, default: 0.25, group: 'camera' },

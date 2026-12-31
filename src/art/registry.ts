@@ -67,11 +67,11 @@ export const ARTWORKS: ArtworkDef[] = [
   // Cosmos
   tunnel, rings, singularity, binary, corona, warp,
   // Form
-  orb, crystals, julia, iris, lava, ferrofluid, phyllo, bounce, hallway,
+  orb, crystals, julia, iris, lava, ferrofluid, bounce, hallway,
   // Painterly
   impression, nocturne, marble, watercolor, sumi,
   // Poster
-  slinky, deco, solstice, orbits, lattice,
+  slinky, deco, solstice, orbits, lattice, phyllo,
   // Landscape
   horizon, aurora, caustics, nightdrive, lanterns,
   // Meters

@@ -7,7 +7,7 @@
 
 import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
-import { paperGlsl, blendAlpha, blendOff } from './lib/gfx';
+import { blendAlpha, blendOff } from './lib/gfx';
 import { Rng, noise1 } from '../lib/rng';
 import { env } from '../audio/features';
 
@@ -250,14 +250,10 @@ void main() {
   fragColor = vec4(col, a * uAlpha);
 }`;
 
-const SHOW = PRELUDE + paperGlsl(2) + `
+const SHOW = PRELUDE + `
 uniform sampler2D uAcc;
-uniform float uPx;
 void main() {
   vec3 c = texture(uAcc, vUv).rgb;
-  vec2 q = gl_FragCoord.xy / uPx;
-  vec3 canvas = paperTex(q, 2.0);
-  c *= 0.965 + 0.06 * canvas.r;
   fragColor = vec4(c, 1.0);
 }`;
 
@@ -274,7 +270,7 @@ class Impression implements ArtworkInstance {
   private pStroke: Program;
   private pShow: Program;
   private vao: WebGLVertexArrayObject;
-  private w = 0; private h = 0; private px = 1;
+  private w = 0; private h = 0;
   private pal = palettes[0];
   private rng = new Rng();
   private warm = 0.5;
@@ -293,7 +289,7 @@ class Impression implements ArtworkInstance {
     this.pShow = ctx.program('impression.show', SHOW);
     this.vao = ctx.gl.createVertexArray()!;
   }
-  resize(w: number, h: number, pxPerCss: number) {
+  resize(w: number, h: number) {
     if (w === this.w && h === this.h) return;
     const gl = this.ctx.gl;
     const old = this.acc;
@@ -307,7 +303,7 @@ class Impression implements ArtworkInstance {
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
       old.dispose();
     } else this.primed = 0;
-    this.w = w; this.h = h; this.px = pxPerCss;
+    this.w = w; this.h = h;
   }
   setPalette(p: Palette) { this.pal = p; }
   private strokes(f: Frame, sceneId: number, count: number, size: number, alpha: number, focus?: [number, number, number]) {
@@ -386,7 +382,7 @@ class Impression implements ArtworkInstance {
     this.strokes(f, sceneId, 125 * area * pace * detail, 0.016 * ss, 0.9);
     if (a.bigMoment) this.strokes(f, sceneId, 900 * area, 0.022 * ss, 0.85);
     blendOff(gl);
-    this.pShow.use().tex('uAcc', this.acc.tex).f('uPx', this.px);
+    this.pShow.use().tex('uAcc', this.acc.tex);
     blit(gl, out);
   }
   dispose() { this.acc?.dispose(); this.ctx.gl.deleteVertexArray(this.vao); }

@@ -1,7 +1,7 @@
 // Orbits — deco posters of curve stitching on lib/print: straight lines whose
 // ends run round circles, so that together they draw a curve. Every line is a
 // pitch; louder ones are bolder and reach further. Four layouts:
-//   Deco Print    split field, disc, three orbits, two stitched crescents
+//   Conjunction   split field, disc, three orbits, two stitched crescents
 //   Two Suns      threads strung between a large and a small disc
 //   Cardioid      chords of one circle that fold into a heart, then into petals
 //   Nested Moons  circles inside circles; the bass travels in through them
@@ -14,10 +14,10 @@ import { env } from '../audio/features';
 
 const palettes: Palette[] = [
   // field A, field B, disc, light line, ink line
-  { id: 'deco', name: 'Deco', colors: ['#2e4a63', '#e2c89c', '#e4482d', '#f6ecda', '#1e2a36'] },
+  { id: 'deco', name: 'Night Sail', colors: ['#2e4a63', '#e2c89c', '#e4482d', '#f6ecda', '#1e2a36'] },
   { id: 'dusk', name: 'Dusk', colors: ['#3a3647', '#f1d58c', '#f39a1f', '#f3e9d6', '#262331'], dark: true },
   { id: 'mars', name: 'Mars', colors: ['#1d1e21', '#c4552f', '#e8d6a8', '#f2e6cc', '#141416'], dark: true },
-  { id: 'swiss', name: 'Swiss', colors: ['#c93a1a', '#efe6d4', '#1c1b1a', '#fbf4e6', '#1c1b1a'] },
+  { id: 'swiss', name: 'Signal', colors: ['#c93a1a', '#efe6d4', '#1c1b1a', '#fbf4e6', '#1c1b1a'] },
   { id: 'pine', name: 'Pine', colors: ['#1f4a43', '#d9d5b4', '#e8a13a', '#f5eed8', '#12302c'] },
   { id: 'wine', name: 'Wine', colors: ['#571f2f', '#e9b98f', '#f3dfb8', '#fbeedb', '#2a0f1a'], dark: true },
 ];
@@ -133,12 +133,12 @@ class Orbits implements ArtworkInstance {
   dispose() { this.p.dispose(); }
 }
 
-const FORMS = ['Deco Print', 'Two Suns', 'Cardioid', 'Nested Moons'];
+const FORMS = ['Conjunction', 'Two Suns', 'Cardioid', 'Nested Moons'];
 export const orbits: ArtworkDef = {
   id: 'orbits',
   name: 'Orbits',
   collection: 'Poster',
-  blurb: 'Deco posters drawn with straight lines that add up to curves. Every line is a pitch and reaches further as it plays, and the planets run with the bass, the middle and the treble.',
+  blurb: 'Planets drawn with straight lines that add up to curves. Every line is a pitch and reaches further as it plays, and they run with the bass, the middle and the treble.',
   palettes,
   roles: ['Field', 'Second field', 'Disc', 'Light line', 'Ink line'],
   tint: 2,
@@ -153,7 +153,7 @@ export const orbits: ArtworkDef = {
   ambientFps: 30,
   create: (ctx) => new Orbits(ctx),
   variants: [
-    { name: 'Deco Print', params: { form: 0 }, palette: 'deco' },
+    { name: 'Conjunction', params: { form: 0 }, palette: 'deco' },
     { name: 'Two Suns', params: { form: 1 }, palette: 'dusk' },
     { name: 'Cardioid', params: { form: 2 }, palette: 'mars' },
   ],

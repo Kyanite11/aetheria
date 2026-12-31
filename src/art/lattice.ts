@@ -11,7 +11,7 @@ import { Print, TAU, clamp01, ease, legible, mixc } from './lib/print';
 const palettes: Palette[] = [
   // background, disc, lattice, orbit lines
   { id: 'dusk', name: 'Dusk', colors: ['#3a3647', '#f39a1f', '#f3e9d6', '#f3e9d6'], dark: true },
-  { id: 'deco', name: 'Deco', colors: ['#e9dcc0', '#d4482d', '#1e2a36', '#1e2a36'] },
+  { id: 'deco', name: 'Brick', colors: ['#e9dcc0', '#d4482d', '#1e2a36', '#1e2a36'] },
   { id: 'navy', name: 'Navy', colors: ['#16233a', '#f2c14e', '#f4ecdc', '#f2c14e'], dark: true },
   { id: 'rose', name: 'Rose', colors: ['#2a1a22', '#e86a7a', '#ffe8d6', '#ffe8d6'], dark: true },
   { id: 'brick', name: 'Brick', colors: ['#c4472b', '#f0b548', '#fbeed8', '#fbeed8'] },

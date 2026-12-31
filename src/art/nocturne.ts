@@ -15,7 +15,7 @@
 
 import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
-import { paperGlsl, blendAlpha, blendOff } from './lib/gfx';
+import { blendAlpha, blendOff } from './lib/gfx';
 import { Rng } from '../lib/rng';
 import { env, SPEC_N } from '../audio/features';
 
@@ -224,13 +224,10 @@ void main() {
   fragColor = vec4(col, a * uAlpha);
 }`;
 
-const SHOW = PRELUDE + paperGlsl(2) + `
+const SHOW = PRELUDE + `
 uniform sampler2D uAcc;
-uniform float uPx;
 void main() {
   vec3 c = texture(uAcc, vUv).rgb;
-  vec3 canvas = paperTex(gl_FragCoord.xy / uPx, 2.0);
-  c *= 0.96 + 0.07 * canvas.r;
   fragColor = vec4(c, 1.0);
 }`;
 
@@ -247,7 +244,7 @@ class Nocturne implements ArtworkInstance {
   private pStroke: Program;
   private pShow: Program;
   private vao: WebGLVertexArrayObject;
-  private w = 0; private h = 0; private px = 1;
+  private w = 0; private h = 0;
   private pal = palettes[0];
   private rng = new Rng();
   private primed = 0;
@@ -265,7 +262,7 @@ class Nocturne implements ArtworkInstance {
     this.pShow = ctx.program('nocturne.show', SHOW);
     this.vao = ctx.gl.createVertexArray()!;
   }
-  resize(w: number, h: number, pxPerCss: number) {
+  resize(w: number, h: number) {
     if (w === this.w && h === this.h) return;
     const gl = this.ctx.gl;
     const old = this.acc;
@@ -279,7 +276,7 @@ class Nocturne implements ArtworkInstance {
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
       old.dispose();
     } else this.primed = 0;
-    this.w = w; this.h = h; this.px = pxPerCss;
+    this.w = w; this.h = h;
   }
   // (called every frame while palettes glide: never restart the underpainting here)
   setPalette(p: Palette) { this.pal = p; }
@@ -373,7 +370,7 @@ class Nocturne implements ArtworkInstance {
     }
     if (a.bigMoment) this.strokes(f, scene, 500 * A, 0.02 * ss, 0.6);
     blendOff(gl);
-    this.pShow.use().tex('uAcc', this.acc.tex).f('uPx', this.px);
+    this.pShow.use().tex('uAcc', this.acc.tex);
     blit(gl, out);
   }
   dispose() { this.acc?.dispose(); this.ctx.gl.deleteVertexArray(this.vao); }

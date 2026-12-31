@@ -22,7 +22,7 @@ const palettes: Palette[] = [
   { id: 'midnight', name: 'Midnight', colors: ['#17233f', '#0e182c', '#ee6a40', '#f3bc5a', '#090f1c', '#f5ead2'], dark: true },
   { id: 'dusk', name: 'Dusk', colors: ['#e9a24c', '#7c2f33', '#f9e3b4', '#cf4f33', '#2b1623', '#fdf0d2'] },
   { id: 'teal', name: 'Lagoon', colors: ['#c9dccb', '#1f6e68', '#f2a531', '#e0603c', '#11302f', '#f8f1dd'] },
-  { id: 'swiss', name: 'Swiss', colors: ['#d8351f', '#1b1a1a', '#f5eddc', '#f1b63f', '#161515', '#f8f2e4'] },
+  { id: 'swiss', name: 'Signal', colors: ['#d8351f', '#1b1a1a', '#f5eddc', '#f1b63f', '#161515', '#f8f2e4'] },
   { id: 'rose', name: 'Rosewood', colors: ['#4a2033', '#2a1220', '#f0866a', '#f4c58f', '#1a0b15', '#fbead6'], dark: true },
 ];
 

@@ -10,6 +10,20 @@ Stefan went through every artwork and asked for a version to look at before anyt
 - **Checked:** every variant filmed with funk, a selection with the other songs, every default at phone size, paused music, a drop in resolution on the pieces that build up over time, hard hits, all sliders at both ends, the gallery on desktop and phone, and a tour with Evolve on and broken saved settings. No errors. First load of the heaviest ones takes about a second (Singularity, Jellyfish, Crystals, Embers).
 - **Not tested:** a phone you can hold, Safari, a weak laptop.
 
+
+### Third pass (2026-12-31)
+- Fluid: the per-step sharpening of the dye is gone. It broke into stripes after about 30 seconds, so fluids are now tested with 40 second runs.
+- Wave: a distance to a line may only be interpolated if it is linear across the quad. Height and slope are passed apart. The saw teeth are gone.
+- Wisp: all threads end in one point.
+- Ridges: Mirror Lake's shore closes, its reflection is solid. Small Planet has no crease and a clean pole. Hills begin with a soft foot (`above()`).
+- Night Drive: new car mesh (`carMesh`, 9 parts) with arches, tires, spoked rims that turn (slower than life, or they would flicker), glass you can see through, mirrors, lit by our own headlights. Half again as fast. The dotted black lines on the road were NaN pixels from `pow` of a negative number at the end of the light streaks: with multisampling a varying can run past its end value, so always clamp before `pow`.
+- Singularity: the default is the hole alone. Tidal Feast has a new star and stream, Quasar Jet has new jets.
+- Tunnel: a corner always falls on a point, spokes start on the ring, the inner wave closes.
+- Impression and Nocturne: no canvas texture (it had been there since the first version).
+- Sunflower: flat prints only (Seeds, Dahlia, Sunflower, Diamonds), now in the Poster group. No 3D, no shadows.
+- Bounce: balls 0.20, ripples 0.05. Crystals start on Kyanite (was Aqua aura). No art style is named in the app.
+- Checked: build, all 55 open without errors, sliders of 8 at both ends, phone size, silence, hits and drops on a selection. Night Drive Downtown still has the highest flash number, 2.5 to 5.7. Not tested: a real phone, Safari, a slow laptop.
+
 ### Second pass, after Stefan looked at it (2026-12-31)
 - **Fluid** is the original again (loose pressure, strong curls, fine grid), with light through the smoke and clearer notes. An exact pressure solve made it creamy ("melted ice cream"). The thick version lives on as **Liquid Paint** with its three best currents: Pour, Ribbons, Whirlpool.
 - **Smooth lines:** straight lines between the 64 pitches showed as corners. `trailRound` (cubic B-spline) in `lib/hear.ts` is for anything whose shape the music bends. Wave, Light Fall and Contours use it. Contours also has its own round noise, because plain value noise puts a corner in every line that crosses its grid.
