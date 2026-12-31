@@ -81,7 +81,7 @@ class Weave {
 // ---------------------------------------------------------------- the cloth
 const POS = PRELUDE + `
 uniform sampler2D uMus;
-uniform float uHead, uT, uAmp, uBillow, uSpan, uLag, uWidth;
+uniform float uHead, uT, uAmp, uBillow, uSpan, uLag, uHalf;
 uniform int uForm;
 uniform vec3 uGrid;   // points along, points across, sheets
 const float TAU = 6.2831853;
@@ -102,11 +102,13 @@ void main() {
   float sheet = floor(ip.y / uGrid.y), n = sheet / max(uGrid.z - 1.0, 1.0);
   float u = ip.x / (uGrid.x - 1.0), v = (ip.y - sheet * uGrid.y) / (uGrid.y - 1.0);
   float T = uT;
+  // hung cloth runs on far past the picture, with most of its points where we look
+  float e = 2.0 * u - 1.0, L = uHalf * e * (0.45 + 0.55 * e * e);
   vec3 p = vec3(0.0); float glow = 0.0, pitch = u;
   if (uForm == 0) {
     // one wide veil: threads run left to right, pitch along them, folds roll through from the near hem to the far one.
     // A second, thinner layer hangs behind it and only follows the bass.
-    float X = (u - 0.5) * 2.5 * uSpan, w = (v - 0.5) * mix(2.1, 2.5, sheet);
+    float X = L, w = (v - 0.5) * mix(2.1, 2.5, sheet);
     pitch = 0.5 + 0.5 * X / (uSpan * 0.95);
     float ago = v * uLag + sheet * 0.5, S = sheet * 2.3;
     vec4 m = mus(pitch, ago);
@@ -123,9 +125,9 @@ void main() {
     glow = played(m) * mix(1.0, 0.3, v) * (1.0 - 0.7 * sheet);
   } else if (uForm == 1) {
     // five ribbons, one per register, crossing in depth; notes run along each like a wave along a rope
-    float X = (u - 0.5) * 2.6 * uSpan, k = sheet, w = (v - 0.5) * mix(1.0, 0.42, n);
+    float X = L, on = clamp(0.5 + X / (2.6 * uSpan), 0.0, 1.6), k = sheet, w = (v - 0.5) * mix(1.0, 0.42, n);
     pitch = (k + v) / uGrid.z;
-    vec4 m = mus(pitch, u * uLag);
+    vec4 m = mus(pitch, on * uLag);
     float ph = k * 1.7;
     float a = 0.3 + 0.95 * sin(0.7 * X + ph + 0.21 * T) + 0.5 * sin(1.3 * X - ph * 1.3 - 0.26 * T);
     float y = (n - 0.5) * 1.0 - 0.12 + 0.40 * sin(0.62 * X + ph * 1.9 + 0.13 * T) * (0.6 + 0.6 * uBillow) + 0.13 * sin(1.5 * X - 0.3 * T + ph) * uBillow;
@@ -135,10 +137,10 @@ void main() {
     float lift = mix(m.r, m.b, 0.5) * uAmp * mix(1.25, 1.0, n);
     vec2 zy = vec2(z, y) + d * w + q * off + vec2(0.25, 0.85) * lift;
     p = vec3(X, zy.y - 0.1, zy.x);
-    glow = played(m) * (1.0 - 0.45 * u);
+    glow = played(m) * (1.0 - 0.45 * min(on, 1.0));
   } else if (uForm == 2) {
     // a curtain: threads hang down, pitch from left to right; a note gathers the cloth at the rail and the fold falls to the hem
-    float X = (u - 0.5) * 2.5 * uSpan;
+    float X = L;
     pitch = 0.5 + 0.5 * X / (uSpan * 0.95);
     vec4 m = mus(pitch, v * uLag * 0.62);
     float hang = 0.25 + 0.75 * v, sway = 0.10 * sin(0.9 * X + 0.4 * T - v * 2.0) + 0.05 * sin(2.1 * X - 0.5 * T - v * 3.0);
@@ -182,9 +184,9 @@ void main() {
     glow = played(m) * (0.35 + 0.65 * v);
   } else {
     // a twisted cord that comes apart into single strands, one pitch each: low at the bottom, high at the top
-    float X = (u - 0.5) * 2.6 * uSpan, g = smoothstep(0.10, 0.95, u + 0.05 * sin(0.2 * T)), q = v - 0.5;
+    float X = L, on = clamp(0.5 + X / (2.6 * uSpan), 0.0, 1.6), g = smoothstep(0.10, 0.95, on + 0.05 * sin(0.2 * T)), q = v - 0.5;
     pitch = v;
-    vec4 m = mus(v, u * uLag * 0.8);
+    vec4 m = mus(v, on * uLag * 0.8);
     float a = v * TAU * 5.0 + X * 2.4 - 0.35 * T, R = 0.10 * (0.55 + 0.45 * sin(v * 40.0));
     vec3 cord = vec3(X, 0.12 * sin(0.9 * X + 0.3 * T) - 0.1 + R * cos(a), R * sin(a));
     float b = q * 3.0 + 0.9 * X + 0.25 * T;
@@ -241,13 +243,14 @@ void main() {
   float pitch = vInfo.x, glow = vInfo.y;
   vec3 c = pitch < 0.5 ? mix(uLow, uMid, smoothstep(0.0, 1.0, pitch * 2.0)) : mix(uMid, uHigh, smoothstep(0.0, 1.0, pitch * 2.0 - 1.0));
   // threads, fading to their average before they get finer than the pixels
-  float s = (uAlong > 0.5 ? vC.x : vC.y) * uCount, w = fwidth(s), id = floor(s + 0.5);
+  float e0 = 2.0 * vC.x - 1.0, along = uEndFade > 0.5 ? 0.5 + 0.5 * e0 * (0.45 + 0.55 * e0 * e0) : vC.x;
+  float s = (uAlong > 0.5 ? along : vC.y) * uCount, w = fwidth(s), id = floor(s + 0.5);
   float rnd = fract(sin(id * 12.9898 + vInfo.z * 7.1) * 43758.5453), fine = 1.0 - smoothstep(0.2, 0.48, w);
   float line = 0.5 + 0.5 * cos(s * 6.2831853);
   line = mix(1.0, line * line * 2.667 * (0.55 + 0.9 * rnd), fine);
   float weave = mix(1.0, line, uThreads);
   // glints that run along single threads with the high notes
-  float run = uAlong > 0.5 ? vC.y * 1.3 : vC.x * 2.6;
+  float run = uAlong > 0.5 ? vC.y * 1.3 : along * (uEndFade > 0.5 ? 7.0 : 2.6);
   float sh = uShimmer * smoothstep(0.3, 0.9, pitch) * pow(0.5 + 0.5 * sin(run * 6.2831853 + rnd * 40.0 - uT * (1.6 + rnd)), 14.0) * mix(0.12, line, fine);
   // colour stays in the shadows and the light only touches the folds
   vec3 lit = c * 1.25 + uLit * 0.10, hot = mix(c * 1.6, uLit, 0.35);
@@ -261,7 +264,8 @@ void main() {
   float e3 = (edge - 0.045) / 0.022; col += lit * exp(-e3 * e3) * (0.10 + 0.25 * uRim + 0.5 * glow);
   if (uAlong > 0.5 && uRim < 0.5) hem *= mix(0.16, 1.0, smoothstep(0.0, 0.85, vC.y)); // light gathers toward the floor
   if (uRim > 0.5) hem *= mix(0.25, 1.0, smoothstep(0.05, 0.6, vC.y));
-  float ends = mix(1.0, smoothstep(0.0, 0.10, min(vC.x, 1.0 - vC.x)), uEndFade);
+  // the ends thin out into the dark, and so does cloth that passes close by the eye
+  float ends = mix(1.0, smoothstep(0.02, 0.34, 1.0 - abs(e0)) * smoothstep(0.35, 1.5, dist), uEndFade);
   float far = exp(-max(dist - uHaze, 0.0) * 0.35);
   float a = hem * ends * far;
   float cover = mix(0.55, 0.07, uSheer) * uCover * min(dens * 0.45, 1.6);
@@ -278,7 +282,8 @@ uniform ivec3 uSize;
 uniform vec2 uRes;
 uniform vec3 uEye;
 uniform float uThick;
-out vec3 vInfo; out float vSide; out float vAlong; out float vPxHalf;
+uniform float uReach;
+out vec3 vInfo; out float vSide; out float vAlong; out float vPxHalf; out float vEnd;
 void main() {
   int x = gl_VertexID >> 1; float side = float(gl_VertexID & 1) * 2.0 - 1.0;
   vec4 c = texelFetch(uPos, ivec2(x, gl_InstanceID), 0);
@@ -288,12 +293,13 @@ void main() {
   float glow = fract(c.w) / 0.98, px = uThick * uRes.y * 0.0011 * (0.7 + 0.9 * glow) * 4.0 / p.w, hw = max(px, 1.0) + 1.0;
   p.xy += vec2(-d.y, d.x) * side * hw * 2.0 / uRes * p.w;
   vInfo = vec3(floor(c.w) / 255.0, glow, min(px, 1.0) * clamp(1.6 - 0.22 * (p.w - 2.0), 0.25, 1.4));
-  vSide = side * hw; vPxHalf = max(px, 1.0); vAlong = float(x) / float(uSize.x - 1);
+  vSide = side * hw; vPxHalf = max(px, 1.0); float e = 2.0 * float(x) / float(uSize.x - 1) - 1.0; vAlong = clamp(0.5 + uReach * e * (0.45 + 0.55 * e * e), 0.0, 1.0);
+  vEnd = smoothstep(0.02, 0.34, 1.0 - abs(e)) * smoothstep(0.35, 1.5, p.w);
   gl_Position = p;
 }`;
 const STRAND_FRAG = `#version 300 es
 precision highp float;
-in vec3 vInfo; in float vSide; in float vAlong; in float vPxHalf;
+in vec3 vInfo; in float vSide; in float vAlong; in float vPxHalf; in float vEnd;
 out vec4 fragColor;
 uniform vec3 uLow, uMid, uHigh, uLit;
 uniform float uGain, uSheen;
@@ -304,7 +310,7 @@ void main() {
   float round_ = 0.55 + 0.45 * (1.0 - vSide * vSide / (vPxHalf * vPxHalf + 1.0));
   vec3 col = c * (0.18 + 0.2 * uSheen) * round_ + mix(c * 1.6, uLit, 0.3) * glow * (0.9 + 1.2 * uSheen);
   a *= mix(0.45, 1.0, smoothstep(0.05, 0.5, vAlong)); // the cord is many strands deep
-  a *= smoothstep(0.0, 0.06, min(vAlong, 1.0 - vAlong) + 0.02);
+  a *= vEnd;
   fragColor = vec4(col * a * uGain, a * 0.55);
 }`;
 
@@ -324,12 +330,12 @@ void main() {
 
 interface FormSpec { nu: number; nv: number; sheets: number; wrap?: boolean; along?: boolean; endFade?: boolean; dist: number; fov: number; pitch: number; yaw?: number; at?: V3; gain: number; body: number; threads: number; fit?: number; strands?: boolean; rim?: boolean; cover?: number }
 const FORMS: FormSpec[] = [
-  { nu: 420, nv: 220, sheets: 2, dist: 4.2, fov: 0.62, pitch: 0.42, gain: 1.05, body: 1, threads: 130 },
-  { nu: 460, nv: 64, sheets: 5, dist: 4.4, fov: 0.62, pitch: 0.22, gain: 1, body: 0.75, threads: 34 },
-  { nu: 640, nv: 150, sheets: 1, dist: 4.4, fov: 0.62, pitch: 0.0, gain: 1.25, body: 0.6, threads: 300, along: true },
+  { nu: 640, nv: 220, sheets: 2, endFade: true, dist: 4.2, fov: 0.62, pitch: 0.42, gain: 1.05, body: 1, threads: 130 },
+  { nu: 760, nv: 64, sheets: 5, endFade: true, dist: 4.4, fov: 0.62, pitch: 0.22, gain: 1, body: 0.75, threads: 34 },
+  { nu: 960, nv: 150, sheets: 1, endFade: true, dist: 4.4, fov: 0.62, pitch: 0.0, gain: 1.25, body: 0.6, threads: 300, along: true },
   { nu: 640, nv: 64, sheets: 1, wrap: true, dist: 5.4, fov: 0.62, pitch: 0.15, gain: 1.05, body: 0.9, threads: 38, fit: 1.15 },
   { nu: 56, nv: 44, sheets: 34, dist: 4.6, fov: 0.62, pitch: 1.0, gain: 0.8, body: 0.75, threads: 70, along: true, fit: 1.1, rim: true, cover: 2 },
-  { nu: 420, nv: 110, sheets: 1, dist: 4.2, fov: 0.62, pitch: 0.12, gain: 0.75, body: 1, threads: 0, strands: true },
+  { nu: 680, nv: 110, sheets: 1, endFade: true, dist: 4.2, fov: 0.62, pitch: 0.12, gain: 0.75, body: 1, threads: 0, strands: true },
 ];
 
 const palettes: Palette[] = [
@@ -393,10 +399,10 @@ class Silk implements ArtworkInstance {
     const zoom = (P.zoom ?? 1) * (f.orbit.zoom ?? 1);
     const narrow = Math.max(1, (F.fit ?? 0) / f.aspect);
     const dist = F.dist * narrow * (f.aspect < 1 ? 1.12 : 1) / zoom;
-    const span = Math.tan(F.fov / 2) * F.dist * f.aspect;
+    const span = Math.tan(F.fov / 2) * F.dist * f.aspect, half = Math.max(span, 1.7) * 3;
     this.pPos.use().tex('uMus', this.weave.tex).f('uHead', this.weave.head).f('uT', this.t)
       .f('uAmp', (P.lift ?? 0.6) * 1.6 * (0.6 + 0.6 * f.shared.lively)).f('uBillow', 0.4 + 1.2 * (P.billow ?? 0.5)).f('uSpan', span)
-      .f('uLag', 3.4 - 2.8 * (P.travel ?? 0.5)).f('uWidth', 1).i('uForm', this.form).f('uGrid', nu, nv, sheets);
+      .f('uLag', 3.4 - 2.8 * (P.travel ?? 0.5)).f('uHalf', half).i('uForm', this.form).f('uGrid', nu, nv, sheets);
     blit(gl, this.pos);
 
     const yaw = (F.yaw ?? 0) + 0.7 * Math.sin(f.orbit.yaw), pitch = Math.max(-1.3, Math.min(1.45, F.pitch + ((P.tilt ?? 0.5) - 0.5) * 1.1 + f.orbit.pitch));
@@ -406,13 +412,13 @@ class Silk implements ArtworkInstance {
     S.begin(); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (F.strands) {
       const p = this.pStrand.use().tex('uPos', this.pos!.tex).v3('uLow', c[1]).v3('uMid', c[2]).v3('uHigh', c[3]).v3('uLit', c[4])
-        .f('uRes', this.w, this.h).f('uThick', 0.6 + 1.2 * (P.threads ?? 0.4)).f('uGain', F.gain).f('uSheen', P.sheen ?? 0.5);
+        .f('uRes', this.w, this.h).f('uThick', 0.6 + 1.2 * (P.threads ?? 0.4)).f('uGain', F.gain).f('uSheen', P.sheen ?? 0.5).f('uReach', half / (2.6 * span));
       gl.uniformMatrix4fv(p.loc('uVP'), false, vp); gl.uniform3i(p.loc('uSize'), nu, nv, sheets);
       gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, nu * 2, nv); gl.bindVertexArray(null);
     } else {
       const p = this.pCloth.use().tex('uPos', this.pos!.tex).i('uWrap', F.wrap ? 1 : 0)
         .f('uEye', eye[0], eye[1], eye[2]).v3('uLow', c[1]).v3('uMid', c[2]).v3('uHigh', c[3]).v3('uLit', c[4])
-        .f('uSheer', P.sheer ?? 0.6).f('uThreads', P.threads ?? 0.4).f('uSheen', P.sheen ?? 0.5).f('uCount', F.threads).f('uGain', F.gain)
+        .f('uSheer', P.sheer ?? 0.6).f('uThreads', P.threads ?? 0.4).f('uSheen', P.sheen ?? 0.5).f('uCount', F.along && F.endFade ? F.threads * half / (1.25 * span) : F.threads).f('uGain', F.gain)
         .f('uAlong', F.along ? 1 : 0).f('uEndFade', F.endFade ? 1 : 0).f('uShimmer', this.weave.high).f('uT', this.t).f('uHaze', dist + 0.6).f('uBody', F.body).f('uRim', F.rim ? 1 : 0).f('uCover', F.cover ?? 1);
       gl.uniformMatrix4fv(p.loc('uVP'), false, vp); gl.uniform3i(p.loc('uSize'), nu, nv, sheets);
       gl.bindVertexArray(this.vao); gl.drawElementsInstanced(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0, sheets); gl.bindVertexArray(null);

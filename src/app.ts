@@ -89,6 +89,7 @@ export class App {
     this.build();
     this.applyTheme();
     this.audio.on(() => this.syncAudio());
+    for (const ev of ['timeupdate', 'loadedmetadata', 'seeked']) this.audio.media.addEventListener(ev, () => { if (this.inputList && !this.inputList.closest('[hidden]')) this.seekPaint?.(); });
     this.bindGlobal();
     this.root.classList.toggle('art-draggable', !!this.art.draggable);
   }
@@ -992,9 +993,41 @@ export class App {
     });
     return el;
   }
+  /** The demo song that's on: a line to click or drag, and where the song is. */
+  private seekBar(name: string) {
+    const m = this.audio.media, clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    const fill = h('div', { class: 'sl-fill' }), knob = h('div', { class: 'sl-knob' }), track = h('div', { class: 'sl-track' }, fill, knob);
+    const bar = h('div', { class: 'sl-hit seek', role: 'slider', tabindex: 0, 'aria-label': `Position in ${name}`, 'aria-valuemin': 0 }, track);
+    const time = h('span', { class: 'inp-state' });
+    const len = () => (isFinite(m.duration) ? m.duration : 0);
+    const paint = (t: number) => {
+      const p = `${len() ? Math.min(100, (t / len()) * 100) : 0}%`;
+      fill.style.width = knob.style.left = p;
+      time.textContent = len() ? `${clock(t)} / ${clock(len())}` : '';
+      bar.setAttribute('aria-valuemax', String(Math.round(len()))); bar.setAttribute('aria-valuenow', String(Math.round(t))); bar.setAttribute('aria-valuetext', `${clock(t)} of ${clock(len())}`);
+    };
+    const under = (e: PointerEvent) => { const r = track.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * Math.max(0, len() - 0.5); };
+    // the line follows the pointer, and the song jumps there on release
+    bar.addEventListener('pointerdown', (e) => { if (e.button !== 0 || !len()) return; this.seeking = true; bar.setPointerCapture(e.pointerId); paint(under(e)); });
+    bar.addEventListener('pointermove', (e) => { if (this.seeking) paint(under(e)); });
+    bar.addEventListener('pointerup', (e) => { if (!this.seeking) return; this.seeking = false; m.currentTime = under(e); paint(m.currentTime); });
+    bar.addEventListener('pointercancel', () => { this.seeking = false; paint(m.currentTime); });
+    bar.addEventListener('keydown', (e) => {
+      const to = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? m.currentTime + 5 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? m.currentTime - 5 : e.key === 'Home' ? 0 : null;
+      if (to === null || !len()) return;
+      e.preventDefault(); e.stopPropagation();
+      m.currentTime = Math.min(len() - 0.5, Math.max(0, to)); paint(m.currentTime);
+    });
+    this.seekPaint = () => { if (!this.seeking) paint(m.currentTime); };
+    this.seekPaint();
+    return [bar, time];
+  }
+  private seeking = false;
+  private seekPaint: (() => void) | null = null;
+
   private refreshInputSheet() {
     const ul = this.inputList, songs = this.demoList;
-    if (!ul || !songs) return;
+    if (!ul || !songs || this.seeking) return;
     const s = this.audio.support;
     const cur = this.audio.kind;
     const mac = /Mac/i.test(navigator.platform);
@@ -1011,6 +1044,11 @@ export class App {
     // your own sources first, then the demo tracks; only the one actually playing is marked
     const row = (o: Opt, i: number) => {
       const active = cur === o.kind && this.audio.state === 'playing' && (o.demo === undefined || o.demo === this.audio.demoIndex);
+      if (o.demo !== undefined && cur === 'demo' && o.demo === this.audio.demoIndex) {
+        const pick = h('button', { class: 'inp-pick', type: 'button', 'aria-label': `${o.name}, ${this.audio.state === 'playing' ? 'pause' : 'play'}` }, svg(icons[o.icon]), h('span', { class: 'inp-name' }, o.name), h('span', { class: 'inp-desc' }, o.desc));
+        pick.addEventListener('click', () => this.audio.togglePlay());
+        return h('li', {}, h('div', { class: 'inp now-on', 'aria-current': 'true' }, pick, ...this.seekBar(o.name)));
+      }
       const state = !active ? o.length ?? '' : o.kind === 'demo' || o.kind === 'file' ? 'Playing' : 'Listening';
       const b = h('button', { class: `inp${i === 0 && o.ok && o.demo === undefined ? ' best' : ''}`, type: 'button', disabled: !o.ok, 'aria-current': String(active) },
         svg(icons[o.icon]), h('span', { class: 'inp-name' }, o.name), h('span', { class: 'inp-state' }, state), h('span', { class: 'inp-desc' }, o.desc));
@@ -1018,10 +1056,12 @@ export class App {
       if (i === 0 && o.demo === undefined) b.setAttribute('data-autofocus', '');
       return h('li', {}, b);
     };
-    const at = songs.scrollTop;
+    const at = songs.scrollTop, had = songs.contains(document.activeElement) ? (document.activeElement as HTMLElement).className : '';
+    this.seekPaint = null;
     ul.replaceChildren(...sorted.map(row));
     songs.replaceChildren(...demos.map(row));
     songs.scrollTop = at;
+    if (had.includes('seek') || had === 'inp-pick') songs.querySelector<HTMLElement>(had === 'inp-pick' ? '.inp-pick' : '.seek')?.focus({ preventScroll: true });
   }
 
   // ---- help, screens, about

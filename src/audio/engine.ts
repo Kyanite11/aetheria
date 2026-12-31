@@ -71,7 +71,7 @@ export class AudioEngine {
   state: EngineState = 'idle';
   error: string | null = null;
   trackTitle = '';
-  private media: HTMLAudioElement;
+  readonly media: HTMLAudioElement;
   private mediaNode: MediaElementAudioSourceNode | null = null;
   private outGain: GainNode | null = null;
   private stream: MediaStream | null = null;

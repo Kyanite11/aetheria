@@ -231,7 +231,7 @@ void main() {
 export const SWEEP_V = VHEAD + `
 layout(location=0) in vec4 aA;    // u, h, s, material
 layout(location=1) in vec3 aB;    // normal u, h; distance around the profile
-uniform float uS0, uCliff;
+uniform float uS0, uCliff, uFar;
 out vec4 vQ; out vec3 vRel; out vec3 vM;
 float hash1(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f); return mix(mix(hash1(i), hash1(i + vec2(1.0, 0.0)), u.x), mix(hash1(i + vec2(0.0, 1.0)), hash1(i + vec2(1.0, 1.0)), u.x), u.y); }
@@ -239,8 +239,11 @@ void main() {
   vec3 q = aA.xyz;
   if (aA.w > 4.5) {
     // the hillside: long folds, steeper where it stands back
-    float s = q.z + uS0, a = smoothstep(5.0, 40.0, abs(q.x));
-    float n = vn(vec2(s / 70.0, 1.7)) * 1.15 + 0.45 * vn(vec2(s / 26.0, q.x / 24.0)) + 0.2 * vn(vec2(s / 9.0, q.x / 9.0));
+    // its rows stand still in the world while we pass, or the ridge line shivers
+    float gap = 0.0134 * sqrt((max(q.z, -14.0) + 14.0) * (uFar + 14.0)), g = exp2(max(ceil(log2(gap + 0.4)), 1.0));
+    float s = floor((q.z + uS0) / g + 0.5) * g, a = smoothstep(5.0, 40.0, abs(q.x));
+    q.z = s - uS0;
+    float n = vn(vec2(s / 70.0, 1.7)) * 1.15 + 0.45 * mix(vn(vec2(s / 26.0, q.x / 24.0)), 0.5, smoothstep(4.0, 9.0, gap)) + 0.2 * mix(vn(vec2(s / 9.0, q.x / 9.0)), 0.5, smoothstep(1.0, 3.0, gap));
     q.y *= q.x < 0.0 ? 0.30 + n * uCliff : 0.8 + 0.3 * n;
   }
   vec3 p = road(q);

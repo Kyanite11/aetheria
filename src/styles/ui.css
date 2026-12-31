@@ -359,6 +359,13 @@ canvas.meter { width: 44px; height: 12px; flex: none; margin-left: auto; opacity
 }
 .demos .inp-state { font-variant-numeric: tabular-nums; }
 .demos .inp:not([aria-current='true']) .inp-state { color: var(--fg-2); }
+/* the song that's on: its name, a line to jump around in it, and the time */
+.demos .now-on { grid-template-columns: minmax(0, auto) minmax(72px, 1fr) auto; column-gap: 12px; }
+.now-on .inp-state { grid-row: auto; min-width: 66px; text-align: right; }
+.inp-pick { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 1px 14px; align-items: center; text-align: left; color: inherit; min-width: 0; }
+.inp-pick .inp-name, .inp-pick .inp-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seek .sl-track { left: 5px; right: 5px; }
+.seek .sl-knob { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; }
 .sheet-note { margin: 14px 0 0; font-size: 12px; color: var(--fg-2); }
 .sheet-note a, .text-link { color: var(--fg-1); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }
 .sheet-note a:hover, .text-link:hover { color: var(--fg); }

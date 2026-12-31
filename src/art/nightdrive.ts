@@ -503,7 +503,7 @@ class NightDrive implements ArtworkInstance {
       this.water.draw();
     }
     solids(1);
-    mus(cam(this.pSweep, 1)).tex('uSmear', this.sm1!.tex).tex('uSmear2', this.sm2!.tex).tex('uMirror', this.mirror.tex).f('uRes', this.scene.w, this.scene.h).f('uS0', this.s0).f('uCliff', 0.8)
+    mus(cam(this.pSweep, 1)).tex('uSmear', this.sm1!.tex).tex('uSmear2', this.sm2!.tex).tex('uMirror', this.mirror.tex).f('uRes', this.scene.w, this.scene.h).f('uS0', this.s0).f('uFar', far).f('uCliff', 0.8)
       .f('uWet', 0.12 + 0.95 * wet).f('uHalf', d.half).f('uLampU', d.lampU).f('uLampOn', d.lamps).f('uLampGap', d.gap).f('uTunnel', k === S.tunnel ? 1 : 0).f('uSingle', d.lanes === 2 ? 1 : 0)
       .f('uLead', this.leadU, this.lead, Math.max(0, this.leadB), this.leadB >= 0 ? 1 : 0);
     this.sweep!.draw();
