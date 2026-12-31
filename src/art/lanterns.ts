@@ -45,10 +45,10 @@ void main() {
   // hills in four depths, each paler than the one before it
   for (int i = 0; i < 4 + uZero_; i++) {
     float k = float(i), f = 1.6 + k * 0.9;
-    float ridge = (0.225 - 0.052 * k) * uHills * (0.45 + 1.1 * fbm(vec2(az * f + k * 7.3, 0.7 + k * 3.1), 5) * fbm(vec2(az * f * 0.45 + k * 3.0, 9.0), 2) * 2.0);
+    float ridge = (0.225 - 0.052 * k) * uHills * (0.45 + 1.1 * fbm(vec2(az * f + k * 7.3, 0.7 + k * 3.1), 5) * fbm(vec2(az * f * 0.45 + k * 3.0, 9.0), 2) * 2.0 + 0.55 * (fbm(vec2(az * f * 3.6 + k * 11.0, 4.0), 5) - 0.45) + 0.10 * (fbm(vec2(az * f * 26.0, k), 3) - 0.4) * step(k, 3.5) * k * 0.4);
     float cov = smoothstep(uPx, -uPx, e - ridge);
     vec3 hc = mix(uSky * 0.62, uMist, 0.62 - 0.17 * k + 0.10);
-    hc = mix(hc, uMist * 1.12, (0.8 - 0.12 * k) * smoothstep(ridge * 0.85, 0.0, e));
+    hc = mix(hc, uMist, (0.9 - 0.06 * k) * smoothstep(ridge * 0.85, 0.0, e));
     c = mix(c, hc, cov);
   }
   fragColor = vec4(c, 1.0);
@@ -83,7 +83,7 @@ void main() {
     if (abs(x + 1.2) > 5.0) continue;
     float s = (4.0 * x * x - 6.0) * x * exp(-x * x) + 0.4 * (4.0 * x1 * x1 - 6.0) * x1 * exp(-x1 * x1);
     g += v / max(r, 1e-3) * s * R.w * 0.028 * smoothstep(0.0, L, r);
-    crest += (exp(-6.0 * x * x) + 0.3 * exp(-6.0 * x1 * x1)) * R.w * uRingB[i].y;
+    crest += (exp(-9.0 * x * x) + 0.3 * exp(-9.0 * x1 * x1)) * R.w * uRingB[i].y;
   }
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
   vec3 r = reflect(d, n); r.y = max(r.y, 0.004);
@@ -98,7 +98,7 @@ void main() {
   c *= mix(0.42, 0.94, fr);
   c += uSky * 0.10 * (1.0 - fr);
   c += mix(uPaper, uFlame, 0.3) * crest * 0.15;
-  c = mix(uMist * 0.92, c, clamp(exp(-D * uFog * 0.75), 0.0, 1.0));
+  c = mix(uMist * 0.97, c, clamp(exp(-D * uFog * 0.75), 0.0, 1.0));
   fragColor = vec4(c, 1.0);
 }`;
 
@@ -138,7 +138,7 @@ uniform vec3 uEye, uFire;
 uniform float uKind, uFog, uGlow, uFlip;
 void main() {
   vec3 o = vO, n = normalize(vN), v = normalize(vE - o);
-  float light = (0.34 + 1.75 * vJ.w) * uGlow, facing = dot(n, v), nv = abs(facing);
+  float light = (0.23 + 2.1 * vJ.w) * uGlow, facing = dot(n, v), nv = abs(facing);
   vec3 wn = vR * n, l = uFire - o;
   float d2 = dot(l, l), lam = abs(dot(l, n)) / sqrt(d2 + 1e-4);
   vec3 deep = mix(uDeep, uAccent * 0.75, vK.x), paper = mix(uPaper, mix(uAccent, uPaper, 0.35), vK.x);
@@ -148,7 +148,7 @@ void main() {
     // light on the inside of the paper, and the fire itself seen softly through it
     float E = (0.42 + 0.58 * lam) / (1.0 + 6.5 * d2);
     float t = dot(l, -v); vec3 off = l + v * t; float near = dot(off, off);
-    E += (0.50 * exp(-near * 24.0) + 0.16 * exp(-near * 6.0)) * step(0.0, facing);
+    E += (0.34 * exp(-near * 34.0) + 0.20 * exp(-near * 7.0)) * step(0.0, facing);
     float tex = fbm(vec2(vU.x * 9.0 + vK.y * 13.0, vU.y * 7.0 + vK.y * 5.0), 5), fib = fbm(vec2(vU.x * 60.0, vU.y * 22.0 + vK.y * 9.0), 4);
     E *= 0.80 + 0.26 * tex + 0.16 * fib;
     E *= mix(0.55, 1.0, pow(nv + 1e-3, 0.55));
@@ -171,13 +171,16 @@ void main() {
       // a petal: veins, and colour gathering toward its tip
       float vein = 0.5 + 0.5 * cos((vU.x - 0.5) * 34.0);
       E *= 0.90 + 0.13 * vein * smoothstep(1.0, 0.2, vU.y);
-      E = E * (1.0 - 0.35 * vU.y) + 0.05;
-      deep = mix(deep, uAccent, 0.7 * smoothstep(0.2, 1.0, vU.y)); paper = mix(paper, mix(uAccent, uPaper, 0.4), smoothstep(0.35, 1.0, vU.y));
+      E = E * (1.35 - 0.75 * vU.y) + 0.04 + 0.22 * exp(-vU.y * 5.0);
+      E *= 1.0 - 0.45 * smoothstep(0.55, 1.0, abs(vU.x - 0.5) * 2.0) * (1.0 - 0.6 * vU.y);
+      deep = mix(deep, uAccent, 0.75 * smoothstep(0.1, 0.9, vU.y)); paper = mix(paper, mix(uAccent, uPaper, 0.4), smoothstep(0.35, 1.0, vU.y));
     }
+    E /= 1.0 + 0.30 * E;
     c = mix(deep * 0.62, deep, smoothstep(0.02, 0.22, E));
     c = mix(c, paper, smoothstep(0.14, 0.58, E));
-    c = mix(c, uFlame, smoothstep(0.55, 1.15, E));
+    c = mix(c, uFlame, smoothstep(0.50, 0.95, E));
     c *= (0.22 + 1.25 * E) * light;
+    c /= 1.0 + 0.22 * max(c.r - 0.8, 0.0);
     // the night on the outside of the paper
     c += uMist * paper * 0.35 * (0.5 + 0.5 * wn.y) * step(0.0, facing);
   } else if (part < 1.5) {
@@ -186,7 +189,7 @@ void main() {
     float grain = 0.75 + 0.5 * fbm(vec2(o.x * 9.0 + o.z * 9.0, o.y * 40.0), 4);
     c = wood * grain * (uMist * 5.0 * (0.35 + 0.65 * max(wn.y, 0.0)) + 0.4);
     c += uPaper * grain * light * 0.26 * max(dot(l, n), 0.0) / (0.12 + 9.0 * d2) + uPaper * light * 0.018 * pow(1.0 - nv, 2.0);
-  } else if (part < 2.5) c = uFlame * (1.2 + 1.6 * light);
+  } else if (part < 2.5) c = mix(uPaper * vec3(1.0, 0.75, 0.5), uFlame, smoothstep(0.15, 0.75, nv)) * (1.0 + 1.1 * light);
   else c = mix(uAccent, uPaper, 0.2) * (0.05 + 0.20 * light * (0.5 + 0.5 * dot(n, normalize(l)))) + uMist * uAccent * 0.4;
   float D = length(vec3(uEye.x, uEye.y * uFlip, uEye.z) - vW);
   c = mix(uMist, c, exp(-D * uFog * 0.55));
@@ -209,7 +212,7 @@ void main() {
   vec4 p = uVP * vec4(aA.x, aA.y * uFlip, aA.z, 1.0);
   float D = length(uEye - aA.xyz);
   float r = aA.w, small = uPx * 1.7 * p.w / uProj.y, gain = min(1.0, r * r / (small * small)); r = max(r, small);
-  float ext = aB.z > 0.0 ? 4.0 + aB.w * 3.0 : 5.0;
+  float ext = 4.6;
   vQ = c * ext; vB = aB; vC = vec3(exp(-D * uFog * 0.5), gain, ext);
   gl_Position = p + vec4(c * ext * r * uProj, 0.0, 0.0);
 }`;
@@ -220,19 +223,23 @@ in vec2 vQ; flat in vec4 vB; flat in vec3 vC;
 uniform float uGlow, uFlip;
 out vec4 fragColor;
 void main() {
-  float r = length(vQ), L = (0.34 + 1.75 * vB.x) * uGlow, end = 1.0 - smoothstep(0.55, 1.0, r / vC.z);
+  float r = length(vQ), L = (0.23 + 2.1 * vB.x) * uGlow, end = 1.0 - smoothstep(0.55, 1.0, r / vC.z);
   vec3 paper = mix(uPaper, uAccent, vB.y * 0.6);
-  float h = end * end / (1.0 + 2.2 * r * r) * 0.115;
+  float h = end * end / (1.0 + 2.2 * r * r) * 0.085;
   vec3 c = mix(uDeep, paper, 0.55) * h * L * L * vC.x;
   float a = 0.0;
   if (vB.z > 0.0) {
     vec2 q = vQ * vec2(1.18, 1.0); q.y *= uFlip;
-    float s = 0.34 + vB.w * 1.5, m = pow(pow(abs(q.x), 3.0) + pow(abs(q.y), 3.0) + 1e-5, 1.0 / 3.0);
+    float s = 0.18, m = pow(pow(abs(q.x), 3.0) + pow(abs(q.y), 3.0) + 1e-5, 1.0 / 3.0);
     a = (1.0 - smoothstep(1.0 - s, 1.0 + s, m)) * vB.z * vC.y;
     float up = clamp(q.y * 0.5 + 0.5, 0.0, 1.0);
     vec3 b = mix(uFlame, mix(paper, uDeep, 0.35), smoothstep(0.05, 0.95, up)) * (1.15 - 0.55 * up) * L * (1.0 - 0.45 * vB.w);
     b = mix(uMist, b, vC.x);
-    c += b * a; a *= 0.9;
+    if (vB.w > 0.5) {
+      // out of focus: a round, even disc with a slightly brighter rim
+      float d = 1.0 - smoothstep(0.90, 1.06, r);
+      c = c * 0.3 + mix(paper, uFlame, 0.25) * L * vC.x * d * (0.13 + 0.09 * smoothstep(0.55, 0.95, r)) * vB.z; a = 0.0;
+    } else { c += b * a; a *= 0.96; }
   }
   fragColor = vec4(c, a);
 }`;
@@ -282,7 +289,7 @@ function skyLantern() {
   s.lathe(prof, 48, 0, (th, t) => 1 + 0.028 * Math.cos(th * 4) * Math.sin(Math.min(1, t * 1.5) * Math.PI * 0.6) + 0.008 * Math.sin(th * 11 + t * 4));
   s.lathe(ring(0.29, 0, 0.009), 40, 1);
   s.box([0, 0.0, 0], [0.29, 0.004, 0.004], 1); s.box([0, 0.0, 0], [0.004, 0.004, 0.29], 1);
-  s.lathe([[0, 0.02], [0.045, 0.035], [0.05, 0.07], [0.028, 0.13], [0.008, 0.19], [0, 0.21]], 12, 2);
+  s.lathe([[0, 0.03], [0.022, 0.034], [0.034, 0.05], [0.038, 0.07], [0.034, 0.095], [0.025, 0.12], [0.015, 0.145], [0.007, 0.168], [0, 0.185]], 20, 2);
   return s;
 }
 function boxLantern() {
@@ -302,7 +309,7 @@ function boxLantern() {
   }
   s.box([0, 0.045, 0], [0.45, 0.045, 0.45], 1);
   s.lathe([[0, 0.09], [0.05, 0.09], [0.05, 0.24], [0, 0.245]], 12, 0);
-  s.lathe([[0, 0.25], [0.022, 0.275], [0.02, 0.31], [0.006, 0.37], [0, 0.39]], 10, 2);
+  s.lathe([[0, 0.25], [0.014, 0.258], [0.021, 0.275], [0.020, 0.30], [0.014, 0.33], [0.006, 0.36], [0, 0.385]], 14, 2);
   return s;
 }
 function hangLantern() {
@@ -321,9 +328,9 @@ function lotusLantern() {
   // two rings of paper petals around a small fire
   const s = new Shape();
   for (const [n, len, lift, off, open] of [[9, 0.60, 0.30, 0, 0.30], [7, 0.50, 0.44, 0.45, 0.12], [5, 0.34, 0.40, 0.2, 0.02]]) for (let k = 0; k < n; k++) {
-    const th = (k + off) / n * Math.PI * 2, c = Math.cos(th), z = Math.sin(th), base = s.v.length / 9, M = 12, W = 8;
+    const th = (k + off) / n * Math.PI * 2, c = Math.cos(th), z = Math.sin(th), base = s.v.length / 9, M = 18, W = 12;
     const at = (i: number, j: number): V3 => {
-      const t = j / M, x = (i / W * 2 - 1), w = 0.72 * len * Math.pow(Math.sin(Math.PI * Math.pow(0.05 + 0.95 * t, 0.72)), 0.8) * (t > 0.99 ? 0.02 : 1) * 0.62;
+      const t = j / M, x = (i / W * 2 - 1), w = 0.72 * len * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(0.05 + 0.95 * t, 0.72))), 0.8) * (1 - 0.35 * Math.pow(t, 6)) * 0.62;
       const out = 0.10 + open * 0.35 + (len * (0.55 + open)) * Math.sin(t * 1.35) - 0.10 * t * t, y = 0.05 + lift * (1 - Math.cos(t * 1.75)) + 0.55 * x * x * w * 0.8, X = x * w, O = out - 0.9 * x * x * w * 0.35;
       return [c * O - z * X, y, z * O + c * X];
     };
@@ -344,7 +351,7 @@ const PIVOT = [0.75, 0, 1.12, 0], TALL = [1.1, 0.95, 0.95, 0.5];
 const palettes: Palette[] = [
   // night, mist, paper shade, paper, fire, accent
   { id: 'amber', name: 'Amber night', colors: ['#0b1226', '#3a3550', '#b8381a', '#ff9a3c', '#ffe9b8', '#ff6f59'], dark: true },
-  { id: 'indigo', name: 'Indigo and rose', colors: ['#0c0f2c', '#38305f', '#a02f5e', '#ff8fa0', '#ffeed6', '#ffb562'], dark: true },
+  { id: 'indigo', name: 'Indigo and rose', colors: ['#0c0f2c', '#38305f', '#a3305a', '#ff9d86', '#fff0d8', '#ff7fa2'], dark: true },
   { id: 'jade', name: 'Jade lake', colors: ['#061a1f', '#1f4a4a', '#b0501c', '#ffb454', '#fff2c8', '#8fd6a8'], dark: true },
   { id: 'vermilion', name: 'Vermilion', colors: ['#140b14', '#44232c', '#a5170f', '#ff5a32', '#ffdfae', '#ffb03c'], dark: true },
   { id: 'moon', name: 'Moon paper', colors: ['#0a1424', '#33475f', '#8a6a4c', '#f5d6a4', '#fffaf0', '#9ec3e6'], dark: true },
@@ -357,10 +364,10 @@ interface Setup { eye: number; pitch: number; fov: number; hills: number; mist: 
 const SETUPS: Setup[] = [
   { eye: 1.35, pitch: 0.15, fov: 0.80, hills: 1, mist: 0.028, rough: 1 },        // lake
   { eye: 2.3, pitch: -0.20, fov: 0.78, hills: 0.9, mist: 0.030, rough: 0.9 },   // river
-  { eye: 1.35, pitch: 0.10, fov: 0.84, hills: 0.75, mist: 0.030, rough: 1 },     // garlands
+  { eye: 1.35, pitch: 0.095, fov: 0.84, hills: 0.75, mist: 0.026, rough: 1 },     // garlands
   { eye: 1.15, pitch: -0.13, fov: 0.70, hills: 0.7, mist: 0.03, rough: 0.7 },    // close
   { eye: 1.5, pitch: 0.80, fov: 0.98, hills: 0.9, mist: 0.016, rough: 1 },       // ascent
-  { eye: 3.7, pitch: -0.42, fov: 0.78, hills: 0.8, mist: 0.026, rough: 0.8 },    // round
+  { eye: 3.7, pitch: -0.47, fov: 0.78, hills: 0.8, mist: 0.026, rough: 0.8 },    // round
 ];
 
 class Lanterns implements ArtworkInstance {
@@ -411,17 +418,16 @@ class Lanterns implements ArtworkInstance {
     const r = new Rng(31 + lay), out: Lantern[] = [];
     const add = (o: Partial<Lantern>) => { out.push({ p: 0.5, x: 0, y: 0, z: -5, s: 1, kind: SKY, seed: r.next(), hue: r.chance(0.16) ? 0.55 + 0.45 * r.next() : 0, yaw: r.next() * 6.28, want: 0, lv: 0, lean: 0, leanV: 0, roll: r.next() * 6.28, sx: 0, sy: 0, u: r.next(), row: 0, since: 9, ...o }); };
     if (lay === LAKE) {
-      for (let i = 0; i < N; i++) {
-        const p = (i + 0.5) / N, d = (i * 0.61803 + 0.13) % 1, float = i % 4 === 2;
-        if (float) add({ p, z: -4.6 - 13 * Math.pow(d, 1.4), kind: BOX, s: 0.62 + 0.16 * (1 - p) });
-        else add({ p, z: -4.8 - 34 * Math.pow(d, 1.9), kind: SKY, s: 0.92 + 0.35 * (1 - p), u: (i * 0.7549 + 0.3) % 1 });
-      }
+      const near = tx < 0.3 ? 3 : 5, afloat = Math.round(N * 0.24), rest = Math.max(4, N - near - afloat), order = [2, 0, 3, 1, 4];
+      for (let i = 0; i < near; i++) add({ p: (i + 0.5) / near, z: -5.6 - 0.9 * (i % 2) - 0.4 * r.next(), kind: SKY, s: 1.12 - 0.05 * i, u: (order[i] + 0.4 * r.next()) / near });
+      for (let i = 0; i < afloat; i++) { const d = (i * 0.61803 + 0.13) % 1; add({ p: (i + 0.5) / afloat, z: -7.2 - 13 * Math.pow(d, 1.3), kind: i % 4 === 1 ? LOTUS : BOX, s: 0.72 }); }
+      for (let i = 0; i < rest; i++) { const d = (i * 0.61803 + 0.37) % 1; add({ p: (i + 0.5) / rest, z: -10 - 30 * Math.pow(d, 1.4), kind: SKY, s: 1.0 + 0.25 * r.next(), u: (i * 0.7549 + 0.3) % 1 }); }
     } else if (lay === RIVER) {
-      for (let i = 0; i < N; i++) add({ p: ((i * 0.61803) % 1) * 0.94 + 0.03, u: (i + 0.5) / N, kind: i % 5 === 3 ? LOTUS : BOX, s: 0.66 + 0.12 * r.next() });
+      for (let i = 0; i < N; i++) add({ p: ((i * 0.61803) % 1) * 0.94 + 0.03, u: (i + 0.5) / N, kind: i % 5 === 3 ? LOTUS : BOX, s: 0.76 + 0.12 * r.next() });
     } else if (lay === GARLAND) {
       const rows = Math.max(3, Math.min(6, Math.round(N / 9)));
       let made = 0;
-      for (let k = 0; k < rows; k++) { const m = 7 + k * 2; for (let i = 0; i < m && made < MAXL; i++, made++) add({ p: (i + 0.5) / m, row: k, z: -4.3 * Math.pow(1.55, k), kind: HANG, s: 0.74 - 0.10 * ((i + 0.5) / m) + 0.05 * r.next(), hue: (i + k) % 5 === 2 ? 0.9 : 0 }); }
+      for (let k = 0; k < rows; k++) { const m = 7 + k * 2; for (let i = -2; i < m + 2 && made < MAXL; i++, made++) add({ p: (i + 0.5) / m, row: k, z: -5.0 * Math.pow(1.5, k), kind: HANG, s: 0.74 - 0.12 * ((i + 0.5) / m) + 0.04 * r.next(), hue: (i + k + 5) % 5 === 2 ? 0.9 : 0 }); }
     } else if (lay === CLOSE) {
       const m = tx < 0.3 ? 4 : 7;
       for (let i = 0; i < m; i++) { const p = (i + 0.5) / m; add({ p, row: 0, u: p, z: -3.35 - 1.5 * (i % 2) - 0.5 * Math.sin(p * 3.14), kind: i % 3 === 1 ? BOX : LOTUS, s: (i % 3 === 1 ? 0.60 : 0.80) + 0.16 * (1 - p), hue: i % 2 ? 0 : 0.35 }); }
@@ -435,7 +441,7 @@ class Lanterns implements ArtworkInstance {
     if (out.length > MAXL) out.length = MAXL;
     this.ls = out;
   }
-  private river(z: number) { return 0.9 * Math.sin(-z * 0.16 + 0.4) * Math.min(1, -z / 9) + 2.2 * Math.sin(-z * 0.052 + 2.6) * Math.min(1, Math.max(0, (-z - 6) / 22)); }
+  private river(z: number) { return 1.5 * Math.sin(-z * 0.19 + 0.2) * Math.min(1, -z / 8) + 3.4 * Math.sin(-z * 0.052 + 2.6) * Math.min(1, Math.max(0, (-z - 6) / 22)); }
 
   render(f: Frame, out: Target) {
     const gl = this.ctx.gl, P = f.params, dt = f.dt, lay = Math.max(0, Math.min(5, Math.round(P.scene ?? 0))), S = SETUPS[lay];
@@ -484,14 +490,14 @@ class Lanterns implements ArtworkInstance {
         leanX = 0.05 * Math.sin(t * 0.6 + sd) * (0.4 + wind); leanZ = -0.10 * gust * wind + L.lean * 0.6; yaw_ += t * 0.05 * (L.seed - 0.5) * 2;
       } else if (L.kind === HANG) {
         // along a sagging cord
-        const w2 = this.halfWidth(z, tx) * 1.12, q = L.p * 2 - 1, sag = 0.42 + 0.06 * L.row, hang = eyeY + 0.10 + 0.33 * -z * ty * (1 + Math.tan(pit) / ty * 1.4) + 0.42 * Math.max(0, 1 - L.row);
+        const w2 = this.halfWidth(z, tx) * 1.12, q = L.p * 2 - 1, sag = 0.05 * -z, hang = eyeY + -z * Math.tan(S.pitch + Math.atan(ty * [0.99, 0.66, 0.41, 0.23, 0.11, 0.03][L.row]));
         x = q * w2; y = hang - sag * (1 - q * q) - 1.12 * L.s + 0.02 * gust * wind;
         leanZ = 0.16 * gust * wind + L.lean; leanX = 0.09 * Math.sin(t * 0.63 + sd) * wind + L.lean * 0.4;
       } else {
         if (lay === RIVER) {
           // carried away from us, one long winding line of lights
           const u = (L.u + this.flow * 0.011) % 1, zz = -1.2 - 62 * Math.pow(u, 1.75); z = zz;
-          const w2 = Math.min(1.9 + 0.045 * -zz, this.halfWidth(zz, tx) * 0.94 + 0.4);
+          const w2 = Math.min(2.2 + 0.035 * -zz, this.halfWidth(zz, tx) * 0.94 + 0.4);
           x = this.river(zz) * Math.min(1, tx * 1.6) + (L.p * 2 - 1) * w2; grow = Math.min(1, (1 - u) * 10);
         } else if (lay === ROUND) {
           const a = (0.75 - L.p) * Math.PI * 2 + this.flow * 0.055 * (L.row === 1 ? -1 : 1) * (1.5 - 0.3 * L.row), k = Math.min(1, tx * 1.75);
@@ -535,13 +541,14 @@ class Lanterns implements ArtworkInstance {
         this.noise.bind(p).f('uTime', this.clock).f('uRough', 0.35 + 1.3 * wind * S.rough).f('uFog', fog).f('uLowY', Math.min(0.995, horizon + 0.002)).i('uRings', nr).v4('uRing', this.ringA).v4('uRingB', this.ringB);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
-      if (lay === GARLAND && flip > 0) { this.cords(vp, A, ty); blendPremul(gl); const cc = col[0].map((v, i) => v * 0.5 + col[2][i] * 0.05); this.pCord.use().f('uAspect', A).f('uPx', 1 / this.h).v3('uC', cc); this.cord.draw(); blendOff(gl); }
+      if (lay === GARLAND && flip > 0) { this.cords(vp, A, ty); blendPremul(gl); const cc = col[1].map((v, i) => v * 0.9 + col[2][i] * 0.12); this.pCord.use().f('uAspect', A).f('uPx', 1 / this.h).v3('uC', cc); this.cord.draw(); blendOff(gl); }
       gl.enable(gl.DEPTH_TEST);
       const q = paint(this.pLantern.use()).tex('uNoise', this.noise.tex);
-      this.noise.bind(q).f('uFlip', flip).v3('uEye', eye).f('uFog', fog).f('uGlow', glowAmt); this.mat(q, vp);
+      const mir = flip < 0 && lay === GARLAND ? -0.42 : flip;   // the garlands' mirror image is lowered into the frame
+      this.noise.bind(q).f('uFlip', mir).v3('uEye', eye).f('uFog', fog).f('uGlow', glowAmt); this.mat(q, vp);
       for (let k = 0; k < 4; k++) if (this.n[k]) { q.f('uKind', k).v3('uFire', FIRE[k]); this.meshes[k].setInstances(this.data[k], this.n[k]); this.meshes[k].draw(this.n[k]); }
       blendPremul(gl); gl.depthMask(false);
-      const w = paint(this.pGlow.use()).f('uFlip', flip).v3('uEye', eye).f('uFog', fog).f('uGlow', glowAmt).f('uPx', 2 * pxs / px / this.h).f('uProj', 1 / tx, 1 / ty); this.mat(w, vp);
+      const w = paint(this.pGlow.use()).f('uFlip', mir).v3('uEye', eye).f('uFog', fog).f('uGlow', glowAmt).f('uPx', 2 * pxs / px / this.h).f('uProj', 1 / tx, 1 / ty); this.mat(w, vp);
       this.glow.draw(ng);
       gl.depthMask(true); blendOff(gl);
     };
@@ -574,11 +581,11 @@ class Lanterns implements ArtworkInstance {
   }
   /** The crowd far away: soft lights that pass each note on into the distance. */
   private distant(lay: number, n: number, tx: number, ty: number, pit: number, eyeY: number, P: Record<string, number>, hear: Hear) {
-    const g = this.glow.data, F = this.far, M = Math.round((lay === CLOSE ? 46 : lay === ROUND ? 70 : lay === GARLAND ? 60 : lay === ASCENT ? 150 : 260) * Math.min(1.5, (P.count ?? 40) / 40) * (this.ctx.preview ? 0.6 : 1));
+    const g = this.glow.data, F = this.far, M = Math.round((lay === CLOSE ? 46 : lay === ROUND ? 70 : lay === GARLAND ? 60 : lay === ASCENT ? 120 : lay === RIVER ? 60 : 170) * Math.min(1.5, (P.count ?? 40) / 40) * (this.ctx.preview ? 0.6 : 1));
     for (let i = 0; i < M && i < MAXF; i++) {
       const a = F[i * 4], b = F[i * 4 + 1], c = F[i * 4 + 2], d = F[i * 4 + 3];
       let x: number, y: number, z: number, s = 1, blur = 0, fade = 1;
-      if (lay === RIVER || lay === GARLAND) { z = -30 - 90 * b * b; x = lay === RIVER ? this.river(z) * 0.6 + (a * 2 - 1) * (4 + -z * 0.05) : (a * 2 - 1) * -z * tx * 1.05; y = 0.35; s = 0.8; }
+      if (lay === RIVER || lay === GARLAND) { z = lay === RIVER ? -58 - 90 * b : -30 - 80 * b; x = lay === RIVER ? this.river(-60) + (this.river(z) - this.river(-60)) * 2.2 + (a * 2 - 1) * (d * d) * (3.5 + (-z - 58) * 0.10) : (a * 2 - 1) * -z * tx * 1.05; y = 0.35; s = 0.8; }
       else if (lay === CLOSE) { z = -13 - 24 * b; x = (a * 2 - 1) * -z * tx * 1.1; y = c < 0.6 ? 0.35 : 0.8 + 5 * d; blur = 1; s = 1.0; }
       else if (lay === ROUND) { z = -24 - 60 * b; x = (a * 2 - 1) * -z * tx * 1.05; y = 0.35; s = 0.9; }
       else if (lay === ASCENT) { const u = (c + this.flow * 0.006 * (0.6 + d)) % 1; z = -(14 + 34 * b); x = (a * 2 - 1) * (-z * 1.0 + 14) * Math.min(1.3, tx * 1.5); y = 1 + u * 62; fade = Math.min(1, u * 8, (1 - u) * 8); }
@@ -589,7 +596,7 @@ class Lanterns implements ArtworkInstance {
       }
       const late = Math.min(60, Math.round((-z - 10) * 0.32)), row = (this.histI - late + 128) & 63;
       const lv = 0.75 * this.hist[row * 64 + Math.min(63, Math.round(3 + a * 53))] + 0.05 * hear.energy;
-      g.set([x, y, z, 0.5 * s * (0.8 + 0.4 * d) * (blur ? 1.25 : 1), lv, d > 0.86 ? 0.8 : 0, fade * (blur ? 0.55 : 0.95), blur], n * 8); n++;
+      g.set([x, y, z, 0.5 * s * (0.8 + 0.4 * d) * (blur ? 0.95 : 1), lv, d > 0.86 ? 0.8 : 0, fade * (blur ? 0.5 + 0.5 * c : 0.95), blur], n * 8); n++;
     }
     return n;
   }
@@ -601,8 +608,8 @@ class Lanterns implements ArtworkInstance {
       const n = l.length; pts.length = 0;
       const at = (i: number): V3 => { const L = l[Math.max(0, Math.min(n - 1, i))]; return [L.x, L.y + 1.12 * L.s, L.sx]; };
       const first = at(0), second = at(1), last = at(n - 1), prev = at(n - 2);
-      const P = (i: number): V3 => i < 0 ? [2 * first[0] - second[0], 2 * first[1] - second[1] + 0.02, first[2]] : i >= n ? [2 * last[0] - prev[0], 2 * last[1] - prev[1] + 0.02, last[2]] : at(i);
-      for (let i = -1; i < n; i++) for (let k = 0; k < 6; k++) {
+      const P = (i: number): V3 => i < 0 ? [first[0] + i * (second[0] - first[0]), first[1] + i * (second[1] - first[1]) * 1.1, first[2]] : i >= n ? [last[0] + (i - n + 1) * (last[0] - prev[0]), last[1] + (i - n + 1) * (last[1] - prev[1]) * 1.1, last[2]] : at(i);
+      for (let i = -3; i < n + 2; i++) for (let k = 0; k < 6; k++) {
         const t = k / 6, p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2), c = [0, 1, 2].map((q) => 0.5 * (2 * p1[q] + (p2[q] - p0[q]) * t + (2 * p0[q] - 5 * p1[q] + 4 * p2[q] - p3[q]) * t * t + (3 * p1[q] - p0[q] - 3 * p2[q] + p3[q]) * t * t * t));
         const w = vp[3] * c[0] + vp[7] * c[1] + vp[11] * c[2] + vp[15], X = (vp[0] * c[0] + vp[4] * c[1] + vp[8] * c[2] + vp[12]) / w, Y = (vp[1] * c[0] + vp[5] * c[1] + vp[9] * c[2] + vp[13]) / w;
         pts.push((X * 0.5 + 0.5) * A, Y * 0.5 + 0.5, 0.0065 / w / ty * 0.5, Math.max(0.25, 0.95 - row * 0.12));
@@ -634,7 +641,7 @@ export const lanterns: ArtworkDef = {
     { id: 'zoom', label: 'Zoom', hint: 'Closer to the lanterns or further away', min: 0.75, max: 1.6, step: 0.01, default: 1, group: 'camera' },
     { id: 'height', label: 'Height', hint: 'Near the water or higher above it', min: 0, max: 1, step: 0.01, default: 0.5, group: 'camera' },
   ],
-  finish: { grain: 0.03, bloom: 0.11, vignette: 0.2, lift: [0.002, 0.002, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
+  finish: { grain: 0.024, bloom: 0.11, vignette: 0.2, lift: [0.002, 0.002, 0.004], gain: [1, 1, 1], gamma: 1, saturation: 1 },
   ambientFps: 30,
   draggable: true,
   drift: 0.35,
