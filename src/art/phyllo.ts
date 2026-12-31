@@ -47,9 +47,9 @@ vec3 shape(vec2 q, float open, float e, float r1, float r2) {
   }
   float u = q.x, v = q.y;
   float L, W, lift, curl, cup, sharp;
-  if (uRay == 1) { L = 4.6; W = 0.86; lift = 0.5 - 0.35 * r1; curl = 0.35 + 0.5 * r2; cup = 0.42; sharp = 0.72; }
-  else if (uKind == 2) { L = 3.5; W = 0.98; lift = mix(1.45, 0.42, open); curl = mix(-1.05, 0.62, open); cup = mix(0.75, 0.42, open); sharp = 0.62; }
-  else if (uKind == 3) { L = 3.0; W = 1.15; lift = mix(1.42, 0.36, open); curl = mix(-0.9, -0.55, open); cup = 0.34; sharp = 0.5; }
+  if (uRay == 1) { L = 5.3; W = 0.8; lift = 0.42 - 0.36 * r1; curl = 0.25 + 0.5 * r2; cup = 0.5; sharp = 0.95; }
+  else if (uKind == 2) { L = 3.5; W = 0.98; lift = mix(0.95, 0.42, open); curl = mix(-1.7, 0.62, open); cup = mix(0.75, 0.42, open); sharp = 0.62; }
+  else if (uKind == 3) { L = 3.0; W = 1.15; lift = mix(0.8, 0.34, open); curl = mix(-1.0, -0.6, open); cup = 0.36; sharp = 0.78; }
   else { L = 2.5; W = 1.16; lift = mix(1.1, 0.5, open); curl = mix(-0.5, 0.45, open); cup = 0.2; sharp = 0.55; }
   lift += 0.32 * e;
   // outline: narrow foot, widest beyond the middle, a soft point
@@ -83,12 +83,13 @@ void main() {
   if (uRay == 1) { sR = rim * (0.985 - 0.035 * r1); t = 1.0; }
   // which way it points decides the pitch: bottom = bass, top = treble, mirrored
   float a = abs(mod(th + 3.14159265, 6.2831853) - 3.14159265) / 3.14159265;
+  if (uKind == 5) { float b = mod(th + 1.1 * t, 2.0943951) / 2.0943951; a = 1.0 - abs(2.0 * b - 1.0); } // the print: three leaves of the same music
   vec2 m = trail(a, t * uWave);
   float near = smoothstep(0.0, 0.12, t);
-  float e = (m.x * 0.7 + m.y * 0.8) * mix(0.6, 1.0, near) * (1.0 - 0.3 * t);
+  float e = (m.x * 0.7 + m.y * 0.8) * mix(0.6, 1.0, near) * (1.0 - 0.3 * t) * (uRay == 1 ? 0.55 : 1.0);
   // born small and closed, gone by shrinking into the dark
   bool blobby = uKind <= 1 || uKind == 5;
-  float grow = blobby ? 0.66 + 0.34 * smoothstep(0.0, uN * 0.4, k) : 0.5 + 0.5 * smoothstep(0.0, uN * 0.45, k);
+  float grow = blobby ? 0.66 + 0.34 * smoothstep(0.0, uN * 0.4, k) : 0.72 + 0.28 * smoothstep(0.0, uN * 0.45, k);
   grow *= smoothstep(-0.5, 5.0, k);
   float leave = 1.0 - smoothstep(uN * 0.86, uN, k);
   if (uRay == 1) { float j = k - uN; leave = smoothstep(0.0, 14.0, j) * (1.0 - smoothstep(uFirstRay(), uFirstRay() + 14.0, j)); grow = 1.0; }
@@ -116,7 +117,7 @@ void main() {
   vW = w;
   vM = vec4(q, clamp(e, 0.0, 1.4), t);
   vS = uLightVP * vec4(w, 1.0);
-  vCol = uRay == 1 ? uC3 : ramp(clamp(t * 1.02 + (r1 - 0.5) * 0.12, 0.0, 1.0));
+  vCol = uRay == 1 ? uC3 : ramp(clamp(t * (uRayN > 0.0 ? 0.7 : 1.02) + (r1 - 0.5) * 0.12, 0.0, 1.0));
   vAcc = vec3(m.y, r1, leave);
   gl_Position = uVP * vec4(w, 1.0);
 }`;
@@ -142,7 +143,7 @@ void main() {
   float e = vM.z, hit = vAcc.x, along = vM.y;
   vec3 base = vCol, c;
   if (uKind == 5 && uRay == 0) {
-    c = mix(base, uAcc, smoothstep(0.35, 0.85, hit));
+    c = mix(base, uAcc, smoothstep(0.2, 0.7, hit));
     fragColor = vec4(mix(uBg, c, vAcc.z), 1.0);
     return;
   }
@@ -158,7 +159,7 @@ void main() {
     base *= mix(vec3(0.34, 0.27, 0.3), vec3(1.06), smoothstep(0.05, 0.8, along)) * (0.94 + 0.1 * vein * (1.0 - edge));
     if (uKind == 3) base = mix(base, uAcc * 0.8, smoothstep(0.8, 1.0, along) * 0.55 + 0.25 * smoothstep(0.8, 1.0, edge) * smoothstep(0.3, 0.9, along));
     if (uKind == 4) base *= mix(0.72, 1.2, smoothstep(0.45, 0.98, along));
-    float occ = smoothstep(-0.05, 0.62, along + 0.22 * e) * 0.86 + 0.14;
+    float occ = smoothstep(-0.05, 0.62, along + 0.22 * e + 0.12 * (1.0 - vM.w)) * 0.84 + 0.16;
     float through = pow(clamp(dot(-v, l) * 0.5 + 0.5, 0.0, 1.0), 2.0) * 0.5 + 0.12 * (1.0 - nl);
     c = base * (wrap * mix(0.3, 1.0, sh) * 1.25 + 0.2 * (0.6 + 0.4 * n.y) + through * 0.32 * smoothstep(0.3, 1.0, along)) * occ;
     c += (uKind == 3 ? 0.2 : 0.055) * pow(nh, uKind == 3 ? 34.0 : 14.0) * sh * vec3(1.0, 0.96, 0.9);
@@ -254,7 +255,7 @@ const palettes: Palette[] = [
   { id: 'agave', name: 'Agave', colors: ['#0c1413', '#b7d6b0', '#6fa89a', '#3f6f78', '#f59aa0'], dark: true },
   { id: 'lagoon', name: 'Lagoon', colors: ['#071018', '#ffd59a', '#2fa8a4', '#2b4fa8', '#fff0c8'], dark: true },
   { id: 'plum', name: 'Plum', colors: ['#100c18', '#f2b8a0', '#a052a0', '#4a3a9a', '#ffd48a'], dark: true },
-  { id: 'poster', name: 'Poster', colors: ['#f0e6d2', '#d8482b', '#e39a2d', '#2c5a66', '#1c2430'], dark: false },
+  { id: 'poster', name: 'Poster', colors: ['#f0e6d2', '#26303c', '#e8a33a', '#2f6670', '#d8432a'], dark: false },
 ];
 
 const MAXN = 1500;
@@ -305,10 +306,11 @@ class Phyllo implements ArtworkInstance {
     const c = 1 / Math.sqrt(N), curv = P.dome ?? 0, rayN = P.rays ?? 0;
     const asp = f.aspect, fov = 0.55, tilt = Math.max(-0.2, Math.min(1.45, (P.tilt ?? 0.3) * 1.35 + f.orbit.pitch));
     const yaw = f.orbit.yaw + this.turn, fit = Math.min(1, asp * 0.95);
-    const wide = (rayN > 0 ? 1.62 : kind >= 2 && kind < 5 ? 1.42 : 1.16) - 0.14 * Math.min(1, curv);
+    const wide = (rayN > 0 ? 1.8 : curv > 0.9 ? 1.32 : kind >= 2 && kind < 5 ? 1.36 : 1.16) - 0.14 * Math.min(1, curv);
     const dist = (wide / Math.tan(fov / 2)) / Math.pow(fit, 0.9) / ((0.62 + 1.3 * (P.zoom ?? 0.35)) * (f.orbit.zoom ?? 1));
     const sy = Math.sin(yaw), cy = Math.cos(yaw), st = Math.sin(tilt), ct = Math.cos(tilt);
-    const at: V3 = [0, curv > 0.9 ? -0.62 : -0.24 * Math.min(1, curv), 0];
+    const at: V3 = [0, curv > 0.9 ? -0.5 : -0.24 * Math.min(1, curv), 0];
+    for (let i = 0; i < 3; i++) at[i] -= [-sy * ct, st, -cy * ct][i] * wide * (curv > 0.9 ? 0 : rayN > 0 ? 0.15 : 0.09) * st;
     const eye = add(at, scale([sy * st, ct, cy * st], dist)), up: V3 = [-sy * ct, st, -cy * ct];
     const vp = mul(perspective(fov, asp, 0.1, 40), lookAt(eye, at, up));
     // the light stays at the upper left of the picture
@@ -353,8 +355,8 @@ export const phyllo: ArtworkDef = {
   controls: [
     { id: 'kind', label: 'Kind', hint: 'What the flower is made of', min: 0, max: 5, step: 1, default: 0, hidden: true },
     { id: 'count', label: 'Seeds', hint: 'How many', min: 200, max: 1300, step: 10, default: 900, hidden: true },
-    { id: 'rays', label: 'Rays', hint: 'Petals around the rim', min: 0, max: 60, step: 1, default: 40, hidden: true },
-    { id: 'dome', label: 'Dome', hint: 'From a flat disc to a globe', min: 0, max: 1.6, step: 0.01, default: 0.35 },
+    { id: 'rays', label: 'Rays', hint: 'Petals around the rim', min: 0, max: 64, step: 1, default: 62, hidden: true },
+    { id: 'dome', label: 'Dome', hint: 'From a flat disc to a globe', min: 0, max: 1.8, step: 0.01, default: 0.35 },
     { id: 'reach', label: 'Relief', hint: 'How high a note raises the seeds it passes', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'wave', label: 'Travel', hint: 'How long a note takes from the center to the rim', min: 0, max: 1, step: 0.01, default: 0.35 },
     { id: 'bloom', label: 'Bloom', hint: 'How fast new seeds are born', min: 0, max: 1, step: 0.01, default: 0.35 },
@@ -363,17 +365,17 @@ export const phyllo: ArtworkDef = {
     { id: 'zoom', label: 'Zoom', hint: 'Closer or further away', min: 0, max: 1, step: 0.01, default: 0.35, group: 'camera' },
     { id: 'tilt', label: 'Tilt', hint: 'Look straight down, or across it', min: 0, max: 1, step: 0.01, default: 0.35, group: 'camera' },
   ],
-  finish: { grain: 0.035, bloom: 0.07, vignette: 0.16, lift: [0.002, 0.002, 0.002], gain: [1, 1, 1], gamma: 1, saturation: 1.03 },
+  finish: { grain: 0.035, bloom: 0.045, vignette: 0.16, lift: [0.002, 0.002, 0.002], gain: [1, 1, 1], gamma: 1, saturation: 1.03 },
   ambientFps: 30,
   create: (ctx) => new Phyllo(ctx),
   draggable: true,
   drift: 0.35,
   variants: [
-    { name: 'Sunflower', params: { kind: 0, count: 900, rays: 40, dome: 0.4 }, palette: 'august' },
-    { name: 'Dahlia', params: { kind: 2, count: 420, rays: 0, dome: 0.75, size: 1 }, palette: 'dahlia' },
+    { name: 'Sunflower', params: { kind: 0, count: 900, rays: 62, dome: 0.4 }, palette: 'august' },
+    { name: 'Dahlia', params: { kind: 2, count: 460, rays: 0, dome: 0.5, size: 1.08 }, palette: 'dahlia' },
     { name: 'Glass beads', params: { kind: 1, count: 760, rays: 0, dome: 0.3, size: 0.86 }, palette: 'lagoon' },
-    { name: 'Succulent', params: { kind: 3, count: 260, rays: 0, dome: 0.5, size: 1 }, palette: 'agave' },
-    { name: 'Cone', params: { kind: 4, count: 620, rays: 0, dome: 1.4, tilt: 0.8 }, palette: 'plum' },
+    { name: 'Succulent', params: { kind: 3, count: 260, rays: 0, dome: 0.35, size: 1.1 }, palette: 'agave' },
+    { name: 'Cone', params: { kind: 4, count: 760, rays: 0, dome: 1.7, tilt: 0.72 }, palette: 'plum' },
     { name: 'Print', params: { kind: 5, count: 1000, rays: 0, dome: 0, tilt: 0, size: 0.9 }, palette: 'poster' },
   ],
 };
