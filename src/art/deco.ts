@@ -67,7 +67,7 @@ class Voyage implements ArtworkInstance {
       const y0 = yc - half, y1 = Math.min(cy + R - 1e-5, yc + half); if (y1 <= y0) continue;
       const v = slot(this.hear.spec, i, Math.ceil(n)), h = slot(this.hear.hit, i, Math.ceil(n)), ink = mixc(C, B, 0.75 * ease(0.35, 1, u));
       // at rest its ends are the circle itself; as its pitch plays the whole bar slides out, and the ends turn round
-      const want = R * 0.9 * reach * (0.85 * v * v + 0.3 * h * v), out = room * (1 - Math.exp(-want / room)), k1 = ease(0, half * 1.2, out), hh = (y1 - y0) / 2, ym = (y0 + y1) / 2, cm = chord(ym);
+      const loud = (Math.max(0, v - 0.22) / 0.78) * clamp01((1 - u) * 4), want = R * 1.1 * reach * (loud * loud + 0.35 * h * loud), out = room * (1 - Math.exp(-want / room)), k1 = ease(0, half * 1.2, out), hh = (y1 - y0) / 2, ym = (y0 + y1) / 2, cm = chord(ym);
       p.ink(ink);
       for (let k = 0; k <= 28; k++) { const q = -Math.cos(Math.PI * k / 28), c = lerp(chord(ym + q * hh), cm - hh * 0.5 + hh * Math.sqrt(Math.max(0, 1 - q * q)), k1) + out; p.a(cx - c, ym + q * hh).b(cx + c, ym + q * hh); } p.fill();
     }
@@ -119,7 +119,7 @@ class Voyage implements ArtworkInstance {
         const u = (i + 0.5) / n; if (u > 0.5 && u < 0.5 + 1.6 / n) continue; // the dark gap between the two broad rings
         const pitch = (i + 0.5) / Math.ceil(n), r = r0 + (i + 0.5) * step, grow = clamp01(n - i);
         p.ink(u < 0.18 ? mixc(S, L, 0.5) : u < 0.5 ? B : u < 0.86 ? L : C, grow);
-        const w = (q: number) => { const v = this.past.soft(pitch, q * 4.2, 0.07) * (1 - 0.7 * q) * ease(0, 0.03, q) * ease(1, 0.9, q); return step * Math.min(0.46, 0.05 * x.weight + 0.5 * reach * v); };
+        const w = (q: number) => { const v = this.past.soft(pitch, q * 4.2, 0.07) * (1 - 0.7 * q) * ease(0, 0.03, q) * ease(1, 0.9, q); return step * Math.min(0.46, 0.05 * x.weight + 0.62 * reach * v * Math.min(1, 0.35 + 1.3 * v)); };
         const N = Math.min(220, Math.max(60, Math.round(r / p.px * 0.4)));
         if (front) at(r, -0.35, true, w, N >> 1, Math.PI, TAU); else at(r, -0.35, false, w, N, 0, TAU * (1 - 1 / (N + 1)));
       }
@@ -167,7 +167,7 @@ class Voyage implements ArtworkInstance {
       p.ink(mixc(G, L, 0.3), 1, mixc(C, B, pitch));
       for (let k = 0; k <= 110; k++) {
         const q = k / 110, s = 0.006 + 1.1 * Math.pow(q, 1.7), v = this.past.soft(pitch, q * 2.3, 0.1) * ease(0, 0.06, q);
-        p.to(vx + dx * s, hy - hy * s, gap * s * Math.min(0.4, 0.03 * x.weight + 0.4 * v * v * reach + 0.06 * v), 1, clamp01(v * 2 - 0.12));
+        p.to(vx + dx * s, hy - hy * s, gap * s * (0.085 * x.weight + 0.15 * v * reach), 1, clamp01(v * 2.1 - 0.1));
       }
       p.stroke();
     }
@@ -206,7 +206,7 @@ class Voyage implements ArtworkInstance {
       const u = (i + 0.5) / n, k0 = 0.3 + 0.68 * u, ax = lerp(fx, tx, k0), ay = lerp(fy, ty, k0), bx = lerp(fx + 0.09 * A, A * 1.1, Math.pow(u, 0.96)), by = deck(bx) + 0.004;
       const pitch = 1 - u, v = this.hear.at(pitch), h = this.hear.hitAt(pitch), amp = 0.017 * h * reach * (0.5 + 0.5 * u), l = Math.hypot(bx - ax, by - ay), nx = -(by - ay) / l, ny = (bx - ax) / l, sw = Math.sin(x.f.time * (17 + 9 * pitch) + i), a = clamp01(n - i);
       if (amp > 0.0006) { for (let k = 0; k <= 24; k++) { const q = k / 24; p.to(lerp(ax, bx, q), lerp(ay, by, q), amp * Math.sin(Math.PI * q), 0.2 * a); } p.stroke(); }
-      for (let k = 0; k <= 24; k++) { const q = k / 24, o = amp * sw * Math.sin(Math.PI * q); p.to(lerp(ax, bx, q) + nx * o, lerp(ay, by, q) + ny * o, 0.0009 * x.weight + 0.0036 * v * reach, a); } p.stroke();
+      for (let k = 0; k <= 24; k++) { const q = k / 24, o = amp * sw * Math.sin(Math.PI * q); p.to(lerp(ax, bx, q) + nx * o, lerp(ay, by, q) + ny * o, 0.0009 * x.weight + 0.0052 * v * Math.min(1, 0.25 + 1.2 * v) * reach, a); } p.stroke();
     }
     p.clipDisc(sx, sy, R, false); p.flush({ keep: true, tint: [D, D] }); p.clipDisc(sx, sy, R); p.flush({ tint: [mixc(D, C, 0.08), D], sent: true }); p.noClip();
     // deck, a tram, lamp posts
@@ -223,7 +223,7 @@ class Voyage implements ArtworkInstance {
 
   // ---------------------------------------------------------------- palm coast
   private palm(x: Ctx) {
-    const { p, A, W, S, G, C, B, D, L, reach } = x, hz = 0.2, sx = A * 0.71, sy = 0.56, R = 0.26 * W * x.size;
+    const { p, A, W, S, G, C, D, L, reach } = x, hz = 0.2, sx = A * 0.71, sy = 0.56, R = 0.26 * W * x.size;
     p.ink(mixc(S, L, 0.6)); p.disc(sx, sy, R * 1.4); p.ink(C); p.disc(sx, sy, R);
     p.ink(mixc(G, S, 0.22)); p.rect(-1, -1, A + 1, hz);
     for (let j = 0; j < 9; j++) { const u = (j + 0.5) / 9, v = slot(this.hear.spec, 8 - j, 10), y = hz - 0.012 - 0.17 * Math.pow(u, 1.2), w = R * (0.9 - 0.3 * u) * (0.45 + 0.8 * v * reach), d = 0.01 * Math.sin(x.t * 0.8 + j * 2.4); p.ink(j % 2 ? C : L); for (let k = 0; k <= 32; k++) { const q = k / 16 - 1; p.to(sx + d + q * w, y, (0.002 + 0.003 * u) * Math.pow(Math.max(0, 1 - q * q), 0.6)); } p.stroke(); }
@@ -256,14 +256,15 @@ class Voyage implements ArtworkInstance {
   private city(x: Ctx) {
     const { p, A, W, S, G, C, B, D, L, reach } = x, mx = A * 0.735, my = 0.665, R = 0.205 * W * x.size;
     // searchlights from behind the towers
-    for (let i = 0; i < 4; i++) { const v = slot(this.hear.spec, i * 2 + 1, 8), ox = A * [0.16, 0.46, 0.6, 0.93][i], a = [1.22, 1.98, 1.1, 2.0][i] + 0.12 * Math.sin(x.t * 0.16 + i * 2), h = 0.035 + 0.06 * v * reach; p.ink(mixc(S, L, 0.09 + 0.012 * i), 0.85); p.v(ox, 0.1).v(ox + Math.cos(a - h) * 1.6, 0.1 + Math.sin(a - h) * 1.6).v(ox + Math.cos(a + h) * 1.6, 0.1 + Math.sin(a + h) * 1.6).poly(); }
+    p.ink(mixc(S, C, 0.1)); p.disc(mx, my, R * 2.3); p.ink(mixc(S, C, 0.22)); p.disc(mx, my, R * 1.6);
+    for (let i = 0; i < 2; i++) { const v = slot(this.hear.spec, i * 2 + 1, 8), ox = A * [0.12, 0.46][i], a = [1.2, 2.02][i] + 0.12 * Math.sin(x.t * 0.16 + i * 2), h = 0.035 + 0.06 * v * reach; p.ink(mixc(S, L, 0.09 + 0.012 * i), 0.85); p.v(ox, 0.1).v(ox + Math.cos(a - h) * 1.6, 0.1 + Math.sin(a - h) * 1.6).v(ox + Math.cos(a + h) * 1.6, 0.1 + Math.sin(a + h) * 1.6).poly(); }
     p.ink(C); p.disc(mx, my, R);
     p.ink(L); for (let i = 0; i < 26; i++) { const q = rnd(i + 3) * A, y = 0.55 + 0.44 * rnd(i + 90); if (Math.hypot(q - mx, y - my) > R * 1.2) p.disc(q, y, 0.0009 + 0.0012 * rnd(i + 50)); }
     // the far city, one flat tone
     p.ink(mixc(S, L, 0.045)); for (let i = 0; i < 22; i++) { const q = (i + 0.2 * rnd(i)) / 21 * A, w = A * (0.018 + 0.016 * rnd(i + 5)), h = 0.24 + 0.26 * rnd(i + 11) * (0.6 + 0.4 * Math.sin(i * 0.9)) ; p.rect(q - w, -0.02, q + w, h); if (rnd(i + 17) > 0.45) p.rect(q - w * 0.6, h - 0.01, q + w * 0.6, h + 0.03); if (rnd(i + 23) > 0.6) p.seg(q, h, q, h + 0.09, 0.0013); }
     // the near city: x, half width, height, crown, columns of windows
-    const T = [[0.02, 0.045, 0.40, 1, 5], [0.112, 0.036, 0.56, 2, 4], [0.2, 0.044, 0.44, 0, 5], [0.31, 0.054, 0.71, 3, 6], [0.415, 0.041, 0.50, 1, 4], [0.5, 0.036, 0.62, 4, 4], [0.59, 0.05, 0.38, 0, 5], [0.69, 0.04, 0.47, 5, 4], [0.785, 0.049, 0.33, 1, 5], [0.885, 0.037, 0.53, 2, 4], [0.975, 0.045, 0.37, 0, 5]];
-    const total = T.reduce((a, t) => a + t[4], 0), fl = 0.0165; let col = 0;
+    const T = [[0.02, 0.045, 0.40, 1, 5], [0.112, 0.036, 0.56, 2, 4], [0.2, 0.044, 0.44, 0, 5], [0.31, 0.054, 0.71, 3, 6], [0.415, 0.041, 0.50, 1, 4], [0.5, 0.036, 0.62, 4, 4], [0.59, 0.05, 0.38, 0, 5], [0.69, 0.04, 0.45, 2, 4], [0.785, 0.049, 0.33, 1, 5], [0.885, 0.037, 0.53, 2, 4], [0.975, 0.045, 0.37, 0, 5]];
+    const total = T.reduce((a, t) => a + t[4], 0); let col = 0;
     for (const [tx, hw, h, crown, cols] of T) {
       const q = tx * A, w = hw * A * (A < 1 ? 1.12 : 1), body = mixc(G, S, 0.1), dark = mixc(D, G, 0.35), edge = q + w * 0.56, k = w;
       const block = (half: number, y0: number, y1: number) => { p.ink(body); p.rect(q - half, y0, q + half, y1); p.ink(dark); p.rect(q + half * 0.62, y0, q + half, y1); };
@@ -276,18 +277,15 @@ class Voyage implements ArtworkInstance {
         p.ink(dark); p.seg(q, h + 0.18, q, h + 0.285, 0.0022, 1, 0.0005);
       }
       if (crown === 4) { block(k * 0.78, h - 0.001, h + 0.022); p.ink(body); for (let i = 0; i <= 24; i++) { const a = Math.PI * i / 24; p.a(q + Math.cos(a) * k * 0.6, h + 0.021).b(q + Math.cos(a) * k * 0.6, h + 0.021 + Math.sin(a) * k * 0.72); } p.fill(); p.ink(dark); p.seg(q, h + 0.02 + k * 0.7, q, h + 0.09 + k * 0.7, 0.0016, 1, 0.0006); }
-      p.ink(body); if (crown === 5) p.v(q - w, -0.02).v(q + w, -0.02).v(q + w, h).v(q - w, h + 0.075).poly(); else p.rect(q - w, -0.02, q + w, h);
-      p.ink(dark); if (crown === 5) p.v(edge, -0.02).v(q + w, -0.02).v(q + w, h).v(edge, h + 0.075 * 0.22).poly(); else p.rect(edge, -0.02, q + w, h);
+      p.ink(body); p.rect(q - w, -0.02, q + w, h);
+      p.ink(dark); p.rect(edge, -0.02, q + w, h);
       // windows: every column is a pitch and lights from the street up
       const x0 = q - w * 0.86, x1 = edge - w * 0.12, cw = (x1 - x0) / cols, top = h - 0.03;
       for (let j = 0; j < cols; j++, col++) {
-        const v = clamp01(this.hear.at((col + 0.5) / total) * (0.55 + 0.6 * reach)), cx = x0 + (j + 0.5) * cw, wh = cw * (0.2 + 0.09 * x.weight);
-        p.ink(mixc(body, L, 0.035)); p.rect(cx - wh, 0, cx + wh, top);
-        // whole floors light up; the next one is on its way
-        const floors = (top / fl) * Math.min(1, 0.1 + 0.95 * v), whole = Math.floor(floors), y1 = top - (Math.ceil(top / fl) - whole) * fl, ink = mixc(B, L, 0.25);
-        p.ink(ink); if (y1 > 0) p.rect(cx - wh, -0.02, cx + wh, y1); p.ink(ink, floors - whole); p.rect(cx - wh, Math.max(0, y1), cx + wh, Math.min(top, y1 + fl));
+        const v = clamp01(this.hear.at((col + 0.5) / total) * (0.55 + 0.6 * reach)), cx = x0 + (j + 0.5) * cw, wh = cw * (0.17 + 0.1 * x.weight);
+        const pill = (y1: number) => { p.v(cx - wh, -0.02).v(cx + wh, -0.02); for (let i = 0; i <= 8; i++) { const a = Math.PI * i / 8; p.v(cx + Math.cos(a) * wh, y1 - wh + Math.sin(a) * wh); } p.poly(); };
+        p.ink(dark); pill(top); p.ink(mixc(mixc(C, B, 0.5), L, 0.25 + 0.5 * v)); pill(0.03 + (top - 0.03) * Math.min(1, 0.06 + 0.98 * v));
       }
-      p.ink(body); for (let y = top - fl; y > 0; y -= fl) p.rect(x0 - 0.002, y, x1 + 0.002, y + fl * 0.26);
     }
     p.flush();
   }
@@ -303,7 +301,7 @@ class Voyage implements ArtworkInstance {
       for (let j = 0; j <= 90; j++) {
         const q = j / 90, open = 0.03 * s + (0.36 + 0.05 * Math.sin(x.t * 0.2)) * Math.pow(q, 1.15), v = this.past.soft(pitch, q * 3.4, 0.09) * ease(0, 0.08, q);
         const X1 = fx - 0.02 * s - q * (fx + 0.12), Y1 = fy - 0.004 + 0.012 * Math.sin(q * 3) - 0.26 * Math.pow(q, 1.7) + k * open + 0.022 * q * Math.sin(q * 9 - x.t * 0.9 + k * 1.5);
-        p.to(X1, Y1, (open / n) * Math.min(0.62, 0.09 * x.weight + 0.55 * v * reach) + 0.0004, 1 - 0.25 * q);
+        p.to(X1, Y1, (open / n) * Math.min(0.62, 0.07 * x.weight + 0.95 * v * Math.min(1, 0.3 + 1.4 * v) * reach) + 0.0004, 1 - 0.25 * q);
       }
       p.stroke();
     }
@@ -355,13 +353,13 @@ class Voyage implements ArtworkInstance {
     // the peak: shaded west face, bright east face, a broken ridge between them
     const west = [0.37, 0.9, 0.345, 0.845, 0.35, 0.82, 0.3, 0.72, 0.262, 0.665, 0.21, 0.6, 0.165, 0.51, 0.07, 0.38, -0.02, 0.29, -0.2, 0.1, -0.3, 0.0], east = [0.37, 0.9, 0.393, 0.86, 0.42, 0.79, 0.468, 0.715, 0.5, 0.64, 0.56, 0.56, 0.6, 0.47, 0.68, 0.37, 0.76, 0.25, 0.9, 0.1, 1.0, 0.0], ridge = [0.37, 0.9, 0.366, 0.85, 0.386, 0.79, 0.362, 0.72, 0.392, 0.655, 0.372, 0.58, 0.425, 0.49, 0.392, 0.4, 0.452, 0.3, 0.42, 0.2, 0.47, 0.1, 0.45, 0.0];
     face(west, east, D); face(ridge, east, L);
-    // cut like a woodblock: snow lies in the gullies of the dark side, ribs of rock show through on the bright one
-    const on = (P: number[], y: number) => { for (let i = 0; i + 3 < P.length; i += 2) if (y <= P[i + 1] && y >= P[i + 3]) return P[i] + (P[i + 2] - P[i]) * (P[i + 1] - y) / (P[i + 1] - P[i + 3]); return P[P.length - 2]; };
-    for (let i = 0; i < 34; i++) {
-      const y = 0.85 - 0.72 * Math.pow((i + 0.5) / 34, 0.9), dark = i % 2 === 0, side = dark ? -1 : 1, r0 = on(ridge, y), e0 = on(dark ? west : east, y), f = dark ? 0.12 + 0.62 * rnd(i + 3) : 0.1 + 0.7 * rnd(i + 9);
-      const u0 = lerp(r0, e0, f), l = (0.07 + 0.16 * rnd(i + 60)) * (0.55 + 0.75 * (1 - y)), w = (0.0035 + 0.0075 * rnd(i + 80)) * (0.5 + 0.7 * (1 - y)) * x.weight, sl = side * (0.42 + 0.22 * rnd(i + 40));
-      p.ink(dark ? L : D); for (let j = 0; j <= 22; j++) { const q = j / 22, yy = y - l * q; p.to(X(u0 + sl * l * q * (0.55 + 0.55 * q) + 0.004 * Math.sin(q * 9 + i)), yy, w * Math.pow(q, 0.45) * Math.pow(1 - q, 0.8) * 2 * (0.8 + 0.2 * Math.sin(q * 14 + i * 2))); } p.stroke();
-    }
+    // lesser ridges run down from every turn of the main one, each with a lit and a shaded side
+    const plane = (P: number[], ink: RGB) => { p.ink(ink); for (let i = 0; i < P.length; i += 2) p.v(X(P[i]), P[i + 1]); p.poly(); };
+    const mid = mixc(D, S, 0.2), pale = mixc(L, S, 0.2);
+    plane([0.366, 0.85, 0.386, 0.79, 0.362, 0.72, 0.285, 0.565], mid); plane([0.362, 0.72, 0.392, 0.655, 0.372, 0.58, 0.225, 0.345], mid); plane([0.372, 0.58, 0.425, 0.49, 0.392, 0.4, 0.21, 0.13], mid); plane([0.392, 0.4, 0.452, 0.3, 0.42, 0.2, 0.32, 0.03], mid);
+    plane([0.25, 0.62, 0.262, 0.545, 0.155, 0.36, 0.17, 0.46], mid); plane([0.128, 0.42, 0.14, 0.35, 0.02, 0.17, 0.045, 0.28], mid);
+    plane([0.386, 0.79, 0.362, 0.72, 0.392, 0.655, 0.485, 0.555], pale); plane([0.392, 0.655, 0.372, 0.58, 0.425, 0.49, 0.585, 0.3], pale); plane([0.425, 0.49, 0.392, 0.4, 0.452, 0.3, 0.64, 0.09], pale);
+    plane([0.505, 0.625, 0.52, 0.565, 0.69, 0.33, 0.6, 0.465], pale); plane([0.66, 0.375, 0.66, 0.31, 0.83, 0.1, 0.76, 0.24], pale);
     // foothills
     for (let j = 0; j < 2; j++) { p.ink(j ? G : mixc(G, S, 0.35)); for (let i = 0; i <= 140; i++) { const q = -0.02 + (A + 0.04) * i / 140, u = q / A; p.a(q, -0.05).b(q, j ? 0.085 + 0.05 * Math.sin(u * 4.2 + 2.6) + 0.012 * Math.sin(u * 11) : 0.17 + 0.05 * Math.sin(u * 5.5 + 0.4) + 0.012 * Math.sin(u * 13 + 1)); } p.fill(); }
     p.flush();
@@ -392,10 +390,10 @@ export const deco: ArtworkDef = {
   variants: [
     { name: 'Striped Sun', params: { form: 0 }, palette: 'cream' },
     { name: 'Ringed Planet', params: { form: 1 }, palette: 'midnight' },
-    { name: 'Night Express', params: { form: 2 }, palette: 'rose' },
+    { name: 'Night Express', params: { form: 2 }, palette: 'midnight' },
     { name: 'Harp Bridge', params: { form: 3 }, palette: 'dusk' },
     { name: 'Palm Coast', params: { form: 4 }, palette: 'teal' },
-    { name: 'Skyline', params: { form: 5 }, palette: 'midnight' },
+    { name: 'Skyline', params: { form: 5 }, palette: 'rose' },
     { name: 'Ocean Liner', params: { form: 6 }, palette: 'cream' },
     { name: 'Summit', params: { form: 7 }, palette: 'swiss' },
   ],

@@ -55,6 +55,10 @@ export type RGB = readonly number[];
 export const mixc = (a: RGB, b: RGB, t: number): number[] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 export const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 export const ease = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+/** Perceived lightness 0..1 of a linear color. */
+export const lum = (c: RGB) => Math.sqrt(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
+/** The first ink that stands out from the ground it is printed on. */
+export const legible = (ground: RGB, ...inks: RGB[]) => inks.find((c) => Math.abs(lum(c) - lum(ground)) > 0.24) ?? inks.reduce((a, b) => (Math.abs(lum(a) - lum(ground)) > Math.abs(lum(b) - lum(ground)) ? a : b));
 export const TAU = Math.PI * 2;
 
 const F = 8;
@@ -255,7 +259,7 @@ export class Past {
     const u = r - r0, x = clamp01(p) * (SPEC_N - 1), k = Math.min(SPEC_N - 2, Math.floor(x)); let v = x - k; v = v * v * (3 - 2 * v);
     const o = (r0 % this.rows) * SPEC_N * 2 + k * 2 + c, q = (Math.min(this.wrote, r0 + 1) % this.rows) * SPEC_N * 2 + k * 2 + c, a = this.a;
     const A = a[o] + (a[o + 2] - a[o]) * v, B = a[q] + (a[q + 2] - a[q]) * v;
-    return A + (B - A) * u;
+    return (A + (B - A) * u) * clamp01((this.t - Math.max(0, ago)) / 0.7); // the first notes swell in
   }
   at(pitch: number, ago: number) { return this.get(pitch, ago, 0); }
   hit(pitch: number, ago: number) { return this.get(pitch, ago, 1); }

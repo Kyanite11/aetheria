@@ -1,227 +1,152 @@
-// Solstice — a mid-century Japanese / Bauhaus retro-futurist graphic poster
-// brought to life by sound. Crisp matte lithograph fields, split solar arcs,
-// resonant stacked frequency chords, and clean geometric satellites moving
-// with Swiss-poster precision.
+// Solstice — flat Japanese and Swiss prints around one sun, on lib/print:
+//   Rising Sun    the sun's reflection is a stack of bars, a pitch per bar
+//   Line Sun      a sheet of fine lines; the sun is where they thicken, and
+//                 every note runs outward along its own line
+//   Split Totem   half discs either side of a split, stretching as they play
+//   Cut Target    a target cut into strips that slide out of line and back
+//   Moon Phases   low to high across, the newest sound at the bottom; every
+//                 moon waxes with its pitch and the wave climbs the sheet
+//   Orbital Arch  arches that reach round as far as their pitch plays
 
-import { PRELUDE, blit, type Program, type Target } from '../gl/core';
+import type { Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
-import { env, SPEC_N } from '../audio/features';
-
-const FRAG = PRELUDE + `
-uniform float uAspect, uTime, uBass, uMid, uTreble, uKick, uPhase;
-uniform int uMode; // 0 = Rising Sun, 1 = Split Totem, 2 = Phase Grid, 3 = Orbital Arch
-uniform float uScale, uSpacing;
-uniform float uSpec[${SPEC_N}];
-uniform vec3 uPaper, uField, uSun, uInk, uAccent;
-
-float spec(float x) {
-  float fx = clamp(x, 0.0, 1.0) * ${(SPEC_N - 1).toFixed(1)};
-  int i = min(int(fx), ${SPEC_N - 2});
-  float t = clamp(fx - float(i), 0.0, 1.0);
-  return mix(uSpec[i], uSpec[i + 1], t * t * (3.0 - 2.0 * t));
-}
-
-float disc(vec2 p, vec2 c, float r) {
-  float aa = max(fwidth(length(p - c)), 0.0014);
-  return smoothstep(r + aa, r - aa, length(p - c));
-}
-
-float ring(vec2 p, vec2 c, float r, float w) {
-  float d = abs(length(p - c) - r);
-  float aa = max(fwidth(d), 0.0012);
-  return smoothstep(w + aa, w - aa, d);
-}
-
-float box(vec2 p, vec2 c, vec2 b) {
-  vec2 q = abs(p - c) - b;
-  float d = max(q.x, q.y);
-  float aa = max(fwidth(d), 0.0012);
-  return smoothstep(aa, -aa, d);
-}
-
-void main() {
-  vec2 p = vec2(vUv.x * uAspect, vUv.y);
-  vec2 c = vec2(uAspect * 0.5, 0.5);
-  float paperGrain = 0.965 + 0.06 * fbm(p * 8.0, 3) + 0.02 * (vnoise(gl_FragCoord.xy * 0.5) - 0.5);
-  vec3 col = uPaper;
-
-  if (uMode == 0) {
-    // 0: RISING SUN — Bauhaus split horizon, giant breathing solar disc, stacked frequency chords below
-    float hz = 0.44;
-    col = mix(uPaper, uField, smoothstep(hz + 0.0015, hz - 0.0015, p.y));
-    // Vertical architectural framing pillars on far flanks
-    float margin = uAspect * 0.08;
-    float inFrame = step(margin, p.x) * step(p.x, uAspect - margin);
-
-    // Massive sun rising behind the horizon, subtly sliced by a breathing acoustic equator
-    vec2 sc = vec2(c.x, hz + 0.06 + 0.04 * uBass);
-    float R = (0.24 + 0.09 * uScale) * (1.0 + 0.07 * uBass);
-    float sMask = disc(p, sc, R) * step(hz, p.y);
-    col = mix(col, uSun, sMask);
-
-    // Concentric fine resonance rings expanding from the sun into the sky
-    for (int i = 0; i < 4; i++) {
-      float fi = float(i);
-      float rr = R + (0.045 + 0.045 * fi) * (0.8 + 0.4 * uSpacing) + spec(0.15 + fi * 0.22) * 0.035;
-      col = mix(col, uInk, ring(p, sc, rr, 0.0015) * step(hz, p.y) * (0.65 - fi * 0.12));
-    }
-
-    // Stacked graphic frequency bars reflected beneath the horizon like modernist print slats
-    if (p.y < hz && inFrame > 0.5) {
-      float rows = 14.0;
-      float ny = (hz - p.y) / (hz - 0.06);
-      if (ny > 0.0 && ny < 1.0) {
-        float rowIdx = floor(ny * rows);
-        float rowF = fract(ny * rows);
-        float uBand = rowIdx / rows;
-        float v = spec(uBand);
-        float halfW = (0.05 + 0.32 * (1.0 - uBand * 0.55) * (0.35 + 0.85 * v)) * (0.7 + 0.6 * uScale);
-        float barH = 0.28 + 0.38 * (1.0 - uBand * 0.5);
-        float inBar = smoothstep(halfW + 0.002, halfW - 0.002, abs(p.x - c.x))
-                    * smoothstep(barH, barH - 0.06, abs(rowF - 0.5));
-        vec3 bCol = mix(uSun, uAccent, uBand);
-        col = mix(col, bCol, inBar);
-      }
-    }
-    // Crisp ink horizon line
-    col = mix(col, uInk, smoothstep(0.0022, 0.0006, abs(p.y - hz)) * inFrame);
-  } else if (uMode == 1) {
-    // 1: SPLIT TOTEM — iconic vertical dual-field poster with offset half-discs & swinging chord pendulum
-    float splitX = c.x + 0.04 * sin(uPhase * 0.4);
-    col = mix(uPaper, uField, smoothstep(splitX - 0.0015, splitX + 0.0015, p.x));
-    for (int i = 0; i < 5; i++) {
-      float fi = float(i);
-      float u = fi / 4.0;
-      float v = spec(u * 0.85);
-      float cy = 0.17 + u * 0.66;
-      float r = (0.055 + 0.035 * uScale) * (0.75 + 0.55 * v);
-      float shift = (i % 2 == 0 ? -1.0 : 1.0) * (0.04 + 0.14 * v * uSpacing);
-      vec2 dc = vec2(splitX + shift, cy);
-      float m = disc(p, dc, r);
-      vec3 dCol = i == 2 ? uSun : (i % 2 == 0 ? uInk : uAccent);
-      col = mix(col, dCol, m);
-      col = mix(col, uPaper, ring(p, vec2(splitX - shift * 0.6, cy), r * 0.72, 0.0016) * 0.85);
-    }
-    // Crisp razor-edged central meridian axis (clean square ends, zero top/bottom blur)
-    col = mix(col, uInk, box(p, vec2(splitX, 0.5), vec2(0.0014, 0.43)));
-  } else if (uMode == 2) {
-    // 2: PHASE GRID — Swiss typographic grid of lunar phase circles reacting to 16 spectrum bands
-    col = uField;
-    float cols = 6.0, rows = 4.0;
-    vec2 margin = vec2(uAspect * 0.12, 0.12);
-    vec2 area = vec2(uAspect, 1.0) - margin * 2.0;
-    vec2 g = (p - margin) / area;
-    if (g.x > 0.0 && g.x < 1.0 && g.y > 0.0 && g.y < 1.0) {
-      vec2 cell = floor(g * vec2(cols, rows));
-      vec2 f = fract(g * vec2(cols, rows)) - 0.5;
-      float idx = cell.y * cols + cell.x;
-      float uBand = idx / (cols * rows - 1.0);
-      float v = spec(uBand);
-      // Aspect-corrected local coords inside each tile
-      vec2 q = vec2(f.x * (area.x / cols), f.y * (area.y / rows));
-      float maxR = min(area.x / cols, area.y / rows) * (0.32 + 0.12 * uScale);
-      float r = maxR * (0.48 + 0.52 * v);
-      // Outer subtle print ring
-      col = mix(col, uInk, ring(q, vec2(0.0), maxR * 0.96, 0.0012) * 0.45);
-      // Lunar phase cutout: a second offset disc carves a crescent whose phase rotates with time + music
-      float phaseShift = (0.35 + 0.55 * sin(uPhase * 0.7 + idx * 0.65)) * r * 1.15;
-      float moon = disc(q, vec2(0.0), r) * (1.0 - disc(q, vec2(phaseShift, 0.0), r * 0.92));
-      vec3 mCol = mod(cell.x + cell.y, 2.0) < 0.5 ? uSun : uAccent;
-      col = mix(col, mCol, moon);
-      // Bright dot on beat for active cells
-      col = mix(col, uPaper, disc(q, vec2(0.0), maxR * 0.14 * (0.4 + v)) * step(0.45, v));
-    }
-  } else {
-    // 3: ORBITAL ARCH — grand architectural concentric rainbow-like poster arches + orbiting solar spheres
-    col = uPaper;
-    vec2 base = vec2(c.x, 0.14);
-    // Background arch field
-    float outerR = 0.62 + 0.14 * uScale;
-    col = mix(col, uField, disc(p, base, outerR) * step(base.y, p.y));
-    // 7 crisp nested spectrum arches rising from the floor line
-    for (int i = 0; i < 7; i++) {
-      float fi = float(i);
-      float u = fi / 6.0;
-      float v = spec(u * 0.9);
-      float rr = 0.12 + u * (outerR - 0.16);
-      float thick = (0.010 + 0.022 * v) * (0.7 + 0.6 * uSpacing);
-      float arch = ring(p, base, rr, thick) * step(base.y, p.y);
-      vec3 aCol = mix(uSun, uAccent, u);
-      if (i == 0 || i == 6) aCol = uInk;
-      col = mix(col, aCol, arch);
-      // Geometric satellite riding each arch at a tempo-driven angle
-      float ang = 0.25 + 2.64 * (0.5 + 0.5 * sin(uPhase * (0.35 + 0.18 * fi) + fi * 1.3));
-      vec2 sp = base + vec2(cos(ang), sin(ang)) * rr;
-      col = mix(col, i % 2 == 0 ? uInk : uPaper, disc(p, sp, 0.011 + 0.014 * v));
-    }
-    // Crisp architectural baseline + plinth bar
-    col = mix(col, uInk, box(p, vec2(c.x, base.y - 0.008), vec2(outerR + 0.06, 0.004)));
-  }
-
-  col *= paperGrain;
-  fragColor = vec4(col, 1.0);
-}`;
+import { Hear } from './lib/hear';
+import { Past, Print, clamp01, ease, legible, mixc, slot, type RGB } from './lib/print';
 
 const palettes: Palette[] = [
-  // paper, secondary field, sun/primary, ink, accent
+  // paper, field, sun, ink, accent
   { id: 'kyoto', name: 'Kyoto print', colors: ['#efe6d5', '#1d2d3d', '#e44d2e', '#171615', '#e8b64c'] },
   { id: 'bauhaus', name: 'Bauhaus', colors: ['#f2ece0', '#233a5c', '#d93c26', '#181818', '#eab838'] },
-  { id: 'midnight', name: 'Midnight litho', colors: ['#12141c', '#1e2738', '#f0744a', '#efe7d6', '#72c8b8'], dark: true },
+  { id: 'midnight', name: 'Midnight litho', colors: ['#141722', '#25314a', '#f0744a', '#efe7d6', '#72c8b8'], dark: true },
   { id: 'matcha', name: 'Matcha', colors: ['#eee8d8', '#2f4538', '#d96b38', '#1b201c', '#d8b464'] },
+  { id: 'persimmon', name: 'Persimmon', colors: ['#e8873c', '#6d2430', '#fbe9c6', '#2a1320', '#f6c66a'] },
+  { id: 'plum', name: 'Plum', colors: ['#2b1a2b', '#4a2a45', '#f0907a', '#f6e6d2', '#e2b25c'], dark: true },
 ];
 
+interface Ctx { p: Print; f: Frame; A: number; W: number; P: RGB; F: RGB; S: RGB; I: RGB; C: RGB; scale: number; reach: number; count: number }
+
 class Solstice implements ArtworkInstance {
-  private p: Program;
-  private sm = new Float32Array(SPEC_N);
-  private phase = 0;
-  private bass = 0; private mid = 0; private treble = 0; private kick = 0;
+  private p: Print;
+  private hear = new Hear(0.4, 0.6);
+  private past = new Past(420);
   private pal = palettes[0];
-  constructor(private ctx: ArtContext) { this.p = ctx.program('solstice', FRAG); }
+  private slide = new Float32Array(48);
+  constructor(ctx: ArtContext) { this.p = new Print(ctx, 'solstice', 60000); }
   resize() {}
   setPalette(p: Palette) { this.pal = p; }
   render(f: Frame, out: Target) {
-    const a = f.audio;
-    const lively = 0.45 + f.shared.lively * 1.15;
-    for (let k = 0; k < SPEC_N; k++) this.sm[k] = env(this.sm[k], a.spectrum[k], f.realDt, 0.04, 0.22);
-    this.bass = env(this.bass, (a.bands[0] + a.bands[1]) * 0.5 * lively, f.realDt, 0.05, 0.28);
-    this.mid = env(this.mid, (a.bands[2] + a.bands[3]) * 0.5 * lively, f.realDt, 0.05, 0.25);
-    this.treble = env(this.treble, (a.bands[4] + a.bands[5]) * 0.5 * lively, f.realDt, 0.05, 0.22);
-    this.kick = env(this.kick, a.kick * lively, f.realDt, 0.04, 0.3);
-    this.phase += f.dt * (0.35 + 0.85 * a.energySlow * lively) * f.motion;
-
-    const c = this.pal.colors.map(lin);
-    this.p.use()
-      .f('uAspect', f.aspect).f('uTime', f.time)
-      .f('uBass', this.bass).f('uMid', this.mid).f('uTreble', this.treble).f('uKick', this.kick).f('uPhase', this.phase)
-      .i('uMode', Math.round(f.params.mode ?? 0))
-      .f('uScale', f.params.scale ?? 0.5).f('uSpacing', f.params.spacing ?? 0.5)
-      .fv('uSpec', this.sm)
-      .v3('uPaper', c[0]).v3('uField', c[1]).v3('uSun', c[2]).v3('uInk', c[3]).v3('uAccent', c[4]);
-    blit(this.ctx.gl, out);
+    this.hear.update(f); this.past.push(this.hear, f.dt);
+    const c = this.pal.colors.map(lin), P = f.params, A = f.aspect;
+    const x: Ctx = { p: this.p, f, A, W: Math.min(1, 0.3 + 0.62 * A), P: c[0], F: c[1], S: c[2], I: c[3], C: c[4], scale: 0.8 + 0.4 * (P.scale ?? 0.5), reach: 0.3 + 1.4 * (P.spacing ?? 0.5), count: P.count ?? 0.5 };
+    this.p.begin(f, out, x.P);
+    [this.rising, this.totem, this.phases, this.arch, this.lines, this.target][Math.round(P.mode ?? 0)]?.call(this, x);
+    this.p.finish(P.border ?? 0, mixc(x.P, [1, 1, 1], this.pal.dark ? 0.02 : 0.25), x.I);
   }
-  dispose() {}
+  private rising(x: Ctx) {
+    const { p, A, W, F, S, I, C, reach } = x, hz = 0.44, R = 0.29 * W * x.scale, cx = A / 2, cy = hz + R * 0.27;
+    p.disc(cx, cy, 0);
+    // rings of light; the bass runs out through them
+    for (let i = 0; i < 5; i++) { const v = Math.max(this.past.soft(0.06, 0.05 + i * 0.13, 0.05), this.past.soft(0.18, 0.05 + i * 0.13, 0.05)); p.ink(I, 0.62 - i * 0.1); p.ring(cx, cy, R + 0.052 * (i + 1) * (0.7 + 0.3 * W) + 0.012 * v * reach, 0.0011 + 0.0034 * v * reach); }
+    p.ink(S); p.disc(cx, cy, R);
+    p.ink(F); p.rect(-1, -1, A + 1, hz);
+    const n = Math.round(9 + x.count * 10), top = hz - 0.002, h = (top - 0.075) / n;
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1), v = slot(this.hear.spec, i, n), y1 = top - i * h, w = Math.min(A * 0.46, R * (0.95 - 0.42 * u) * (0.42 + 0.16 * reach * 0 + 0.3) + R * 1.15 * reach * v * Math.min(1, 0.35 + v));
+      p.ink(mixc(S, C, u)); p.rect(cx - w, y1 - h * (0.985 - 0.26 * u), cx + w, y1);
+    }
+    p.ink(I); p.rect(A * 0.07, hz - 0.0016, A * 0.93, hz + 0.0016);
+  }
+  private lines(x: Ctx) {
+    const { p, A, W, S, I, C, P, reach } = x, n = Math.round(26 + x.count * 24), R = 0.33 * W * x.scale, cx = A * (A < 1 ? 0.5 : 0.4), cy = 0.54, gap = 1.04 / n, M = Math.round(90 + 90 * Math.min(1, A));
+    const draw = (inside: boolean) => {
+      for (let i = 0; i < n; i++) {
+        const y0 = -0.02 + (i + 0.5) * gap, pitch = i / (n - 1); if (inside && Math.abs(y0 - cy) > R + 3 * gap) continue;
+        p.ink(I);
+        for (let k = 0; k <= M; k++) {
+          const q = -0.01 + (A + 0.02) * k / M, d = Math.abs(q - cx), v = this.past.at(pitch, d / 0.62), fall = 1 / (1 + 1.1 * d * d);
+          p.to(q, y0 + gap * 1.45 * reach * fall * v * v * (1.6 - 0.6 * v), gap * (inside ? 0.33 + 0.1 * v : 0.055 + 0.26 * Math.min(1, v * v * reach) * fall));
+        }
+        p.stroke();
+      }
+    };
+    draw(false); p.clipDisc(cx, cy, R, false); p.flush();
+    p.clipDisc(cx, cy, R); p.ink(mixc(P, S, 0.16)); p.disc(cx, cy, R * 1.05); p.flush(); draw(true); p.flush({ tint: [S, S] }); p.noClip();
+    // a small second body, for scale
+    p.ink(C); p.disc(A * (A < 1 ? 0.82 : 0.83), 0.8, 0.032 * W); p.flush();
+  }
+  private totem(x: Ctx) {
+    const { p, A, F, P, S, I, C, reach } = x, sx = A * 0.5, n = 5 + Math.round(x.count * 4), H = 0.92 / n, r = H * 0.5 * Math.min(1, 0.85 + 0.15 * x.scale), room = A * 0.5 - r - 0.03;
+    p.ink(F); p.rect(sx, -1, A + 1, 2);
+    const left = [I, S, C], right = [P, C, S];
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
+      const y = 0.04 + (i + 0.5) * H, k = i * 2 + (s > 0 ? 1 : 0), v = slot(this.hear.spec, k, n * 2), want = 0.7 * reach * v * Math.min(1, 0.3 + v) * x.scale, out = room * (1 - Math.exp(-want / Math.max(0.05, room)));
+      const ground = s < 0 ? P : F, a = (s < 0 ? left : right)[i % 3], b = legible(a, ground, P, I);
+      const half = (rr: number, len: number, ink: RGB) => { p.ink(ink); const N = p.segs(rr, Math.PI); p.v(sx, y - rr); for (let q = 0; q <= N; q++) { const t = -Math.PI / 2 + Math.PI * q / N; p.v(sx + s * (len + Math.cos(t) * rr), y + Math.sin(t) * rr); } p.v(sx, y + rr); p.poly(); };
+      half(r, out, a); half(r * 0.62, out, b); half(r * 0.3, out, (s < 0 ? left : right)[(i + 1) % 3]);
+    }
+  }
+  private phases(x: Ctx) {
+    const { p, A, F, P, S, C, I, reach } = x, cols = Math.max(4, Math.round((6 + x.count * 6) * Math.min(1, 0.25 + 0.5 * A))), cell = Math.min((A - 0.14) / cols, 0.2), rows = Math.max(3, Math.min(9, Math.floor(0.9 / cell))), r = cell * 0.4 * Math.min(1.12, x.scale);
+    const x0 = A / 2 - (cols - 1) / 2 * cell, y0 = 0.5 - (rows - 1) / 2 * cell, ground = this.pal.dark ? P : F, back = mixc(ground, this.pal.dark ? I : P, 0.055);
+    p.ink(ground); p.rect(-1, -1, A + 1, 2);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const v = this.past.soft((i + 0.5) / cols, j * 0.17, 0.05), cx = x0 + i * cell, cy = y0 + j * cell, q = Math.min(1, 0.07 + 0.95 * reach * v * Math.min(1, 0.4 + v)), s = 1, t = Math.cos(Math.PI * q);
+      p.ink(back); p.disc(cx, cy, r); p.ink((i + j) % 2 ? C : S);
+      const N = p.segs(r, Math.PI); for (let k = 0; k <= N; k++) { const a = -Math.PI / 2 + Math.PI * k / N, co = Math.cos(a) * r, si = Math.sin(a) * r; p.a(cx + s * co, cy + si).b(cx + s * co * t, cy + si); } p.fill();
+    }
+  }
+  private arch(x: Ctx) {
+    const { p, A, P, F, S, I, C, reach } = x, n = Math.round(7 + x.count * 7), R = Math.min(0.8 * x.scale, A * 0.47), cx = A / 2, by = 0.5 - R * 0.47, r0 = R * 0.17, step = (R - r0 - R * 0.035) / n;
+    const N = p.segs(R, Math.PI) & ~1; p.ink(F); for (let k = 0; k <= N; k++) { const a = Math.PI * k / N; p.v(cx + Math.cos(a) * R, by + Math.sin(a) * R); } p.poly();
+    for (let i = 0; i < n; i++) {
+      const r = r0 + (i + 0.5) * step, u = i / (n - 1), v = slot(this.hear.spec, i, n), sweep = Math.PI * Math.min(0.985, 0.1 + 0.05 * Math.sin(this.hear.travel * 0.5 + i * 0.7) + 0.95 * reach * v * Math.min(1, 0.45 + v)), w = step * 0.33, a1 = Math.PI - sweep, ink = mixc(S, C, u);
+      p.ink(mixc(F, legible(F, P, I), 0.07)); p.arc(cx, by, r, w, 0, Math.PI);
+      p.ink(ink); p.arc(cx, by, r, w, a1, Math.PI); p.disc(cx + Math.cos(a1) * r, by + Math.sin(a1) * r, w);
+      p.ink(legible(ink, F, P, I)); p.disc(cx + Math.cos(a1) * r, by + Math.sin(a1) * r, w * 0.46);
+    }
+    p.ink(this.pal.dark ? P : P); p.rect(-1, -1, A + 1, by); p.ink(I); p.rect(cx - R - 0.05, by - 0.006, cx + R + 0.05, by);
+  }
+  private target(x: Ctx) {
+    const { p, A, W, P, F, S, I, C, reach } = x, n = Math.round(9 + x.count * 10), R = 0.42 * W * x.scale, cx = A / 2, cy = 0.5, dt = x.f.realDt, h = 2 * R / n, room = Math.max(0.04, A / 2 - R - 0.03);
+    p.ink(F); p.rect(-1, -1, A + 1, 2);
+    const rings: RGB[] = [S, P, S, P, C, P, I === P ? F : S];
+    for (let i = 0; i < n; i++) {
+      const v = slot(this.hear.spec, i, n), want = 0.75 * reach * v * Math.min(1, 0.25 + v), to = room * (1 - Math.exp(-want / room)) * (i % 2 ? 1 : -1);
+      this.slide[i] += (to - this.slide[i]) * (1 - Math.exp(-dt / (Math.abs(to) > Math.abs(this.slide[i]) ? 0.06 : 0.35)));
+      const y0 = cy - R + i * h, y1 = y0 + h, ox = cx + this.slide[i];
+      rings.forEach((ink, j) => { const r = R * (1 - j / rings.length), a = Math.max(y0, cy - r), b = Math.min(y1, cy + r); if (b - a < 1e-6) return; p.ink(ink); for (let k = 0; k <= 16; k++) { const y = a + (b - a) * (0.5 - 0.5 * Math.cos(Math.PI * k / 16)), c = Math.sqrt(Math.max(0, r * r - (y - cy) * (y - cy))); p.a(ox - c, y).b(ox + c, y); } p.fill(); });
+    }
+    p.ink(F, 0.9); for (let i = 1; i < n; i++) { const y = cy - R + i * h; p.rect(-1, y - 0.0011, A + 1, y + 0.0011); }
+    void clamp01; void ease;
+  }
+  dispose() { this.p.dispose(); }
 }
 
+const MODES = ['Rising Sun', 'Split Totem', 'Moon Phases', 'Orbital Arch', 'Line Sun', 'Cut Target'];
 export const solstice: ArtworkDef = {
   id: 'solstice',
   name: 'Solstice',
   collection: 'Poster',
-  blurb: 'A mid-century Japanese & Bauhaus graphic print brought to life: rising suns, split totems, lunar phase grids, and orbital arches.',
+  blurb: 'Flat prints around one sun. Its reflection, its lines, its moons and arches each belong to a pitch, low to high, and move when that pitch plays.',
   palettes,
   roles: ['Paper', 'Field', 'Primary', 'Ink', 'Accent'],
   tint: 2,
   controls: [
-    { id: 'mode', label: 'Composition', hint: 'Poster layout', min: 0, max: 3, step: 1, default: 0, hidden: true, format: (v) => ['Rising Sun', 'Split Totem', 'Phase Grid', 'Orbital Arch'][Math.round(v)] ?? '' },
-    { id: 'scale', label: 'Scale', hint: 'Boldness of the graphic forms', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'spacing', label: 'Rhythm', hint: 'Spacing and swing of rings and bars', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'mode', label: 'Composition', hint: 'Poster layout', min: 0, max: 5, step: 1, default: 0, hidden: true, format: (v) => MODES[Math.round(v)] ?? '' },
+    { id: 'scale', label: 'Scale', hint: 'Size of the main shape', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'spacing', label: 'Reach', hint: 'How far the shapes move when their notes play', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'count', label: 'Divisions', hint: 'How many bars, lines or moons share the music', min: 0, max: 1, step: 0.01, default: 0.5 },
+    { id: 'border', label: 'Border', hint: 'Width of the paper around the picture', min: 0, max: 1, step: 0.01, default: 0 },
   ],
-  finish: { grain: 0.065, bloom: 0, vignette: 0.12, lift: [0.004, 0.004, 0.003], gain: [1, 1, 1], gamma: 1, saturation: 1 },
+  finish: { grain: 0.06, bloom: 0, vignette: 0.1, lift: [0.004, 0.004, 0.003], gain: [1, 1, 1], gamma: 1, saturation: 1 },
   ambientFps: 30,
   create: (ctx) => new Solstice(ctx),
   variants: [
-    { name: 'Rising Sun', params: { mode: 0, scale: 0.55, spacing: 0.5 }, palette: 'kyoto' },
-    { name: 'Split Totem', params: { mode: 1, scale: 0.6, spacing: 0.65 }, palette: 'bauhaus' },
-    { name: 'Phase Grid', params: { mode: 2, scale: 0.5, spacing: 0.5 }, palette: 'midnight' },
-    { name: 'Orbital Arch', params: { mode: 3, scale: 0.6, spacing: 0.55 }, palette: 'matcha' },
+    { name: 'Rising Sun', params: { mode: 0 }, palette: 'kyoto' },
+    { name: 'Line Sun', params: { mode: 4 }, palette: 'kyoto' },
+    { name: 'Split Totem', params: { mode: 1 }, palette: 'bauhaus' },
+    { name: 'Cut Target', params: { mode: 5 }, palette: 'persimmon' },
+    { name: 'Moon Phases', params: { mode: 2 }, palette: 'midnight' },
+    { name: 'Orbital Arch', params: { mode: 3 }, palette: 'matcha' },
   ],
 };
