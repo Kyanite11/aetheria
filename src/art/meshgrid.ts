@@ -1,5 +1,5 @@
 // Mesh — a net of light hanging in space, bent into a flower, a ring, an hourglass,
-// a bottle with no inside, a shell or a knot. Every note is a wave: it starts at one
+// a bottle with no inside or a knot. Every note is a wave: it starts at one
 // place on the net and travels along it, low notes on one side, high notes on the other.
 // Open nets thin out to nothing at their ends and closed ones have none, so there is
 // no edge to find from any side.
@@ -11,7 +11,7 @@ import { env } from '../audio/features';
 import { Relief, ROW_GLSL, Trail, Wires } from './lib/vectorwire';
 import { orbitEye } from './lib/solid';
 
-const FORMS = ['Flower', 'Ring', 'Hourglass', 'Bottle', 'Shell', 'Knot'];
+const FORMS = ['Flower', 'Ring', 'Hourglass', 'Bottle', 'Knot'];
 
 const GEO = ROW_GLSL + `
 #define PI 3.14159265
@@ -67,15 +67,6 @@ void wire(vec2 uv, out vec3 pos, out vec4 inf) {
     float sx = sin(a) * g, sy = sin(2.0 * a) * g;
     float R = 1.32 + c * sx - s * sy;
     p = vec3(cos(b) * R, s * sx + c * sy, sin(b) * R);
-  } else if (uForm < 4.5) {
-    // a shell: each turn three times the last, waves enter at the mouth and wind inward
-    float t = (1.0 - uv.y) * 5.6 * PI, s = 1.55 * exp(-t * 0.1685);
-    float k = 1.0 - exp(-t * 0.115);
-    l = note(pitch, k * 0.95); m = l.x * smoothstep(0.0, 0.5, t);
-    float q = 0.5 + 0.035 * sin(a * 2.0 + uTime * 0.3 + t) + 0.22 * uAmp * m;
-    float R = s * (1.0 + q * cos(a) * 0.98), w = t + 0.35;
-    p = vec3(cos(w) * R + 0.2, sin(w) * R - 0.08, s * q * sin(a) * 1.05);
-    keep = smoothstep(0.0, 0.9, t) * smoothstep(0.03, 0.10, s);
   } else {
     // a trefoil knot: one endless tube, waves run both ways around it
     float t = uv.y * 2.0 * PI, d = (uv.y * 2.0 - 1.0), c3 = cos(3.0 * t), s3 = sin(3.0 * t), c2 = cos(2.0 * t), s2 = sin(2.0 * t);
@@ -105,7 +96,8 @@ vec4 ink(vec2 uv, vec3 pos, vec4 inf, vec3 nrm, float dist, out float width) {
   bead = uDew * (0.8 + 3.5 * crest + 3.0 * inf.z) * step(0.99, uGhost);
   vec3 c = tone(inf.y); c = mix(c, vec3(1.0, 0.96, 0.92), 0.28 * smoothstep(0.35, 1.0, crest));
   width = mix(0.8, 1.7, near) * (0.85 + 0.9 * crest);
-  float a = inf.w * inf.w * uGhost;
+  // nothing meets the lens: threads that come very close melt away
+  float a = inf.w * inf.w * uGhost * smoothstep(0.35, 1.3, dist);
   return vec4(c * lit * (0.5 + 0.9 * uLight) * a, a * 0.45);
 }
 `;
@@ -118,7 +110,7 @@ vec4 skin(vec2 uv, vec3 pos, vec4 inf, vec3 n, vec3 v) {
   float sheen = pow(max(dot(n, hv), 1e-3), 12.0), lamb = 0.5 + 0.5 * dot(n, key);
   vec3 t = tone(inf.y);
   vec3 c = uBg * 0.35 + t * (0.022 * lamb * lamb + 0.10 * sheen + 0.10 * rim + 0.24 * inf.x * inf.x);
-  return vec4(c, uBody * inf.w * inf.w);
+  return vec4(c, uBody * inf.w * inf.w * smoothstep(0.35, 1.3, length(uEye - pos)));
 }
 `;
 const SKY = `
@@ -142,18 +134,17 @@ const palettes: Palette[] = [
   { id: 'violet', name: 'Violet', colors: ['#0a0712', '#ff7a9c', '#8fb4ff', '#a96cf0'], dark: true },
   { id: 'teal', name: 'Teal', colors: ['#040c10', '#f2c078', '#6fe0ff', '#35b8a0'], dark: true },
   { id: 'amber', name: 'Amber', colors: ['#0d0806', '#ff6238', '#ffe3a8', '#f0963c'], dark: true },
-  { id: 'paper', name: 'Moonlight', colors: ['#0a0f1c', '#a8bbe8', '#f4efe0', '#6f8fd0'], dark: true },
+  { id: 'paper', name: 'Moonlight', colors: ['#080c1a', '#9fb8ff', '#ffc4b4', '#5a80e6'], dark: true },
   { id: 'rose', name: 'Rose', colors: ['#100710', '#ff5f7e', '#ffd0b8', '#d85aa8'], dark: true },
   { id: 'moss', name: 'Moss', colors: ['#070c08', '#e0b860', '#c8f0b0', '#6aa860'], dark: true },
 ];
 
 /** How each form likes to be looked at: distance, tilt, start angle, threads around, rings along */
 const VIEW = [
-  { d: 4.5, tilt: 0.66, yaw: 0.6, around: 150, along: 60, su: 300, sv: 150, y: 0.05, body: 0.8 },
+  { d: 5.3, tilt: 0.72, yaw: 0.6, around: 150, along: 60, su: 300, sv: 150, y: 0.0, body: 0.8 },
   { d: 5.0, tilt: 0.72, yaw: 0.3, around: 132, along: 44, su: 260, sv: 130, y: 0, body: 0.85 },
   { d: 5.0, tilt: 0.34, yaw: 0.2, around: 108, along: 84, su: 220, sv: 200, y: 0, body: 0.75 },
   { d: 5.6, tilt: 0.62, yaw: 0.9, around: 64, along: 128, su: 170, sv: 260, y: 0, body: 0.8 },
-  { d: 5.2, tilt: 0.10, yaw: 0.35, around: 64, along: 170, su: 150, sv: 400, y: 0, body: 0.92 },
   { d: 4.9, tilt: 0.95, yaw: 0.2, around: 28, along: 220, su: 72, sv: 460, y: 0, body: 0.9 },
 ];
 
@@ -171,16 +162,16 @@ class Mesh implements ArtworkInstance {
   resize(w: number, h: number) { this.aspect = w / h; this.w.resize(w, h); }
   setPalette(p: Palette) { this.c = p.colors.map(lin); }
   render(f: Frame, out: Target) {
-    const P = f.params, h = this.relief, form = Math.max(0, Math.min(5, Math.round(P.form ?? 0))), V = VIEW[form], dt = Math.min(f.dt, 0.1);
+    const P = f.params, h = this.relief, form = Math.max(0, Math.min(4, Math.round(P.form ?? 0))), V = VIEW[form], dt = Math.min(f.dt, 0.1);
     h.update(f); h.shape(f.realDt);
     this.rows.push(h.rows, dt);
     this.t += dt * f.motion;
     this.turn = env(this.turn, (P.spin ?? 0.4) * (0.10 + 0.22 * h.energy), f.realDt, 1.2, 1.6);
     this.spin += this.turn * dt * f.motion;
-    const c = this.c, body = P.veil ?? 0.6, dist = V.d * (1.55 - 0.95 * (P.zoom ?? 0.5)) / (f.orbit.zoom ?? 1);
+    const c = this.c, body = P.veil ?? 0.6, dist = V.d * (1.38 - 0.72 * (P.zoom ?? 0.5)) / (f.orbit.zoom ?? 1);
     // pitch can go all the way over the top and underneath, never through the pole
     const tilt = Math.max(-1.5, Math.min(1.5, V.tilt + 1.2 * ((P.tilt ?? 0.5) - 0.5) + f.orbit.pitch * 1.1));
-    const eye = orbitEye([0, V.y, 0], dist, V.yaw + this.spin * (form === 4 ? 0 : 1) + (form === 4 ? 0.5 * Math.sin(this.spin * 0.9) : 0) + f.orbit.yaw, tilt);
+    const eye = orbitEye([0, V.y, 0], dist, V.yaw + this.spin + f.orbit.yaw, tilt);
     const foc = 1.22 * Math.min(1, this.aspect / 1.12);
     const k = this.ctx.preview ? 0.5 : [0.6, 0.75, 1, 1][Math.max(0, Math.min(3, this.ctx.tier))], dens = 0.45 + 1.0 * (P.threads ?? 0.5);
     const even = (x: number) => Math.max(8, 2 * Math.round(x / 2));
@@ -191,13 +182,13 @@ class Mesh implements ArtworkInstance {
       .f('uForm', form).f('uAmp', 0.25 + 1.5 * (P.waves ?? 0.55)).f('uSpan', 6.4 - 4.6 * (P.flow ?? 0.5)).f('uTime', this.t)
       .f('uDist', dist).f('uLight', P.glow ?? 0.5).f('uBody', body * V.body + 0.08).f('uGhost', ghost).f('uDew', 0.9 * (P.dew ?? 0.5)).f('uFolds', Math.round(P.folds ?? 1))
       .v3('uBg', c[0]).v3('uLow', c[1]).v3('uHigh', c[2]).v3('uGlow', c[3]) as unknown as void;
-    const w = this.w, closedV = form === 1 || form === 3 || form === 5;
+    const w = this.w, closedV = form === 1 || form >= 3;
     w.begin({ eye, at: [0, V.y, 0], foc, near: 0.05, far: 40 }, set(1));
     // the far side first, seen faintly through the net
     const ghost = 0.42 * (1 - 0.75 * body);
     w.lines(set(ghost), around, sv, 0, { closed: true, halo: 0, depth: false });
     w.lines(set(ghost), along, su, 1, { closed: closedV, halo: 0, depth: false });
-    w.skin(set(1), sv, su, 0);
+    w.skin(set(1), sv, su, 0, true, true);
     w.lines(set(1), around, sv, 0, { closed: true, halo: 0.9, bias: 0.0008, cross: along, crossClosed: closedV });
     w.lines(set(0.8), along, su, 1, { closed: closedV, halo: 0.8, bias: 0.0008 });
     w.end(out);
@@ -216,7 +207,7 @@ export const mesh: ArtworkDef = {
   draggable: true,
   drift: 0.35,
   controls: [
-    { id: 'form', label: 'Form', hint: 'The shape the net is bent into', min: 0, max: 5, step: 1, default: 0, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
+    { id: 'form', label: 'Form', hint: 'The shape the net is bent into', min: 0, max: 4, step: 1, default: 0, hidden: true, format: (v) => FORMS[Math.round(v)] ?? '' },
     { id: 'waves', label: 'Waves', hint: 'How far the notes lift the net', min: 0, max: 1, step: 0.01, default: 0.55 },
     { id: 'flow', label: 'Flow', hint: 'How fast the waves travel', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'threads', label: 'Threads', hint: 'How finely the net is woven', min: 0, max: 1, step: 0.01, default: 0.5 },
@@ -233,10 +224,10 @@ export const mesh: ArtworkDef = {
   create: (ctx) => new Mesh(ctx),
   variants: [
     { name: 'Flower', params: { form: 0, folds: 3 }, palette: 'violet' },
-    { name: 'Ring', params: { form: 1, folds: 2 }, palette: 'teal' },
     { name: 'Hourglass', params: { form: 2, folds: 2 }, palette: 'amber' },
+    { name: 'Knot', params: { form: 4 }, palette: 'moss' },
+    { name: 'Ring', params: { form: 1, folds: 1, waves: 0.65 }, palette: 'teal' },
     { name: 'Bottle', params: { form: 3 }, palette: 'rose' },
-    { name: 'Shell', params: { form: 4 }, palette: 'paper' },
-    { name: 'Knot', params: { form: 5 }, palette: 'moss' },
+    { name: 'Anemone', params: { form: 0, folds: 6, waves: 0.8, threads: 0.3, veil: 0.25, tilt: 0.85, dew: 0.9 }, palette: 'paper' },
   ],
 };

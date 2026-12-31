@@ -179,11 +179,16 @@ export class Wires {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
   /** The surface itself: hides what is behind it. `axis` 0: strips stacked along v, far (v = 1) to near. */
-  skin(set: Setter, strips: number, segs: number, axis = 0, depth = true) {
+  skin(set: Setter, strips: number, segs: number, axis = 0, depth = true, clear = false) {
     const gl = this.gl, p = this.pSkin;
     this.common(p); p.f('uN', strips).f('uSegs', segs).f('uAxis', axis); set(p);
     gl.depthMask(depth);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
+    if (clear) { // see-through folds: find the nearest one first, so only that one is tinted
+      gl.colorMask(false, false, false, false);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (segs + 1) * 2, strips);
+      gl.colorMask(true, true, true, true);
+    }
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (segs + 1) * 2, strips);
     gl.disable(gl.POLYGON_OFFSET_FILL);
   }
