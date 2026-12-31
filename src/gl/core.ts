@@ -219,6 +219,14 @@ export class Target {
   }
 }
 
+/** Scale one target's picture into another. Use it when a feedback buffer changes size, so the picture carries on instead of starting from black. */
+export function carry(gl: GL, from: Target, to: Target) {
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from.fbo);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.fbo);
+  gl.blitFramebuffer(0, 0, from.w, from.h, 0, 0, to.w, to.h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
 export class PingPong {
   a: Target;
   b: Target;
