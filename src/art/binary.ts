@@ -133,7 +133,7 @@ void main() {
   float crest = vH.x;
   float side = clamp(0.5 - vH.y * 1.1, 0.0, 1.0);
   float far = exp(-r * r / (uReach * uReach)) * smoothstep(${RMAX}.0, ${RMAX}.0 * 0.7, r);
-  vec3 c = (uTint * 0.10 + light * 0.46) * (0.14 + 0.3 * vK.z * side + 2.4 * crest * (0.3 + 0.7 * side));
+  vec3 c = (uTint * 0.10 + light * 0.46) * (0.20 + 0.3 * vK.z * side + 2.4 * crest * (0.3 + 0.7 * side));
   vec3 col = c * (line * 0.55 + 0.15);
   far *= smoothstep(0.05, 0.9, r) * smoothstep(0.02, 0.24, face);
   // the disk of gas hides some of what lies below it
@@ -209,7 +209,7 @@ void main() {
 const CORONA_F = PRELUDE + CAM + TRAIL_GLSL + NOISE3 + HIDE + `
 uniform vec3 uOne;
 uniform vec4 uOwn, uPitch;
-uniform float uCorona, uSeed;
+uniform float uCorona, uSeed, uShared;
 void main() {
   vec2 uv = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
   vec3 rd = normalize(uF * uFoc + uR * uv.x + uU * uv.y);
@@ -243,7 +243,7 @@ void main() {
   float halo = 0.38 * exp(-xo * 11.0) + 0.07 * exp(-xo * 2.2);
   vec3 cc = mix(uOne, vec3(1.0, 0.96, 0.9), 0.45 * exp(-xo * 6.0) + 0.2 * uPitch.w);
   float inside = smoothstep(-1.0, 1.0, (b - R) * uFoc / t / uPx);
-  fragColor = vec4(cc * (ray + halo) * smoothstep(6.0, 2.0, x) * inside * seen(uEye + rd * (t - R * 1.02 - 0.03)), 0.0);
+  fragColor = vec4(cc * (ray + halo) * smoothstep(6.0, 2.0, x) * inside * seen(uEye + rd * (t - R * 1.02 - 0.03 + uShared * 9.0)), 0.0);   // stars that share an atmosphere share one glowing rim
 }`;
 
 // A pulsar's two soft beams, with the notes running out along them.
@@ -422,7 +422,7 @@ const SCENES: Scene[] = [
   // a close pair and a third star further out
   { a: 1.75, r: [0.5, 0.4, 0.3], white: [0, 0.05, 0.2], size: [0.5, 0.45, 0.42], merge: 0, twist: 0.8, gas: 0, disk: [0.6, 0.3], turns: 2, beam: 0, depth: 0.95, tilt: 0.5, dist: 9.8, waves: 0.95, reach: 8, spin: 1.25 },
   // two small heavy stars falling toward each other, seen from higher up: the waves are the picture
-  { a: 1.35, r: [0.2, 0.16, 0], white: [0.55, 0.75, 0], size: [0.42, 0.36, 1], merge: 0, twist: 1.5, gas: 0, disk: [1, 0.3], turns: 3, beam: 0, depth: 0.45, tilt: 0.72, dist: 10.5, waves: 1.6, reach: 7.6, spin: 1.9 },
+  { a: 1.35, r: [0.2, 0.16, 0], white: [0.55, 0.75, 0], size: [0.42, 0.36, 1], merge: 0, twist: 1.5, gas: 0, disk: [1, 0.3], turns: 3, beam: 0, depth: 0.45, tilt: 0.72, dist: 10.5, waves: 1.15, reach: 7.6, spin: 1.9 },
 ];
 
 type V3 = [number, number, number];
@@ -457,7 +457,7 @@ class Binary implements ArtworkInstance {
     this.waveTrail = new Trail(ctx.gl, 1024);
     // space is never flat: old, gentle waves are already on their way out when the picture opens
     for (let i = 0; i < 1000; i++) {
-      for (let k = 0; k < SPEC_N; k++) this.soft.spec[k] = 0.16 + 0.14 * Math.sin(i * 0.075 + 0.8 * Math.sin(k * 0.09)) * Math.sin(k * 0.11 + i * 0.012);
+      for (let k = 0; k < SPEC_N; k++) this.soft.spec[k] = 0.32 + 0.28 * Math.sin(i * 0.075 + 0.8 * Math.sin(k * 0.09)) * Math.sin(k * 0.11 + i * 0.012);
       this.waveTrail.push(this.soft as unknown as Hear, 1 / 60);
     }
     this.vao = ctx.gl.createVertexArray()!;
@@ -499,7 +499,7 @@ class Binary implements ArtworkInstance {
     const c = this.pal.colors.map(lin);
     this.close = env(this.close, h.energy, f.realDt, 1.2, 2.5);
     const inspiral = S.spin > 1.6 ? 1.15 - 0.4 * this.close : 1;
-    const sep = S.a * (0.72 + 0.56 * (P.orbit ?? 0.5)) * inspiral;
+    const sep = Math.max(S.r[0] + S.r[1] - (S.merge ? 0.16 : -0.12), S.a * (0.72 + 0.56 * (P.orbit ?? 0.5)) * inspiral);
     const s = this.star;
     const mA = 0.42, ca = Math.cos(this.ang), sa = Math.sin(this.ang);
     s.fill(0);
@@ -523,7 +523,7 @@ class Binary implements ArtworkInstance {
     this.eye = [look[0] + Math.sin(yaw) * Math.cos(pitch) * dist, look[1] + Math.sin(pitch) * dist, look[2] + Math.cos(yaw) * Math.cos(pitch) * dist];
     this.fw = norm([look[0] - this.eye[0], look[1] - this.eye[1], look[2] - this.eye[2]]);
     this.rt = norm(cross(this.fw, [0, 1, 0])); this.up = cross(this.rt, this.fw);
-    this.foc = 1.75 * (0.6 + 0.8 * (P.zoom ?? 0.5)) * Math.min(1, 0.42 + 0.43 * f.aspect);
+    this.foc = 1.75 * (0.74 + 0.52 * (P.zoom ?? 0.5)) * Math.min(1, 0.42 + 0.43 * f.aspect);
     // the pulsar's magnetic axis leans and turns
     const bl = 0.62; this.beamDir = norm([Math.sin(bl) * Math.cos(this.beam), Math.cos(bl), Math.sin(bl) * Math.sin(this.beam)]);
 
@@ -535,7 +535,7 @@ class Binary implements ArtworkInstance {
     this.bind(this.pDust, f, out.h);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 2600);
     const waves = P.waves ?? 0.5;
-    this.bind(this.pFabric, f, out.h, this.waveTrail).f('uTwist', S.twist).f('uWaves', S.waves * (0.25 + 1.5 * waves)).f('uBase', 0.16).f('uReach', S.reach).f('uDepth', S.depth).v3('uTint', c[3]);
+    this.bind(this.pFabric, f, out.h, this.waveTrail).f('uTwist', S.twist).f('uWaves', S.waves * (0.3 + 1.3 * waves)).f('uBase', 0.16).f('uReach', S.reach).f('uDepth', S.depth).v3('uTint', c[3]);
     this.pFabric.f('uPlate', S.disk[0], 0.8 * Math.min(1, S.gas * (P.gas ?? 0.6) * 2));
     gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (NA + 1) * 2, NR);
@@ -546,7 +546,7 @@ class Binary implements ArtworkInstance {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.blendFunc(gl.ONE, gl.ONE);
-    const co = this.bind(this.pCorona, f, out.h, this.waveTrail).f('uCorona', 0.25 + 1.5 * (P.corona ?? 0.5));
+    const co = this.bind(this.pCorona, f, out.h, this.waveTrail).f('uCorona', 0.25 + 1.5 * (P.corona ?? 0.5)).f('uShared', S.merge ? 1 : 0);
     for (let i = 0; i < 3; i++) {
       if (!S.r[i]) continue;
       const b = this.bands, k = this.cols;
@@ -554,7 +554,8 @@ class Binary implements ArtworkInstance {
         .f('uPitch', b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]).f('uSeed', i);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    const gas = S.gas * (P.gas ?? 0.6);
+    // seen from the edge the threads lie in front of each other: dim them, so the disk never burns out
+    const gas = S.gas * (P.gas ?? 0.6) * (0.22 + 0.78 * Math.min(1, Math.max(0, this.eye[1]) / dist / 0.36));
     if (gas > 0.01) {
       const g = this.bind(this.pGas, f, out.h).f('uGas', sep - S.r[0] * 0.97, S.disk[0], S.disk[1], gas).f('uTurns', S.turns).f('uFlow', this.flow);
       const wideN = 30, fineN = this.ctx.preview ? 70 : 120;

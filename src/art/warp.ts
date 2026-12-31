@@ -411,7 +411,7 @@ class Warp implements ArtworkInstance {
     };
     gl.disable(gl.BLEND); gl.bindVertexArray(this.vao);
     const to = id === 3 ? (this.scene ??= new Target(gl, out.w, out.h, this.ctx.caps.floatRT)) : out;
-    const cloud = S.cloud * 2 * (P.clouds ?? 0.5), lowA = this.lowA!, lowB = this.lowB!;
+    const cloud = S.cloud * (0.35 + 1.3 * (P.clouds ?? 0.5)), lowA = this.lowA!, lowB = this.lowB!;
     const d = bind(this.pDust, 1 / lowA.h).v3('uBg', c[0]).f('uCloud', cloud).f('uOpen', S.open).f('uSteps', cloud > 0.01 ? S.steps : 0);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_3D, this.noise); d.i('uNoise', 7);
     blit(gl, lowA);
