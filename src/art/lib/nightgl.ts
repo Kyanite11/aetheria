@@ -270,10 +270,10 @@ void main() {
     float grit = vnoise(vec2(u * 14.0, s * 7.0)) * exp(-d / 14.0);
     float cosT = clamp(-V.y, 0.0, 1.0), fr = 0.1 + 0.9 * pow(1.0 - cosT, 4.0);
     vec2 w = vec2(vnoise(vec2(u * 2.2, s * 0.9 + uTime * 0.25)) - 0.5, vnoise(vec2(u * 1.4 + 7.0, s * 0.6)) - 0.5) * vec2(0.0016, 0.028) / (0.4 + d * 0.05);
-    vec4 r1 = texture(uSmear, sp + w), r2 = texture(uSmear2, sp + w * 0.6), r0 = texture(uMirror, sp + w * 1.6);
-    vec4 r = mix(mix(r2, r1, 0.36), mix(r1, r0, 0.28), puddle);
-    vec3 sky = air(vec3(V.x, -V.y, V.z)) * (1.0 - 0.8 * uTunnel);
     w *= 1.0 - uTunnel; puddle *= 1.0 - uTunnel;
+    vec4 r1 = texture(uSmear, sp + w), r2 = texture(uSmear2, sp + w * 0.6), r0 = texture(uMirror, sp + w * 1.6);
+    vec4 r = mix(mix(r2, r1, 0.36 * (1.0 - uTunnel)), mix(r1, r0, 0.28), puddle);
+    vec3 sky = air(vec3(V.x, -V.y, V.z)) * (1.0 - 0.8 * uTunnel);
     vec3 refl = r.rgb + sky * (1.0 - clamp(r.a, 0.0, 1.0));
     float gloss = uWet * fr * (0.62 + 0.55 * puddle + 0.25 * grit);
     float alb = 0.012 + 0.012 * rough + 0.012 * grit;
@@ -297,7 +297,7 @@ void main() {
         vec2 c = vec2(u - uLead.x, ahead - uLead.y);
         float sh = smoothstep(1.25, 0.6, length(vec2(c.x / 1.05, max(abs(c.y - 2.2) - 1.7, 0.0) / 0.8)));
         col *= 1.0 - 0.85 * sh * uLead.w;
-        col += uTail * uLead.z * uLead.w * 0.1 * exp(-(c.x * c.x / 2.4 + min(c.y, 0.0) * min(c.y, 0.0) / 9.0)) * step(c.y, 0.3);
+        col += uTail * uLead.z * uLead.w * 0.1 * exp(-(c.x * c.x / 2.4 + min(c.y, 0.0) * min(c.y, 0.0) / 9.0)) * smoothstep(2.2, -0.6, c.y);
       }
     } else {
       col = mix(col, col * 0.75 + uNight * 0.12 + uLamp * pool * 0.03, 0.7);

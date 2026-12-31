@@ -341,7 +341,7 @@ class NightDrive implements ArtworkInstance {
     if (this.trafficFor !== k) {
       this.trafficFor = k; this.ours = []; this.theirs = [];
       for (let i = 0; i < 8; i++) this.ours.push({ s: 40 + i * far / 8 + rnd(i, 1) * 30, lane: d.lanes === 2 ? 1.9 : 5.4, v: 0, seed: rnd(i, 2) });
-      for (let i = 0; i < 10; i++) this.theirs.push({ s: 30 + i * far / 10 + rnd(i, 3) * 30, lane: d.lanes === 2 ? -1.9 : rnd(i, 4) < 0.5 ? -1.8 : -5.4, v: 0, seed: rnd(i, 5) });
+      for (let i = 0; i < 10; i++) this.theirs.push({ s: 30 + i * far / 10 + rnd(i, 3) * 30, lane: d.lanes === 2 ? -1.9 : -5.4, v: 0, seed: rnd(i, 5) });
     }
     const carAt = (u: number, s: number, dir: number, light: number, seed: number) => {
       if (this.nC >= MAXC || s > 260) return; const o = this.nC++ * 8, A = this.cA;
@@ -362,7 +362,7 @@ class NightDrive implements ArtworkInstance {
         if (q.s < -16) {
           // back in line, far out in the haze
           let m = far * 0.86; for (const o of list) if (o !== q && Math.abs(o.lane - q.lane) < 1) m = Math.max(m, o.s + 26 + 60 * Math.random());
-          q.s = Math.max(m, far); q.seed = Math.random(); if (d.lanes > 2 && !own) q.lane = Math.random() < 0.5 ? -1.8 : -5.4;
+          q.s = Math.max(m, far); q.seed = Math.random();
         }
         if (i >= n || (own && d.lanes === 2)) return;
         const a = smooth(far, far * 0.8, q.s) * smooth(-14, -4, q.s); if (a <= 0) return;
@@ -467,7 +467,7 @@ class NightDrive implements ArtworkInstance {
     if (!this.scene || !this.mirror) return;
     this.t += f.dt;
     this.hear.update(f); this.trail.push(this.hear, f.realDt);
-    this.react = 0.35 + 1.3 * (P.react ?? 0.5);
+    this.react = (0.35 + 1.3 * (P.react ?? 0.5)) * (1 - 0.4 * (P.rain ?? 0));
     const lively = 0.5 + f.shared.lively;
     this.kick = env(this.kick, a.kick * lively * (1 - rest), f.realDt, 0.03, 0.22); this.snap = env(this.snap, a.snap * lively * (1 - rest), f.realDt, 0.025, 0.2);
     this.beatAcc = Math.min(this.beatAcc + f.realDt * 60, 12);
@@ -605,11 +605,11 @@ export const nightdrive: ArtworkDef = {
   variants: [
     { name: 'Downtown', params: { scene: 0 }, palette: 'sodium' },
     { name: 'Expressway', params: { scene: 1, bends: 0.7, height: 0.4 }, palette: 'neon' },
-    { name: 'Across the Bay', params: { scene: 2, height: 0.4 }, palette: 'harbor' },
-    { name: 'The Bridge', params: { scene: 3, height: 0.6 }, palette: 'dusk' },
+    { name: 'Across the Bay', params: { scene: 2, height: 0.4 }, palette: 'teal' },
+    { name: 'The Bridge', params: { scene: 3, height: 0.6 }, palette: 'harbor' },
     { name: 'Tunnel', params: { scene: 4 }, palette: 'neon' },
     { name: 'Coast Road', params: { scene: 5 }, palette: 'harbor' },
-    { name: 'Rain on Glass', params: { scene: 0, rain: 0.8 }, palette: 'teal' },
+    { name: 'Rain on Glass', params: { scene: 0, rain: 0.8 }, palette: 'sodium' },
     { name: 'Long Exposure', params: { scene: 1, lapse: 1, height: 0.7 }, palette: 'dusk' },
   ],
 };
