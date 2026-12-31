@@ -20,6 +20,7 @@ uniform int uLayout;
 uniform vec3 uNear, uFar;
 out vec3 vLine;
 out vec4 vD;      // distance to the curve in px, half width in px, light of the line, how solid the body is
+out float vLean;  // how much a step along the swing brings you away from the line
 out float vDown;  // how far below the curve, in frame heights
 ${TRAIL_GLSL}
 float loud(float m, float ago) {
@@ -66,7 +67,10 @@ void main() {
   vec2 p = c + n * off;
   if (uLayout == 0) p.y = max(p.y, uHorizon - 0.004);
   off = dot(p - c, n);
-  vD = vec4(off * lean / uPx, w, 0.0, 0.0);
+  // height above the line and its slope are passed on their own: both run straight across a segment, so its two
+  // triangles agree on where the line is. (Passing the finished distance gave steep lines saw teeth.)
+  vD = vec4(off / uPx, w, 0.0, 0.0);
+  vLean = lean;
   vDown = -off;
   float ends = uLayout == 2 ? 1.0 : smoothstep(0.0, 0.1, u) * smoothstep(1.0, 0.9, u);
   float born = j < 0.5 ? 1.0 : smoothstep(0.0, 1.6, j - 1.0 + uFrac), old = smoothstep(1.0, 0.72, d);
@@ -78,14 +82,14 @@ void main() {
   gl_Position = vec4(p.x / uAspect * 2.0 - 1.0, p.y * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-const FRAG = PRELUDE.replace('in vec2 vUv;', 'in vec3 vLine;\nin vec4 vD;\nin float vDown;') + `
+const FRAG = PRELUDE.replace('in vec2 vUv;', 'in vec3 vLine;\nin vec4 vD;\nin float vDown;\nin float vLean;') + `
 uniform float uHalo, uGlow, uFill;
 uniform vec3 uBg;
 void main() {
-  float d = abs(vD.x), w = vD.y;
+  float side = vD.x * vLean, d = abs(side), w = vD.y;
   float core = smoothstep(w + 0.75, w - 0.75, d) * min(1.0, w / 0.8);
   float x = min(d / (w * uHalo + 1.5), 1.0), halo = exp(-x * x * 5.0) * (1.0 - x * x);
-  float body = smoothstep(0.75, -0.75, vD.x) * vD.w;
+  float body = smoothstep(0.75, -0.75, side) * vD.w;
   // silk: light hangs down from the line and fades
   vec3 cloth = vLine * uFill * exp(-max(vDown, 0.0) * 26.0) * vD.z;
   vec3 col = (uBg + cloth) * body + vLine * vD.z * (core + halo * uGlow);

@@ -54,7 +54,8 @@ void spline(int row, float x, out vec4 a, out vec4 b) {
 vec3 view(vec3 p) { return vec3(dot(p, uR), dot(p, uU), dot(p, uF)); }
 vec3 place(float s, float j, out vec4 a, out vec4 b) {
   spline(int(aA.x + 0.5), s / ${GAP}, a, b);
-  float w = b.x * uWide * (1.0 - exp(-s * 1.5)), th = b.y + s * 0.35;
+  // it opens from a single point, round like the head of a brush
+  float w = b.x * uWide * sqrt(1.0 - exp(-s * s * 5.0 / (0.25 + s))), th = b.y + s * 0.35;
   vec2 n = vec2(cos(th), sin(th)), m = vec2(-n.y, n.x);
   // the ribbon is a little cupped, like silk carrying air
   vec2 o = n * j * w + m * (j * j - 0.4) * w * (0.32 + 0.2 * sin(s * 2.0 + b.y));
@@ -69,11 +70,14 @@ void main() {
   vec2 q = proj(v), d = proj(v2) - q;
   // dissolves before it reaches the lens, and toward the end of the tail
   float near = smoothstep(0.32, 1.35, v.z);
-  float fade = near * near * (1.0 - smoothstep(0.45, 1.0, t)) * smoothstep(0.0, 0.05, t);
+  float fade = near * near * (1.0 - smoothstep(0.45, 1.0, t));
+  // all threads run together into the tip, so each gives a smaller part of its light there
+  fade *= uSheet > 0.5 ? 1.0 : mix(0.10, 1.0, smoothstep(0.0, 0.42, s));
   // seen end on, a thread has no direction to draw along: let it go instead of sparkling
   fade *= smoothstep(uPx * 0.4, uPx * 3.0, length(d));
   float want = 0.0017 / max(v.z, 0.3) * (1.0 + 0.8 * b.x), w = max(want, uPx * 0.62);
   float reachPx = w * uHalo + uPx * 2.0;
+  w *= mix(0.55, 1.0, smoothstep(0.0, 0.2, s));
   if (uSheet < 0.5) q += vec2(-d.y, d.x) / max(length(d), 1e-6) * side * reachPx;
   vL = vec4(uSheet > 0.5 ? side : side * reachPx / w, t, fade * min(1.0, 0.35 + 0.65 * want / w), uHalo);
   vT = vec2(a.w, b.x);

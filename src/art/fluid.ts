@@ -25,23 +25,15 @@ void main() {
   if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0);
   fragColor = c;
 }`;
-// The dye gets back a little of what the filter blurs on every step (never overshooting its neighbors), so
-// filaments stay fine and keep the soft edge of real ink.
+// The dye is only carried and faded. (Sharpening it on every step looked finer for a while, but its thin edges then broke up into stripes along the grid.)
 const ADVECT_DYE = PRELUDE + `
 uniform sampler2D uVel, uSrc;
 uniform vec2 uTexel, uDyeTexel;
-uniform float uDt, uDiss, uCrisp, uShut;   // uShut: nothing flows in from outside the frame
+uniform float uDt, uDiss, uShut;   // uShut: nothing flows in from outside the frame
 void main() {
-  vec2 k = uDt * uTexel;
-  vec2 mid = vUv - 0.5 * texture(uVel, vUv).xy * k;
-  vec2 p = vUv - texture(uVel, mid).xy * k;
-  vec3 c = texture(uSrc, p).rgb;
-  vec2 o = uDyeTexel;
-  vec3 a = texture(uSrc, p + vec2(o.x, 0.0)).rgb, b = texture(uSrc, p - vec2(o.x, 0.0)).rgb, d = texture(uSrc, p + vec2(0.0, o.y)).rgb, e = texture(uSrc, p - vec2(0.0, o.y)).rgb;
-  vec3 blur = 0.25 * (a + b + d + e);
-  c = clamp(c + (c - blur) * uCrisp, min(c, min(min(a, b), min(d, e))), max(c, max(max(a, b), max(d, e))));
-  c = max(c, vec3(0.0)) * uDiss;
-  if (uShut > 0.5) { vec2 g = smoothstep(vec2(0.0), 3.0 * o, p) * smoothstep(vec2(0.0), 3.0 * o, 1.0 - p); c *= g.x * g.y; }
+  vec2 p = vUv - texture(uVel, vUv).xy * uDt * uTexel;
+  vec3 c = max(texture(uSrc, p).rgb, vec3(0.0)) * uDiss;
+  if (uShut > 0.5) { vec2 g = smoothstep(-2.0 * uDyeTexel, vec2(0.0), p) * smoothstep(-2.0 * uDyeTexel, vec2(0.0), 1.0 - p); c *= g.x * g.y; }
   if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
   fragColor = vec4(c, 1.0);
 }`;
@@ -216,7 +208,7 @@ class Fluid implements ArtworkInstance {
     const gl = this.ctx.gl;
     this.aspect = w / h;
     // the water on a fine grid of its own size, so it curls the same on every screen
-    const sh = Math.min(h, this.ctx.preview ? 150 : [300, 380, 430, 470][this.ctx.tier] ?? 380), sw = Math.max(64, Math.round(sh * this.aspect));
+    const sh = Math.min(h, this.ctx.preview ? 150 : [320, 430, 500, 560][this.ctx.tier] ?? 430), sw = Math.max(64, Math.round(sh * this.aspect));
     if (sw === this.w && sh === this.h) return;
     this.w = sw; this.h = sh;
     const fl = this.ctx.caps.floatRT, vel = new PingPong(gl, sw, sh, fl), dye = new PingPong(gl, sw * 2, sh * 2, fl);
@@ -461,7 +453,7 @@ class Fluid implements ArtworkInstance {
     // 2. vorticity confinement: keeps the small swirls alive
     this.pC.use().tex('uVel', this.vel.read.tex).f('uTexel', tx, ty);
     blit(gl, this.curl);
-    this.pV.use().tex('uVel', this.vel.read.tex).tex('uCurl', this.curl.tex).f('uTexel', tx, ty).f('uDt', dt).f('uK', (5 + 15 * (f.params.swirl ?? 0.5)) * size * (mode === 4 ? 0.7 : mode === 9 ? 0.4 : 1)).f('uThick', tight ? 0.1 : 0.07);
+    this.pV.use().tex('uVel', this.vel.read.tex).tex('uCurl', this.curl.tex).f('uTexel', tx, ty).f('uDt', dt).f('uK', (5 + 15 * (f.params.swirl ?? 0.5)) * size * (mode === 4 ? 0.7 : mode === 9 ? 0.4 : 1)).f('uThick', tight ? 0.08 : 0.045);
     blit(gl, this.vel.write); this.vel.swap();
     // buoyancy: incense smoke rises, ink drops sink
     const buoy = mode === 4 ? 2 : mode === 6 ? -1.6 : mode === 10 ? -1.1 : mode === 11 ? -0.9 : 0;
@@ -485,7 +477,7 @@ class Fluid implements ArtworkInstance {
     this.pA.use().tex('uVel', this.vel.read.tex).tex('uSrc', this.vel.read.tex).f('uTexel', tx, ty).f('uDt', dt).f('uDiss', 0.995).f('uCut', 0);
     blit(gl, this.vel.write); this.vel.swap();
     const fade = Math.pow(0.5, dt / (2.5 + 8.5 * (f.params.linger ?? 0.5)));
-    this.pAD.use().tex('uVel', this.vel.read.tex).tex('uSrc', this.dye.read.tex).f('uTexel', tx, ty).f('uDyeTexel', 1 / this.dye.w, 1 / this.dye.h).f('uDt', dt).f('uDiss', fade).f('uCrisp', paper ? 0.07 : 0.16).f('uShut', mode === 6 || mode === 11 || mode === 1 ? 1 : 0);
+    this.pAD.use().tex('uVel', this.vel.read.tex).tex('uSrc', this.dye.read.tex).f('uTexel', tx, ty).f('uDyeTexel', 1 / this.dye.w, 1 / this.dye.h).f('uDt', dt).f('uDiss', fade).f('uShut', mode === 6 || mode === 11 || mode === 1 ? 1 : 0);
     blit(gl, this.dye.write); this.dye.swap();
     // show
     const sheen = c[3].map((q) => 0.6 + 0.4 * q);
