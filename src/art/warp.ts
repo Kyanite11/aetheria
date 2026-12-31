@@ -19,7 +19,7 @@ uniform float uBend, uSwirl;
 uniform vec2 uCurve;
 uniform vec3 uLow, uMid, uHigh, uDust;
 vec3 hue(float pitch) { return pitch < 0.5 ? mix(uLow, uMid, smoothstep(0.0, 0.5, pitch)) : mix(uMid, uHigh, smoothstep(0.5, 1.0, pitch)); }
-float pitchAt(float a) { return 1.0 - abs(a) / 3.14159265; }   // a: angle from straight up
+float pitchAt(float a) { return 1.0 - abs(mod(a + 3.14159265, 6.2831853) - 3.14159265) / 3.14159265; }   // a: angle from straight up
 `;
 const SPACE = VIEW + TRAIL_GLSL + `
 // where a thing at angle a, distance r from the line of flight and z ahead really is: the road curves, and the bass swells through it
@@ -91,18 +91,19 @@ void main() {
     vec3 w = q * 0.13 + (n.yxy - 0.47) * 0.55;
     vec2 m = textureLod(uNoise, w, 0.0).xy;
     float shape = n.x * 0.62 + m.x * 0.38;
-    float d = smoothstep(0.47 - 0.10 * uCloud, 0.70, shape) * smoothstep(uOpen * 0.35, uOpen * 1.7, r) * smoothstep(${FAR}.0, 9.0, t);
+    float th = 0.565 - 0.065 * uCloud;
+    float d = smoothstep(th, th + 0.17, shape) * smoothstep(uOpen * 0.35, uOpen * 1.9, r) * smoothstep(${FAR}.0, 9.0, t);
     if (d > 0.002) {
       // lit from the far end of the road: the side of a cloud that faces it glows, the other stays dark
       float back = textureLod(uNoise, w + vec3(-p.xy * 0.035 / max(r, 0.3), 0.05), 0.0).x;
-      float lit = clamp(0.45 + (m.x - back) * 4.5, 0.05, 1.6);
+      float lit = clamp(0.30 + (m.x - back) * 7.5, 0.03, 1.9);
       float pitch = pitchAt(a - uSwirl * p.z);
       vec2 now = trail(pitch, max(${(FAR * 0.5).toFixed(1)} - p.z, 0.0) * 0.12);
-      vec3 c = mix(uDust, hue(pitch), 0.35 + 0.45 * smoothstep(0.35, 0.62, m.y));
-      vec3 e = c * lit * (0.16 + uGlow * (1.25 * now.r + 0.9 * now.g));
-      float al = 1.0 - exp(-d * dt * 0.62 * uCloud);
+      vec3 own = mix(uDust, mix(uLow, uMid, m.y), smoothstep(0.40, 0.66, m.y) * 0.7);
+      vec3 e = own * lit * 0.15 + mix(own, hue(pitch), 0.6) * (0.12 + lit) * uGlow * (0.75 * now.r * now.r + 0.6 * now.g);
+      float al = 1.0 - exp(-d * dt * 0.8);
       sum += T * al * e;
-      T *= 1.0 - al * 0.85;
+      T *= 1.0 - al * 0.92;
     }
     t += dt; dt *= 1.055;
     if (T < 0.03) break;
@@ -127,7 +128,7 @@ void main() {
 
 // ---------------------------------------------------------------- stars
 const STAR_V = VHEAD + `
-uniform float uStreak, uBase, uRoom, uGlow, uCount;
+uniform float uFade, uStreak, uBase, uRoom, uGlow, uCount;
 uniform sampler2D uDustTex;
 out vec3 vL; out vec3 vC;
 void main() {
@@ -135,7 +136,7 @@ void main() {
   int k = gl_VertexID;
   vec2 c = vec2((k & 1) == 1 ? 1.0 : -1.0, k > 1 ? 1.0 : -1.0);
   float a = (h1(id + 0.7) * 2.0 - 1.0) * 3.14159265, m = h1(id * 1.31 + 90.1);
-  float r = uRoom * (0.10 + 1.25 * sqrt(h1(id * 1.7 + 13.0)));
+  float r = uRoom * (0.13 + 1.25 * sqrt(h1(id * 1.7 + 13.0)));
   float span = ${FAR}.0 + 1.5, z = mod(h1(id * 2.3 + 41.0) * span - uZ, span) - 1.5;
   float len = uStreak * (0.6 + 0.8 * h1(id + 7.0));
   vec3 p0 = place(a, r, z), p1 = place(a, r, z + len);
@@ -159,9 +160,9 @@ void main() {
   float fore = clamp(z / ${FAR}.0, 0.0, 1.0);
   vec3 col = mix(vec3(1.0, 0.97, 0.94), hue(pitch), 0.45 + 0.4 * min(loud, 1.0));
   col = mix(col, mix(uLow, uHigh, smoothstep(0.05, 0.6, fore)), 0.35 * uSpeed);
-  float fade = smoothstep(${FAR}.0, ${FAR}.0 * 0.62, z) * smoothstep(0.12, 0.7, A.w);
+  float fade = smoothstep(${FAR}.0, uFade, z) * smoothstep(0.12, 0.7, A.w);
   float I = (uBase * (0.10 + 0.55 * m * m + 1.1 * big) + uGlow * loud * (0.25 + 0.75 * m)) * fade;
-  I /= 1.0 + pow(half_ / w, 0.75) * 0.16;
+  I /= 1.0 + pow(half_ / w, 0.8) * 0.11;
   I /= 1.0 + near * 0.35;
   float through = mix(1.0, textureLod(uDustTex, s1 / asp * 0.5 + 0.5, 0.0).a, smoothstep(2.0, 12.0, z));
   vC = col * I * through;
@@ -171,7 +172,7 @@ const STAR_F = PRELUDE.replace('in vec2 vUv;', 'in vec3 vL; in vec3 vC;') + `
 void main() {
   float x = max(abs(vL.x) - vL.z, 0.0), d2 = x * x + vL.y * vL.y;
   // the head of the streak is a little brighter than its end
-  float along = vL.z > 0.5 ? mix(0.35, 1.0, smoothstep(-vL.z, vL.z, vL.x)) : 1.0;
+  float along = vL.z > 0.5 ? smoothstep(-vL.z - 1.0, vL.z, vL.x) : 1.0;
   fragColor = vec4(vC * exp(-d2 * 1.15) * smoothstep(4.8, 3.2, d2) * along, 1.0);
 }`;
 
@@ -192,14 +193,14 @@ void main() {
   vec2 asp = vec2(uAspect, 1.0) * 0.5;
   vec2 pa = a.xy / max(a.w, 0.05) * asp, pb = b.xy / max(b.w, 0.05) * asp, d = pa - pb;
   float dl = length(d); d = dl > 1e-7 ? d / dl : vec2(1.0, 0.0);
-  float w = max(m.z * uFoc / max(a.w, 0.3) * 0.010, uPx * 0.8) * (uHalo > 0.5 ? 9.0 : 1.7);
+  float w = max(m.z * uFoc / max(a.w, 0.3) * 0.010, uPx * 0.8) * (uHalo > 0.5 ? 13.0 : 2.4);
   float u = clamp((z - n.z) / max(m.y, 0.01), 0.0, 1.0);
-  float light = pow(1.0 - u, 2.2) * smoothstep(0.0, 0.03, u);
+  float light = pow(1.0 - u, 3.0) * smoothstep(0.0, 0.05, u);
   light *= n.w * step(a.w, 90.0) * smoothstep(0.1, 0.5, a.w) * step(0.01, z1 - z0);
   // close to the lens it goes soft instead of growing huge
   light /= 1.0 + 0.5 / max(a.w, 0.2);
   vL = vec3(side, u, 0.0);
-  vC = mix(hue(m.x), vec3(1.0, 0.97, 0.92), uHalo > 0.5 ? 0.05 : 0.5) * light * (uHalo > 0.5 ? 0.17 : 1.5);
+  vC = mix(hue(m.x), vec3(1.0, 0.97, 0.92), uHalo > 0.5 ? 0.0 : 0.38) * light * (uHalo > 0.5 ? 0.24 : 0.95);
   gl_Position = z1 > 0.2 && n.w > 0.001 ? vec4((pa + vec2(-d.y, d.x) * side * w) / asp, 0.0, 1.0) : vec4(3.0, 3.0, 0.0, 1.0);
 }`;
 const NOTE_F = PRELUDE.replace('in vec2 vUv;', 'in vec3 vL; in vec3 vC;') + `
@@ -262,18 +263,18 @@ void main() {
   float tw = 0.5 * k * k + uTime * 0.03;
   vec2 di = vec2(dir.x * cos(tw) - dir.y * sin(tw), dir.x * sin(tw) + dir.y * cos(tw));
   vec3 o = far(di * ang * 0.62 + vec2(0.21 * sin(uTime * 0.05), 0.13));
-  o = o.brg * 0.55 + o.bgr * 0.6;
-  o *= 1.15 * mix(1.0, 0.35, smoothstep(0.55, 1.0, k));
+  o = o.bgr * 1.7 + uHigh * 0.012;
+  o *= mix(1.0, 0.55, smoothstep(0.6, 1.0, k));
   col = mix(col, o, inside);
   // the rim: starlight from every direction, brightest where a pitch sounds, and thin echoes of it leaving outward
   float pitch = pitchAt(a);
   vec2 m = trail(pitch, 0.0);
-  float e = abs(x - 1.0), th = 0.010 + 0.022 * m.r;
+  float e = abs(x - 1.0), th = 0.006 + 0.030 * m.r;
   vec3 c = hue(pitch);
-  float ring = exp(-e * e / (th * th)) * (0.35 + 1.5 * uGlow * (m.r + 0.6 * m.g));
+  float ring = exp(-e * e / (th * th)) * (0.12 + 1.5 * uGlow * (m.r + 0.6 * m.g));
   float out1 = max(x - 1.0, 0.0);
   vec2 w = trail(pitch, out1 * 1.5);
-  float halo = (0.10 + uGlow * (0.75 * w.r * w.r + 0.55 * w.g)) * exp(-out1 * 2.1) * smoothstep(0.985, 1.02, x);
+  float halo = (0.05 + uGlow * (0.6 * w.r * w.r + 0.45 * w.g)) * exp(-out1 * 2.1) * smoothstep(0.985, 1.02, x);
   float glowIn = exp(-max(1.0 - x, 0.0) * 9.0) * (0.10 + 0.5 * uGlow * m.r) * inside;
   col += mix(c, vec3(1.0, 0.96, 0.9), 0.5) * ring + c * (halo + glowIn);
   fragColor = vec4(col, 1.0);
@@ -293,8 +294,8 @@ const palettes: Palette[] = [
 interface Scene { stars: number; speed: number; streak: number; cloud: number; open: number; steps: number; base: number; glow: number; note: [number, number]; noteSpeed: number; swirl: number; curve: number; room: number; dust: number }
 const SCENES: Scene[] = [
   /* nebula  */ { stars: 3200, speed: 1.0, streak: 0.10, cloud: 1.0, open: 1.0, steps: 34, base: 0.8, glow: 1, note: [6, 1.0], noteSpeed: 9, swirl: 0, curve: 1, room: 2.6, dust: 1 },
-  /* drift   */ { stars: 5200, speed: 0.55, streak: 0.012, cloud: 0.42, open: 1.6, steps: 26, base: 1.5, glow: 1.1, note: [3.2, 0.7], noteSpeed: 6, swirl: 0, curve: 0.6, room: 3.2, dust: 0.7 },
-  /* hyper   */ { stars: 5600, speed: 3.2, streak: 2.6, cloud: 0.35, open: 2.2, steps: 22, base: 0.9, glow: 1.5, note: [13, 0.9], noteSpeed: 17, swirl: 0, curve: 0.5, room: 2.2, dust: 0.7 },
+  /* drift   */ { stars: 5200, speed: 0.55, streak: 0.012, cloud: 0.7, open: 1.6, steps: 26, base: 1.5, glow: 1.1, note: [3.2, 0.7], noteSpeed: 6, swirl: 0, curve: 0.6, room: 3.2, dust: 0.7 },
+  /* hyper   */ { stars: 5600, speed: 3.2, streak: 4.2, cloud: 0.6, open: 2.0, steps: 22, base: 0.9, glow: 1.5, note: [13, 0.9], noteSpeed: 17, swirl: 0, curve: 0.5, room: 2.2, dust: 0.7 },
   /* hole    */ { stars: 4200, speed: 0.7, streak: 0.06, cloud: 0.8, open: 0.7, steps: 30, base: 1.2, glow: 1, note: [4, 0.8], noteSpeed: 7, swirl: 0, curve: 0, room: 3, dust: 1.1 },
   /* gate    */ { stars: 1600, speed: 1.8, streak: 0.5, cloud: 0, open: 3, steps: 0, base: 0.8, glow: 0.8, note: [0, 0], noteSpeed: 10, swirl: 0, curve: 0.7, room: 2.4, dust: 0 },
   /* vortex  */ { stars: 5600, speed: 1.6, streak: 1.3, cloud: 0.7, open: 1.3, steps: 28, base: 0.8, glow: 1.4, note: [9, 1.0], noteSpeed: 11, swirl: 0.11, curve: 0.4, room: 2.2, dust: 0.9 },
@@ -356,7 +357,7 @@ class Warp implements ArtworkInstance {
     if (!S.note[0] || amount < 0.01) return;
     for (let k = 1; k < SPEC_N - 1; k++) {
       this.wait[k] = Math.max(0, this.wait[k] - dt);
-      const v = h.hit[k], up = v > 0.42 && v > this.was[k] + 0.08 && v >= h.hit[k - 1] && v >= h.hit[k + 1];
+      const v = h.hit[k], up = v > 0.5 && v > this.was[k] + 0.08 && v >= h.hit[k - 1] && v >= h.hit[k + 1];
       this.was[k] = v < this.was[k] ? v : Math.max(this.was[k], v - 0.04);
       if (!up || this.wait[k] > 0) continue;
       // one streak per note: its neighbors keep still for a moment
@@ -415,7 +416,7 @@ class Warp implements ArtworkInstance {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     if (id === 4) { bind(this.pGate); gl.drawArrays(gl.TRIANGLES, 0, 3); }
     const count = Math.round(S.stars * (0.25 + 1.5 * (P.stars ?? 0.5)) * (this.ctx.preview ? 0.4 : 1));
-    bind(this.pStar).f('uStreak', S.streak * (0.12 + 2.0 * (P.streak ?? 0.45)) * (0.25 + 1.1 * this.quick)).f('uBase', S.base * (this.size < 500 ? 0.8 : 1)).f('uRoom', S.room).f('uCount', count).tex('uDustTex', lowB.tex);
+    bind(this.pStar).f('uStreak', S.streak * (0.12 + 2.0 * (P.streak ?? 0.45)) * (0.25 + 1.1 * this.quick)).f('uBase', S.base * (this.size < 500 ? 0.8 : 1)).f('uFade', S.streak > 1 ? 5 : 15).f('uRoom', S.room).f('uCount', count).tex('uDustTex', lowB.tex);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
     if (S.note[0]) {
       const q = bind(this.pNote); q.v4('uN', this.n).v4('uM', this.m);
