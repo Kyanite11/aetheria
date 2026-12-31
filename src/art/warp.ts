@@ -90,18 +90,20 @@ void main() {
     vec2 n = textureLod(uNoise, q * 0.045, 0.0).xy;
     vec3 w = q * 0.13 + (n.yxy - 0.47) * 0.55;
     vec2 m = textureLod(uNoise, w, 0.0).xy;
-    float shape = n.x * 0.62 + m.x * 0.38;
-    float th = 0.565 - 0.065 * uCloud;
-    float d = smoothstep(th, th + 0.17, shape) * smoothstep(uOpen * 0.35, uOpen * 1.9, r) * smoothstep(${FAR}.0, 9.0, t);
+    float fine = textureLod(uNoise, q * vec3(0.43, 0.43, 0.30) + n.xyx * 0.4, 0.0).x;
+    float shape = n.x * 0.60 + m.x * 0.40 + (fine - 0.47) * 0.30;
+    float th = 0.585 - 0.068 * uCloud;
+    float d = smoothstep(th, th + 0.15, shape) * smoothstep(0.8, 5.0, t) * smoothstep(uOpen * 0.35, uOpen * 1.9, r) * smoothstep(${FAR}.0, 9.0, t);
     if (d > 0.002) {
       // lit from the far end of the road: the side of a cloud that faces it glows, the other stays dark
       float back = textureLod(uNoise, w + vec3(-p.xy * 0.035 / max(r, 0.3), 0.05), 0.0).x;
-      float lit = clamp(0.30 + (m.x - back) * 7.5, 0.03, 1.9);
+      float lit = clamp(0.22 + (m.x - back) * 9.0 + (fine - 0.47) * 1.1, 0.02, 2.2);
       float pitch = pitchAt(a - uSwirl * p.z);
       vec2 now = trail(pitch, max(${(FAR * 0.5).toFixed(1)} - p.z, 0.0) * 0.12);
-      vec3 own = mix(uDust, mix(uLow, uMid, m.y), smoothstep(0.40, 0.66, m.y) * 0.7);
-      vec3 e = own * lit * 0.15 + mix(own, hue(pitch), 0.6) * (0.12 + lit) * uGlow * (0.75 * now.r * now.r + 0.6 * now.g);
-      float al = 1.0 - exp(-d * dt * 0.8);
+      vec3 own = mix(uDust, uLow, smoothstep(0.42, 0.62, m.y) * 0.75);
+      own = mix(own * (0.35 + 0.65 * own), mix(own, uMid, 0.5), smoothstep(0.6, 2.0, lit));
+      vec3 e = own * lit * 0.22 + mix(own, hue(pitch), 0.6) * (0.05 + lit) * uGlow * (0.95 * now.r * now.r + 0.75 * now.g);
+      float al = 1.0 - exp(-d * dt * 1.7);
       sum += T * al * e;
       T *= 1.0 - al * 0.92;
     }
@@ -110,7 +112,7 @@ void main() {
   }
   // the light at the end of the road
   float ahead = max(rd.z, 0.0);
-  vec3 sky = uBg + uDust * 0.05 * smoothstep(0.55, 1.0, ahead) + mix(uMid, uHigh, 0.4) * uGlow * 0.05 * pow(ahead + 1e-4, 24.0) * (0.5 + uSpeed);
+  vec3 sky = uBg + uDust * 0.05 * smoothstep(0.55, 1.0, ahead) + mix(uLow, uMid, 0.55) * uGlow * (0.035 * pow(ahead + 1e-4, 20.0) + 0.10 * pow(ahead + 1e-4, 380.0)) * (0.5 + uSpeed);
   fragColor = vec4(sky * T + sum, T);
 }`;
 const SOFTEN_F = PRELUDE + `
@@ -164,6 +166,8 @@ void main() {
   float I = (uBase * (0.10 + 0.55 * m * m + 1.1 * big) + uGlow * loud * (0.25 + 0.75 * m)) * fade;
   I /= 1.0 + pow(half_ / w, 0.8) * 0.11;
   I /= 1.0 + near * 0.35;
+  // the middle of the road stays calm: a soft light there, not a swarm
+  I *= mix(0.10, 1.0, smoothstep(0.02, 0.30, length(s1 - toScreen(place(0.0, 0.0, 20.0)).xy / max(toScreen(place(0.0, 0.0, 20.0)).w, 0.1) * asp)));
   float through = mix(1.0, textureLod(uDustTex, s1 / asp * 0.5 + 0.5, 0.0).a, smoothstep(2.0, 12.0, z));
   vC = col * I * through;
   gl_Position = B.w > 0.13 && I > 0.0006 && id < uCount ? vec4(pos / asp, 0.0, 1.0) : vec4(3.0, 3.0, 0.0, 1.0);
@@ -233,7 +237,8 @@ void main() {
   // the horizon, where the light is born
   float hor = exp(-abs(rd.y) * 26.0) * exp(-rd.x * rd.x * 5.0);
   vec2 h = trail(clamp(abs(rd.x) * 1.7, 0.0, 1.0), 0.0);
-  vec3 col = c * I * 1.25 + mix(uMid, vec3(1.0, 0.95, 0.88), 0.4) * hor * (0.10 + 0.75 * h.r * uGlow);
+  I = I / (1.0 + 0.45 * I);
+  vec3 col = c * I * 1.2 + mix(uMid, vec3(1.0, 0.95, 0.88), 0.4) * hor * (0.10 + 0.75 * h.r * uGlow);
   fragColor = vec4(col, 1.0);
 }`;
 
@@ -328,7 +333,7 @@ class Warp implements ArtworkInstance {
   }
   private size = 0;
   resize(w: number, h: number) {
-    const gl = this.ctx.gl, s = Math.min(1, (this.ctx.preview ? 200 : this.ctx.tier > 1 ? 400 : 300) / Math.min(w, h)), a = Math.max(8, Math.round(w * s)), b = Math.max(8, Math.round(h * s));
+    const gl = this.ctx.gl, s = Math.min(1, (this.ctx.preview ? 200 : this.ctx.tier > 1 ? 560 : 320) / Math.min(w, h)), a = Math.max(8, Math.round(w * s)), b = Math.max(8, Math.round(h * s));
     if (this.lowA?.w !== a || this.lowA?.h !== b) {
       this.lowA?.dispose(); this.lowB?.dispose();
       this.lowA = new Target(gl, a, b, this.ctx.caps.floatRT); this.lowB = new Target(gl, a, b, this.ctx.caps.floatRT);
