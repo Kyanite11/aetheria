@@ -143,7 +143,7 @@ vec3 cellCol(vec2 g, vec2 L, vec2 fw, vec2 ws, vec2 mus, float floors, float den
   a = mix(a, vec2(1.0), step(0.5, L));
   float shape = a.x * a.y;
   float fill = mix(1.0, ws.x * 2.0, step(0.5, L.x)) * mix(1.0, ws.y * 2.0, step(0.5, L.y));
-  vec3 warm = mix(uWin, uLamp, r.y * 0.55), cool = mix(uWin, vec3(0.72, 0.86, 1.0), 0.45);
+  vec3 warm = mix(uWin, uLamp, r2.x * 0.55), cool = mix(uWin, vec3(0.72, 0.86, 1.0), 0.45);
   vec3 tint = mix(warm, cool, step(0.8, r2.y) * 0.8);
   // a ceiling lamp and a sill: brighter toward the top of each pane
   float pane = mix(0.72 + 0.7 * smoothstep(-0.4, 0.4, f.y), 1.0, step(0.5, L.y));
