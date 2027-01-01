@@ -3,10 +3,10 @@
 // sphere so the incandescent accretion disk arches both over and under the
 // pitch-black event horizon, with relativistic Doppler beaming, turbulent
 // spectrum-sculpted plasma rings, tidal star stream, and optional polar jets.
-// The music stands around the edge of the hole as fine threads of light: bass at the top, treble at the bottom,
-// the same on both sides, each as long as its pitch is loud, and struck notes shoot outward along them. A drum
-// or bass note also rolls outward through the disk as a bright ring. A struck note is a bright arc that starts at the front of the disk, at the radius
-// of its pitch (bass inside, treble outside), and orbits the hole while it fades.
+// The music is in the light that gets bent. The disk is made of fine lanes of gas, one pitch each, bass inside
+// and treble outside: a lane is as bright as its pitch is loud, and a struck note is a hot clump that runs around
+// its lane. Gravity shows every lane again as an arch over and under the hole. Behind the hole drift stars,
+// one pitch each, and the lens stretches them into arcs around it. Nothing is drawn on top of the hole.
 
 import { PRELUDE, blit, type Program, type Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
@@ -16,9 +16,8 @@ import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
 const FRAG = PRELUDE + TRAIL_GLSL + `
 uniform float uAspect, uTime, uSpin, uTilt, uZoom, uRoll;
 uniform float uKick, uEnergy, uLively, uJet, uFeast;
+uniform float uSky;
 uniform vec3 uSpace, uHot, uWarm, uOuter, uStarCol;
-
-float spec(float x) { return 0.5 * (trail(x, 0.02).x + trail(x, 0.12).x); }
 
 // The low end, rolling outward from the hole: about 1.2 seconds from the inner edge to the rim
 float wave(float u) {
@@ -27,73 +26,75 @@ float wave(float u) {
   return w / 3.0;
 }
 
-// The threads around the hole. q: position in the picture, 1 = the hole's edge
-vec3 threads(vec2 q, float px) {
-  float R = length(q), h = R - 1.02;
-  if (h < 0.0 || h > 1.6) return vec3(0.0);
-  float turn = atan(q.x, q.y) - 0.42 * h;                       // the spin drags them along
-  turn = mod(turn + 3.14159265, 6.2831853) - 3.14159265;
-  float N = 72.0, x = abs(turn) / 3.14159265 * N, id = floor(x), at = (id + 0.5) / N;
-  float pitch = 0.03 + 0.80 * at;
-  vec2 now = trailRound(pitch, 0.03), gone = trailRound(pitch, 0.03 + h * 0.75);
-  float loud = clamp((0.75 * now.x + 0.35 * now.y) * uLively, 0.0, 1.15);
-  float reach = 0.02 + 0.95 * loud * (0.82 + 0.18 * sin(id * 2.4));
-  float d = abs(fract(x) - 0.5) / N * 3.14159265 * R, w = max(0.0052 + 0.004 * h, px * 0.8);
-  float line = exp(-d * d / (w * w)) * min(1.0, 0.0052 / w * 1.6);
-  float body = smoothstep(reach, reach * 0.25, h);
-  float light = line * (body * (0.22 + 0.75 * loud) + 1.5 * gone.y * uLively * exp(-h * 1.9)) + 0.10 * body * loud;
-  light *= smoothstep(0.0, 0.05, h);
-  return mix(mix(uHot, uWarm, smoothstep(0.02, 0.45, h)), mix(uOuter, uWarm, 0.35) * 1.3, smoothstep(0.35, 1.1, h)) * light;
-}
+const float R_IN = 1.9, R_OUT = 6.4, LANES = 22.0;
 
-// Smooth azimuthal disk plasma density & spectrum modulation
-vec3 sampleDisk(vec3 p, float r, float kick) {
-  float rIn = 1.55, rOut = 5.4;
-  float u = clamp((r - rIn) / (rOut - rIn), 0.0, 1.0);
-  float radialEnv = smoothstep(0.0, 0.08, u) * smoothstep(1.0, 0.12, u);
+// Light of the disk at a point. d: the way the ray looks, fine: how much of the lanes this view can resolve
+vec3 sampleDisk(vec3 p, vec3 d, float r, float fine) {
+  float ang = atan(p.z, p.x);
+
+  // A bass note swells the disk: a smooth bulge that runs around the hole with the gas, and over it in the arch
+  float lap = mod(ang - uSpin * 0.12, 6.2831853), late = lap * 0.30, low = 0.0;
+  for (int i = 0; i < 4 + uZero_; i++) { float t = late + 0.07 * float(i); low += max(trail(0.06, t).x, max(trail(0.14, t).x, trail(0.22, t).x)); }
+  float s2 = sin(lap * 0.5);
+  r -= 0.24 * low * s2 * s2 * uLively * smoothstep(R_IN, R_OUT, r);
+
+  float u = clamp((r - R_IN) / (R_OUT - 0.9 - R_IN), 0.0, 1.0);
+  float radialEnv = smoothstep(0.0, 0.05, u) * smoothstep(1.0, 0.3, u);
   if (radialEnv <= 0.001) return vec3(0.0);
 
-  float ang = atan(p.z, p.x);
-  // Keplerian differential rotation: inner rings whip around faster than outer rings
-  float omega = 1.65 / pow(max(r * 0.62, 0.4), 1.25);
-  float swirl = ang - uSpin * omega + 2.4 / max(r, 0.8);
+  // Inner gas orbits faster than outer gas. The shear would wind up for ever, so two copies take turns.
+  float omega = 1.5 / pow(r * 0.55, 1.5), wind = uSpin / 9.0, gas = 0.0;
+  for (int i = 0; i < 2 + uZero_; i++) {
+    float k = fract(wind + 0.5 * float(i)), seed = 17.0 * floor(wind + 0.5 * float(i)) + 7.0 * float(i);
+    float a = ang - uSpin * 0.55 - (omega - 0.55) * 9.0 * (k - 0.5);
+    vec2 c = vec2(cos(a), sin(a));
+    float n = 0.6 * vnoise(c * (1.6 + r * 0.5) + vec2(r * 2.4 + seed, uTime * 0.1)) + 0.4 * vnoise(c * 3.4 + vec2(seed, r * 5.0 - uTime * 0.15));
+    gas += n * (1.0 - abs(2.0 * k - 1.0));
+  }
+  float cloud = smoothstep(0.2, 0.8, gas);
 
-  // Seamless periodic polar coordinates for turbulent swirling filaments
-  vec2 q1 = vec2(cos(swirl), sin(swirl)) * (1.8 + r * 0.55);
-  vec2 q2 = vec2(cos(swirl * 2.0 + r * 1.4), sin(swirl * 2.0 + r * 1.4)) * 2.2;
-  float n1 = vnoise(q1 + vec2(r * 2.6, uTime * 0.12));
-  float n2 = vnoise(q2 - vec2(uTime * 0.2, r * 3.8));
-  float streaks = 0.45 + 0.55 * sin(r * 13.0 - uTime * 1.2 + n1 * 4.5);
-  float filaments = smoothstep(0.18, 0.88, n1 * 0.62 + n2 * 0.38) * (0.55 + 0.45 * streaks);
+  // the lanes, and the pitch of this one
+  float x = u * LANES + (gas - 0.5) * 2.2, id = floor(x), f = x - id, pitch = 0.02 + 0.9 * (id + 0.5) / LANES;
+  float odd = fract(id * 0.61803), body = 0.5 - 0.5 * cos(f * 6.2831853);         // no two lanes alike, or they look like grooves
+  float lane = mix(0.62, pow(body, 0.8 + 1.8 * odd) * (0.95 + 0.6 * odd), fine);
+  float loud = trail(pitch, 0.02).x * uLively;
+  // a struck note starts somewhere on its lane and runs around with the gas
+  float from = mod(ang - 2.39996 * id, 6.2831853), ago = from * pow(r, 0.9) * 0.16;
+  float hit = (0.5 * trail(pitch, ago).y + 0.5 * trail(pitch, ago + 0.06).y) * exp(-ago * 0.9) * smoothstep(0.0, 0.12, from) * uLively;
 
-  // Live spectrum drives radial plasma bands: bass inner edge, mids body, treble outer veil
-  float sv = spec(pow(max(u, 1e-4), 0.88));
-  // the notes, orbiting: inner ones whip around, outer ones take their time
-  float from = mod(ang - 1.5707963 + 6.2831853, 6.2831853), ago = from * pow(max(r, 1.0), 0.85) * 0.34;
-  float hn = 0.4 * trail(0.03 + 0.95 * u, ago).y + 0.35 * trail(0.03 + 0.95 * u, ago + 0.05).y + 0.25 * trail(0.03 + 0.95 * u, ago + 0.11).y;
-  float arc = hn * hn * exp(-ago * 0.55) * smoothstep(0.0, 0.2, from) * uLively;
-  float dens = radialEnv * (0.28 + 1.35 * filaments) * (0.36 + 0.8 * sv * sv * uLively + 0.8 * wave(u) * uLively + 3.0 * arc);
+  float dens = radialEnv * ((0.05 + 0.17 * cloud) * (0.72 + 0.28 * lane * odd) + lane * (1.7 * loud * loud * (0.4 + 0.8 * cloud) + 4.2 * hit * hit) + 0.45 * wave(u) * uLively * (0.3 + cloud));
 
-  // Relativistic Doppler beaming: approaching side (p.x < 0) glows hotter & brighter, receding side reddens
-  float doppler = clamp(-p.x / max(r, 0.5), -1.0, 1.0);
-  float beam = pow(max(1.0 + 0.46 * doppler, 0.25), 2.1);
+  // the side that comes toward us is brighter and whiter, the other one dimmer and redder
+  float doppler = dot(vec2(p.z, -p.x), d.xz) / r, beam = pow(1.0 + 0.40 * doppler, 2.0);
+  vec3 c = mix(mix(uHot, uWarm, smoothstep(0.0, 0.4, u)), uOuter, smoothstep(0.35, 0.95, u));
+  c = mix(c * vec3(1.12, 0.74, 0.6), mix(c, vec3(1.0, 0.98, 0.94), 0.36), doppler * 0.5 + 0.5);
+  c = mix(c, uHot, min(0.7, 1.1 * hit));
+  return c * dens * beam * 1.5;
+}
 
-  vec3 baseCol = mix(uHot, uWarm, smoothstep(0.0, 0.48, u));
-  baseCol = mix(baseCol, uOuter, smoothstep(0.45, 0.95, u));
-  // Approaching shift pushes toward incandescent white-gold; receding deepens into amber/crimson
-  baseCol = mix(baseCol * vec3(1.12, 0.72, 0.58), mix(baseCol, vec3(1.0, 0.98, 0.94), 0.48), doppler * 0.5 + 0.5);
-
-  baseCol = mix(baseCol, uHot, min(0.65, 1.2 * arc));
-  return baseCol * dens * beam;
+// The stars behind the hole, one pitch each. d: where a ray ends up, seen along the line through the hole
+vec3 notes(vec2 d) {
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < 26 + uZero_; i++) {
+    float k = float(i), pitch = 0.04 + 0.86 * fract(k * 0.61803 + 0.1);
+    float x = fract(k * 0.7549 + uSky), y = fract(k * 0.5698 + 0.37) - 0.5;
+    vec2 at = vec2((x - 0.5) * 1.5, y * 0.9 + 0.05 * sin(uSky * 9.0 + k));
+    vec2 m = trail(pitch, 0.02);
+    float light = (0.08 + 1.5 * m.x * m.x * uLively + 2.4 * m.y * m.y * uLively) * smoothstep(0.0, 0.12, x) * smoothstep(1.0, 0.88, x);
+    vec2 o = d - at; float q = dot(o, o);
+    sum += mix(uStarCol, uWarm, 0.75 * fract(k * 0.381)) * light * (1.3 * exp(-q / 0.000022) + 0.10 * exp(-q / 0.0005));
+  }
+  return sum;
 }
 
 void main() {
   vec2 uv = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
   float cr = cos(uRoll), sr = sin(uRoll);
   uv = mat2(cr, -sr, sr, cr) * uv;
+  uv.x = -uv.x;                                // the gas comes toward us on the right
 
   // Camera orbiting smoothly around the singularity
-  float dist = 9.2 / uZoom;
+  float dist = 10.8 / uZoom;
   float ct = cos(uTilt), st = sin(uTilt);
   vec3 ro = vec3(0.0, dist * st, dist * ct);
   vec3 fwd = normalize(-ro);
@@ -106,50 +107,59 @@ void main() {
   float starAng = -0.42 + 0.16 * sin(uTime * 0.035);
   vec3 starPos = vec3(cos(starAng) * 6.7, 0.55, sin(starAng) * 6.7);
 
-  // Relativistic null-geodesic raymarch with gravitational lensing (1/r^3 deflection)
-  vec3 p = ro;
+  // Follow the light backward around the hole
+  vec3 p = ro + rd * max(0.0, dist - 14.0);   // nothing bends noticeably farther out
   vec3 v = rd;
+  vec3 hv = cross(p, v);
+  float bend = 1.5 * dot(hv, hv);              // Schwarzschild: a = -3/2 h^2 p / r^5, with the horizon at r = 1
+  float fine = 1.0, clear = 1.0;               // clear: how much gets through the gas in front
   vec3 acc = vec3(0.0);
   float minR = 1e6;
   bool captured = false;
 
-  int steps = uFeast > 0.05 ? 96 : 58;
+  int steps = uFeast > 0.05 ? 110 : 76;
   for (int i = 0; i < steps; i++) {
     float r = length(p);
     minR = min(minR, r);
     if (r < 1.04) { captured = true; break; }
-    if (r > 22.0) break;
+    if (r > 14.5 && dot(p, v) > 0.0) break;
 
     // Adaptive step size: fine near the photon sphere (r ~ 1.5), fast far away
     float h = clamp((r - 0.95) * 0.16, 0.045, 0.65);
 
     if (uFeast > 0.05 && r > 2.2 && r < 7.6 && abs(p.y) < 1.1) h = min(h, 0.22);   // the stream is slender: small steps past it
 
-    // Gravitational bending toward the singularity (Einsteinian light deflection)
-    float r2 = r * r;
-    vec3 force = -p * (1.58 / max(r2 * r2, 0.12));
-    v = normalize(v + force * h);
+    // v: the exact equation's velocity, d: its direction, h: the length of this step
+    float r2 = r * r, sp0 = length(v);
+    v -= p * (bend / (r2 * r2 * r)) * (h / sp0);
+    vec3 d = normalize(v);
 
-    vec3 pNext = p + v * h;
+    vec3 pNext = p + d * h;
 
     // the accretion disk: the crossing of its plane (y = 0), and a soft thickness around it
     float ay = abs(p.y), w = 0.0;
+    bool crossed = false;
     vec3 at = p;
     float ra = r;
-    if (ay < 0.42 && r > 1.5 && r < 5.2) w = exp(-ay * ay * (22.0 / (0.6 + 0.5 * uEnergy))) * h * 0.28;
+    if (ay < 0.36 && r > R_IN && r < R_OUT) w = exp(-ay * ay * 40.0) * h * 0.22;
     if (p.y * pNext.y <= 0.0) {
       vec3 hit = mix(p, pNext, ay / max(abs(p.y - pNext.y), 1e-5));
       float rh = length(hit.xz);
-      if (rh > 1.45 && rh < 5.6) { at = hit; ra = rh; w += 0.72; }
+      if (rh > R_IN && rh < R_OUT) { at = hit; ra = rh; w += 0.8; crossed = true; }
     }
-    if (w > 0.0005) acc += sampleDisk(at, ra, uKick) * w;
+    if (w > 0.0005) {
+      vec3 gas = sampleDisk(at, d, ra, crossed ? fine : 0.0) * w;
+      acc += gas * clear;
+      clear *= 1.0 - 0.9 * smoothstep(0.0, 0.5, max(gas.r, gas.b));
+    }
+    if (crossed) fine *= 0.6;                    // each further image is squeezed thinner
 
     // 3. The companion star, and the gas that falls from it into the disk
     if (uFeast > 0.05 && r > 1.6 && r < 8.2) {
       // the star itself: closest approach of this step's segment, so the core is crisp at any step size
       vec3 sp = starPos - p;
-      float ts = clamp(dot(sp, v), 0.0, h);
-      float ds = length(sp - v * ts);
+      float ts = clamp(dot(sp, d), 0.0, h);
+      float ds = length(sp - d * ts);
       if (ds < 1.6) {
         acc += mix(uStarCol, vec3(1.0, 0.98, 0.94), 0.55) * smoothstep(0.30, 0.24, ds) * 1.1 * uFeast * step(0.001, ts) * step(ts, h - 0.001);
         acc += uStarCol * exp(-ds * 5.0) * h * 1.1 * uFeast;
@@ -173,16 +183,16 @@ void main() {
     // 4. Jets from both poles. The ray's light through each strand is worked out exactly for this step, so a
     //    thin, bright core stays smooth however long the step is.
     if (uJet > 0.05) {
-      vec3 m = p + v * h * 0.5;
+      vec3 m = p + d * h * 0.5;
       float y = abs(m.y), wj = 0.075 + 0.05 * y;
       if (y > 0.9 && length(m.xz) < wj * 4.0 + h) {
-        float sp = max(length(v.xz), 0.05), turn = y * 1.7 - uTime * 1.6;
+        float sp = max(length(d.xz), 0.05), turn = y * 1.7 - uTime * 1.6;
         float puls = trail(0.06, y * 0.085).y + 0.6 * trail(0.35, y * 0.085).y, fallOff = exp(-y * 0.13) * smoothstep(0.9, 2.1, y);
         for (int j = 0; j < 4 + uZero_; j++) {
           // 0: the hot core, 1: a wide veil around it, 2 and 3: two threads wound around each other
           float w = j == 0 ? wj * 0.34 : j == 1 ? wj * 1.7 : wj * 0.22, amp = j == 0 ? 1.5 : j == 1 ? 0.16 : 0.75;
           vec2 c = j < 2 ? vec2(0.0) : wj * 0.95 * vec2(cos(turn + float(j) * 3.14159265), sin(turn + float(j) * 3.14159265));
-          vec2 o = p.xz - c; float t0 = -dot(o, v.xz) / (sp * sp), dm = length(o + v.xz * t0);
+          vec2 o = p.xz - c; float t0 = -dot(o, d.xz) / (sp * sp), dm = length(o + d.xz * t0);
           float part = 0.5 * (tanh(clamp((h - t0) * sp / w * 1.2, -9.0, 9.0)) - tanh(clamp(-t0 * sp / w * 1.2, -9.0, 9.0)));
           vec3 cj = j == 0 ? mix(uHot, vec3(1.0), 0.4) : mix(uWarm, uOuter, j == 1 ? 0.45 : 0.1);
           acc += cj * exp(-dm * dm / (w * w)) * part * amp * fallOff * (0.38 + 2.0 * puls * uLively) * min(1.0 / sp, 1.6) * uJet;
@@ -196,7 +206,10 @@ void main() {
   // Gravitationally lensed background starfield (distorted naturally by bent ray direction v!)
   vec3 col = uSpace;
   if (!captured) {
-    // Project final bent direction v onto spherical sky grid
+    v = normalize(v);
+    if (dot(v, fwd) > 0.0) col += notes(vec2(dot(v, right), dot(v, up)));
+    float cs = cos(uSky * 1.5), ss = sin(uSky * 1.5);
+    v.xz = mat2(cs, -ss, ss, cs) * v.xz;       // the sky drifts past, so you can watch it bend
     vec2 skyUv = vec2(atan(v.z, v.x), asin(clamp(v.y, -0.999, 0.999)));
     // stars never fall between pixels, however hard the lens squeezes the sky
     vec2 fw = min(fwidth(skyUv), vec2(0.02));
@@ -212,14 +225,10 @@ void main() {
   }
 
   // Razor-sharp glowing Einstein photon ring hugging the Schwarzschild shadow edge
-  float photonRing = exp(-abs(minR - 1.48) * 18.0) * (captured ? 0.25 : 1.0);
-  acc += mix(uHot, vec3(1.0, 0.97, 0.9), 0.55) * photonRing * (0.45 + 0.55 * uEnergy + 0.35 * uKick);
+  float photonRing = exp(-abs(minR - 1.5) * 16.0) * (captured ? 0.25 : 1.0);
+  acc += mix(uHot, vec3(1.0, 0.97, 0.9), 0.55) * photonRing * clear * (0.35 + 0.35 * uEnergy + 0.25 * uKick);
 
-  // the hole's edge in the picture: rays that pass closer than 2.2 are caught
-  float edge = 1.45 * 2.2 / sqrt(max(dist * dist - 4.84, 1.0));
-  if (!captured) acc += threads(uv / edge, fwidth(uv.y) / edge);
-
-  col += acc;
+  col = col * mix(0.15, 1.0, clear) + acc;
   // Filmic shoulder rolloff so the incandescent photon ring & Doppler limb glow photographically
   col = col / (1.0 + max(col - 0.72, 0.0) * 0.78);
   fragColor = vec4(max(col, vec3(0.0)), 1.0);
@@ -239,6 +248,7 @@ class Singularity implements ArtworkInstance {
   private trail: Trail;
   private spin = 0;
   private cam = 0;
+  private sky = 0;
   private kickEnv = 0;
   private pal = palettes[0];
   constructor(private ctx: ArtContext) { this.p = ctx.program('singularity', FRAG); this.trail = new Trail(ctx.gl, 512); }
@@ -255,6 +265,8 @@ class Singularity implements ArtworkInstance {
     this.spin += f.dt * (0.55 + 0.95 * a.energySlow * lively) * speed * f.motion;
     this.cam += f.dt * (0.14 + 0.24 * (f.params.orbit ?? 0.45)) * f.motion;
 
+    this.sky += f.dt * (0.0035 + 0.006 * a.energySlow) * f.motion;
+
     const baseTilt = 0.04 + 0.44 * (f.params.tilt ?? 0.24);
     const orbit = f.params.orbit ?? 0.45;
     // dragging: up and down changes the elevation, side to side rolls the view
@@ -266,7 +278,7 @@ class Singularity implements ArtworkInstance {
 
     const c = this.pal.colors.map(lin);
     this.p.use()
-      .f('uAspect', f.aspect).f('uTime', f.time).f('uSpin', this.spin)
+      .f('uAspect', f.aspect).f('uTime', f.time).f('uSpin', this.spin).f('uSky', this.sky)
       .f('uTilt', tilt).f('uZoom', zoom).f('uRoll', roll)
       .f('uKick', this.kickEnv).f('uEnergy', a.energySlow * lively).f('uLively', lively)
       .f('uJet', f.params.jet ?? 0).f('uFeast', f.params.feast ?? 0)
@@ -281,7 +293,7 @@ export const singularity: ArtworkDef = {
   id: 'singularity',
   name: 'Singularity',
   collection: 'Cosmos',
-  blurb: 'A black hole bending the light of its own glowing disk and, if you like, tearing a star apart. Every note shoots out around its edge in fine threads of light, low ones at the top, high ones at the bottom, and the bass rolls through the disk.',
+  blurb: 'A black hole bending the light of its own glowing disk and of the stars behind it. Every note runs around the disk, and gravity shows it again as an arch over and under the hole. If you like, it tears a star apart.',
   palettes,
   roles: ['Space', 'Inner core', 'Accretion', 'Outer veil', 'Companion star'],
   tint: 2,

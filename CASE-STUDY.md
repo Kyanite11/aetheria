@@ -53,13 +53,13 @@ Most music visualizers fall into two camps: bar charts, or strobing psychedelia.
 
 ## 5. The story
 
-This is the version on stefantilke.com, in Stefan's voice. Don't go back to a story about classical music, a piano or a failed first version.
+This is the version on stefantilke.com, built from Stefan's own words. Keep it about the whole project. Don't go back to classical music, a piano, a failed first version, or funny problems with single artworks.
 
-I wanted my own version of those old visualizations, and it took me a while to figure out what makes a good one. You can't tell from a screenshot, so I'd put on a song, watch for a while and see if I could tell what the music was doing. With a lot of the early ones I couldn't, even though they looked pretty. Then I got to Tunnel, where you fly through walls of light that move with the sound, and I wanted all of them to be as good as that one.
+I had a picture in my head of something like the old Winamp visualizations, but more beautiful and modern. The first versions looked nice, but they were also a bit calm and boring. I'd asked for something painterly and that was holding it back, so I opened it up to pretty much anything, from space and landscapes to fluids and line art, as long as you could see the music in it.
 
-So I went back to every artwork again and again with all kinds of songs, fine-tuning the color, the detail and the way it moves. A lot of them got rebuilt, and some got thrown out.
+From then on it was a lot of watching and giving notes. I'd put on all kinds of songs, go through the whole gallery, and write down everything that felt off. Some artworks got rebuilt a few times, and others I cut because they weren't as good as the rest. The interface needed just as much care, because 55 artworks with their own settings can turn into a mess pretty quickly. So you can hover over an artwork or a palette to preview it, and the panels go away when you just want to watch.
 
-With that many artworks and settings, the interface was a challenge too. I wanted you to find something you like in a few seconds and then have the whole screen for it, so you can preview anything by hovering over it, and the panels go away when you want to just watch.
+I built it with two AI agents, Claude Code and Gemini. They took turns on the same code and checked each other's work, which helped a lot with the bugs. The code is on GitHub if you want to see how it works.
 
 ## 6. The hard parts
 

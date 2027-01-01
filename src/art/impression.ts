@@ -4,15 +4,16 @@
 // 3: Twilight Haystacks (golden dusk hills & sculptural stacks).
 // Broad underpainting and fine directional impasto strokes continuously repaint
 // the canvas as the music moves the light, ripples, and breeze.
-// On top of the paint lies a second set of dashes that only the music lights (lib/lightstrokes): low notes on the
-// left, high ones on the right. They appear in the distance and roll toward you over the water or the field, and
-// among the poplars every tree is a pitch, lit from its foot upward.
+// The music holds the brush. Every struck note is a gesture: a few strokes, pulled one after the other, that stay on
+// the canvas like any other paint until the painter works over them. What a note paints belongs to the scene: a water
+// lily on the pond, the sun's reflection on the sea, the leaves of one poplar from the foot up, a patch of light in the field.
+// Low notes paint on the left, high ones on the right.
 
 import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { blendAlpha, blendOff } from './lib/gfx';
-import { Hear, Trail } from './lib/hear';
-import { lightFrag, lightVert } from './lib/lightstrokes';
+import { Hear } from './lib/hear';
+import { Brush, brushFrag, brushVert } from './lib/pulled';
 import { Rng, noise1 } from '../lib/rng';
 import { env } from '../audio/features';
 
@@ -192,63 +193,19 @@ float flowAngle(vec2 p) {
 }
 `;
 
-// what the music lights (see lib/lightstrokes)
-const LIGHT = `
-float low(float ago) { return max(heard(0.05, ago), max(heard(0.12, ago), 0.9 * heard(0.2, ago))); }
-float tune(float ago) { return max(heard(0.3, ago), max(heard(0.38, ago), max(heard(0.46, ago), heard(0.55, ago)))); }
-// Water: dn runs from the far edge (0) to the near one (1), and so does the sound. The light on it grows as wide
-// as the music was loud, the low end to the left of it and the melody to the right, and single notes glint beside it
-vec4 water(inout vec2 p, vec2 rnd, float id, float dn, float mid) {
-  float ago = 0.02 + pow(dn, 0.75) * 2.2;
-  big = 0.75 + 0.75 * dn; slim = 1.3;
-  if (mod(id, 5.0) < 3.0) {
-    float side = mod(id, 2.0) < 1.0 ? -1.0 : 1.0, v = side < 0.0 ? low(ago) : tune(ago);
-    float wide = (0.05 + 0.12 * dn) + (0.24 + 0.30 * dn) * v, off = lh(vec2(id, rnd.x * 31.0));
-    p.x = mid + side * off * wide;
-    return vec4(mix(uC4, uC5, 0.25 + 0.7 * rnd.x), smoothstep(0.12, 0.6, v) * (1.0 - 0.55 * off * off));
-  }
-  float v = heard(0.04 + 0.86 * p.x / uAspect, ago);
-  return vec4(mix(uC4, uC5, 0.6 + 0.4 * rnd.x), smoothstep(0.3, 0.8, v) * 0.85);
-}
-vec4 light(inout vec2 p, float id, vec2 rnd) {
-  float at = 0.04 + 0.86 * p.x / uAspect;
-  if (uScene == 1) {
-    float hz = 0.52; vec2 sun = vec2(uSunX, hz + 0.15 + 0.02 * sin(uTime * 0.08));
-    if (p.y > hz) {
-      // the low end glows outward from the sun
-      float d = length(p - sun);
-      if (d < 0.07 || d > 0.42 || p.y < hz + 0.05) return vec4(0.0);
-      float b = max(heard(0.05, d * 2.6), max(heard(0.12, d * 2.6), heard(0.2, d * 2.6)));
-      return vec4(mix(uC5, uC1, 0.35), b * 0.34 * (1.0 - smoothstep(0.1, 0.42, d)));
-    }
-    return water(p, rnd, id, (hz - p.y) / hz, sun.x);
-  }
-  if (uScene == 2) {
-    // every tree is a pitch, and its light climbs from the bank to the top (and down into the river)
-    float hz = 0.36, below = step(p.y, hz), py = below > 0.5 ? hz + (hz - p.y) * 1.15 : p.y, up = (py - hz) / 0.58;
-    if (up < 0.03 || up > 0.97) return vec4(0.0);
+// where a stroke of the music may go, and what it takes over from the scene (see lib/pulled)
+const PLACE = `
+// the trees stand where the scene's own code puts them: x is a pitch, y how far up, the offset is in leaf widths
+bool place(inout vec2 p, inout vec2 dir, float kind, float side) {
+  if (kind == 1.0) return padField(p) < 0.64;              // on the water, not across the lily pads
+  if (kind == 2.0) {
+    float hz = 0.36, below = step(p.y, hz), py = below > 0.5 ? hz + (hz - p.y) * 1.15 : p.y;
     float sway = sin(uTime * 0.25 + p.x * 2.0) * 0.015 * max(0.0, py - hz);
     float tc = floor((p.x + uWorld.x * 0.6 + sway) * 5.2), seed = h1(tc * 13.7);
     float leafW = (0.24 + 0.14 * seed) * smoothstep(hz + 0.02, hz + 0.2, py) * (0.75 + 0.35 * sin(py * 18.0 + seed * 10.0)) + 0.03;
-    p.x = (tc + 0.5 + (seed - 0.5) * 0.28 + (lh(vec2(id, rnd.x * 17.0)) - 0.5) * 1.3 * leafW) / 5.2 - uWorld.x * 0.6 - sway;
-    float q = clamp(0.05 + 0.84 * p.x / uAspect, 0.03, 0.92), ago = up * 0.9;
-    float v = max(heard(q, ago), max(heard(q - 0.045, ago), heard(q + 0.045, ago)));
-    big = 1.15;
-    return vec4(mix(uC3 * vec3(1.5, 1.4, 1.0), mix(uC5, uC4, 0.4), rnd.y > 0.5 ? 0.75 : 0.25), smoothstep(0.05, 0.6, v) * (1.0 - 0.35 * up) * (below > 0.5 ? 0.6 : 1.0));
+    p.x = (tc + 0.5 + (seed - 0.5) * 0.28 + side * 0.8 * leafW) / 5.2 - uWorld.x * 0.6 - sway;
   }
-  if (uScene == 3) {
-    if (p.y > 0.41) return vec4(0.0);
-    for (int i = 0; i < 2 + uZero_; i++) {
-      vec2 q = (p - (i == 0 ? vec2(uAspect * 0.38, 0.28) : vec2(uAspect * 0.68, 0.35))) / (i == 0 ? 1.0 : 0.72);
-      if (abs(q.x) < 0.21 && q.y > -0.03 && q.y < 0.33) return vec4(0.0);
-    }
-    float dn = (0.41 - p.y) / 0.41; big = 0.8 + 0.7 * dn;
-    return vec4(mix(uC5, uC4, rnd.y), smoothstep(0.15, 0.75, heard(at, 0.02 + dn * 2.0)) * (0.9 - 0.3 * dn));
-  }
-  // the pond: between the lily pads, in the color of the sky
-  vec4 c = water(p, rnd, id, 1.0 - p.y, uSunX);
-  if (padField(p) > 0.635) return vec4(0.0);
-  return vec4(mix(uC1, uC5, 0.2 + 0.7 * rnd.x), c.a * 0.85);
+  return true;
 }`;
 
 const VERT = `#version 300 es
@@ -333,9 +290,8 @@ class Impression implements ArtworkInstance {
   private acc!: Target;
   private pStroke: Program;
   private pShow: Program;
-  private pLight: Program;
+  private brush: Brush;
   private hear = new Hear(0.3, 0.3);
-  private trail: Trail;
   private vao: WebGLVertexArrayObject;
   private w = 0; private h = 0;
   private pal = palettes[0];
@@ -354,8 +310,7 @@ class Impression implements ArtworkInstance {
   constructor(private ctx: ArtContext) {
     this.pStroke = ctx.program('impression.stroke', FRAG, VERT);
     this.pShow = ctx.program('impression.show', SHOW);
-    this.pLight = ctx.program('impression.light', lightFrag(FRAG), lightVert(SCENE, LIGHT));
-    this.trail = new Trail(ctx.gl, 256);
+    this.brush = new Brush(ctx, 'impression.brush', brushFrag(FRAG), brushVert(SCENE, PLACE));
     this.vao = ctx.gl.createVertexArray()!;
   }
   resize(w: number, h: number) {
@@ -375,18 +330,89 @@ class Impression implements ArtworkInstance {
     this.w = w; this.h = h;
   }
   setPalette(p: Palette) { this.pal = p; }
+  private scene(p: Program, f: Frame, sceneId: number, c: number[][]) {
+    return p.f('uAspect', f.aspect).i('uScene', sceneId)
+      .f('uTime', this.time).f('uWarm', this.warm).f('uWorld', this.world[0], this.world[1])
+      .v3('uC0', c[0]).v3('uC1', c[1]).v3('uC2', c[2]).v3('uC3', c[3]).v3('uC4', c[4]).v3('uC5', c[5] ?? c[1])
+      .v4('uRip', new Float32Array(this.rip)).f('uGlint', this.glint).f('uSunX', this.sunX).f('uBright', this.bright);
+  }
+  /** One struck note, as a gesture of the brush. x: where its pitch lies, 0..1, v: how hard it was struck. */
+  private gesture(scene: number, A: number, ss: number, x: number, v: number) {
+    const b = this.brush, r = this.rng, R = (lo: number, hi: number) => r.range(lo, hi), z = ss / 0.6, px = (0.05 + 0.9 * x) * A;
+    const c = this.pal.colors.map(lin), mix = (i: number, j: number, k: number) => c[i].map((u, n) => u + ((c[j] ?? c[1])[n] - u) * k), white = (k: number, q: number[]) => q.map((u) => u + (1 - u) * k);
+    if (scene === 0) {
+      // a water lily: two or three flat strokes for the pad, then the petals, then a touch of yellow
+      const y = x < 0.3 ? R(0.08, 0.4) : R(0.1, 0.74), d = z * (1.95 - 1.2 * y) * (0.75 + 0.5 * v), cx = px + R(-0.06, 0.06);
+      const n = x < 0.3 ? 4 : 3;
+      for (let i = 0; i < n; i++) b.add({ x: cx + R(-0.02, 0.02) * d, y: y + (i - 1) * 0.011 * d, ang: R(-0.1, 0.1) + (i % 2 ? Math.PI : 0), len: R(0.07, 0.1) * d, w: 0.017 * d, color: mix(2, 3, 0.45 + 0.3 * i), at: i * 0.07, take: 0.25, rough: 0 });
+      const petals = 4 + Math.round(3 * v), ox = cx + R(-0.015, 0.015) * d, tint = R(0, 0.5);
+      for (let i = 0; i < petals; i++) {
+        const a = Math.PI * (0.12 + 0.76 * ((i * 2) % petals + 0.5) / petals), l = R(0.021, 0.029) * d;
+        b.add({ x: ox + Math.cos(a) * l * 0.55, y: y + 0.008 * d + Math.sin(a) * l * 0.42, ang: a, len: l, w: 0.0105 * d, color: white(tint + 0.35 * (i / petals), c[4]), at: n * 0.07 + i * 0.045, take: 0.1, rough: 0 });
+      }
+      b.add({ x: ox, y: y + 0.008 * d, ang: 0, len: 0.012 * d, w: 0.007 * d, color: white(0.2, c[5]), at: n * 0.07 + petals * 0.045 + 0.05, take: 0.08, rough: 0 });
+      return;
+    }
+    if (scene === 1) {
+      const hz = 0.52;
+      if (x < 0.3) {
+        // the sun's reflection, back and forth from the horizon down to the shore
+        const n = 7 + Math.round(5 * v);
+        for (let i = 0; i < n; i++) {
+          const k = (i + 0.6) / n, l = (0.045 + 0.17 * k) * (0.6 + 0.9 * v) * z;
+          b.add({ x: this.sunX + R(-0.3, 0.3) * l, y: hz - 0.02 - 0.46 * Math.pow(k, 1.25), ang: (i % 2 ? Math.PI : 0) + R(-0.05, 0.05), len: l, w: (0.007 + 0.011 * k) * z, color: white(R(0, 0.12), mix(4, 5, R(0.05, 0.75))), at: i * 0.055, take: 0.16, rough: 3 });
+        }
+        return;
+      }
+      // the melody: small waves that catch the light
+      const k = R(0.12, 0.95), n = 2 + Math.round(2 * v);
+      for (let i = 0; i < n; i++) b.add({ x: px + R(-0.05, 0.05), y: hz - 0.02 - 0.47 * k + (i - 1) * 0.016, ang: R(-0.08, 0.08) + (i % 2 ? Math.PI : 0), len: (0.03 + 0.07 * k) * R(0.7, 1.3) * z, w: (0.006 + 0.009 * k) * z, color: mix(i % 2 ? 1 : 4, 5, R(0.3, 0.8)), at: i * 0.07, take: 0.15, rough: 3, blend: 0.22 });
+      return;
+    }
+    if (scene === 2) {
+      // one poplar, leaf by leaf from the foot up, and its reflection
+      const hz = 0.36, n = 9 + Math.round(8 * v), top = 0.2 + 0.36 * v;
+      for (let i = 0; i < n; i++) {
+        const k = (i + 0.5) / n, side = (i % 2 ? 1 : -1) * R(0.1, 0.95);
+        b.add({ x: px, y: hz + 0.05 + top * k, ang: Math.PI / 2 - side * 0.45 + R(-0.15, 0.15), len: R(0.032, 0.05) * z, w: 0.0115 * z, color: mix(3, i % 3 ? 5 : 4, R(0.1, 0.6)).map((u) => u * 1.06), at: i * 0.038, take: 0.14, rough: i % 2 ? 1 : 3, kind: 2, side });
+        if (i % 3 === 0) b.add({ x: px, y: hz - 0.03 - 0.5 * top * k, ang: R(-0.08, 0.08), len: R(0.035, 0.06) * z, w: 0.008 * z, color: mix(3, 5, R(0.2, 0.6)), at: 0.1 + i * 0.038, take: 0.16, rough: 3, kind: 2, side: side * 0.6 });
+      }
+      return;
+    }
+    // the field: a patch of light on the stubble, and on low notes the lit side of a haystack
+    if (x < 0.3) {
+      const near = r.next() < 0.6, hx = A * (near ? 0.38 : 0.68), hy = near ? 0.28 : 0.35, sc = near ? 1 : 0.72, n = 6 + Math.round(5 * v);
+      for (let i = 0; i < n; i++) {
+        const k = (i + 0.5) / n, roof = k > 0.5, q = roof ? 0.14 + 0.15 * (k - 0.5) * 2 : 0.01 + 0.12 * k * 2, half = roof ? 0.2 * (1 - (q - 0.13) / 0.18) : 0.15;
+        b.add({ x: hx + sc * half * R(0.25, 0.85), y: hy + sc * q, ang: i % 2 ? Math.PI : 0, len: R(0.05, 0.085) * sc * z, w: 0.014 * sc * z, color: white(0.08 * v, mix(5, 4, R(0, 0.7))), at: i * 0.05, take: 0.15, rough: i % 3, blend: 0.3, flow: true });
+      }
+      return;
+    }
+    const n = 6 + Math.round(7 * v), from = px, lean = (from - A * 0.5) * 0.35, mid = R(0.1, 0.9), turn = r.next() < 0.5 ? 0 : Math.PI;
+    for (let i = 0; i < n; i++) {
+      const k = Math.max(0, Math.min(1, mid + R(-0.16, 0.16))), y = 0.37 - 0.35 * k, along = ((i + 0.5) / n - 0.5) * (0.1 + 0.16 * k) * (turn ? -1 : 1);
+      if ([[0.38, 0.28, 1], [0.68, 0.35, 0.72]].some(([a, h, q]) => Math.abs(from + lean * k + along - A * a) < 0.22 * q && y > h - 0.03 * q)) continue;
+      b.add({ x: from + lean * k + along, y, ang: turn, len: (0.03 + 0.045 * k) * z, w: (0.008 + 0.008 * k) * z, color: mix(i % 3 ? 4 : 5, 3, R(0, 0.45)), at: i * 0.045, take: 0.14, rough: i % 4, blend: 0.28, flow: true });
+    }
+  }
+  /** A pitch that keeps sounding keeps the brush moving: one long stroke at a time. */
+  private held(scene: number, A: number, ss: number, x: number, v: number) {
+    const b = this.brush, r = this.rng, R = (lo: number, hi: number) => r.range(lo, hi), z = ss / 0.6, px = (0.05 + 0.9 * x) * A + R(-0.07, 0.07);
+    const c = this.pal.colors.map(lin), mix = (i: number, j: number, k: number) => c[i].map((u, n) => u + ((c[j] ?? c[1])[n] - u) * k);
+    if (scene === 0) { const y = R(0.05, 0.9); b.add({ x: px, y, ang: R(-0.08, 0.08), len: R(0.08, 0.16) * (1.3 - 0.6 * y) * z, w: 0.011 * (1.3 - 0.6 * y) * z, color: mix(1, 5, R(0, 0.6) * (0.4 + v)), at: 0, take: 0.3, rough: 3, kind: 1, blend: 0.45, flow: true }); }
+    else if (scene === 1) {
+      // the sky around the sun catches its color
+      const d = R(0.1, 0.3), a = R(0, Math.PI), y = 0.67 + Math.sin(a) * d; if (y < 0.6) return;
+      for (let i = 0; i < 3; i++) b.add({ x: this.sunX + Math.cos(a) * d * 1.6 + R(-0.03, 0.03), y: y + (i - 1) * 0.014, ang: i % 2 ? Math.PI : 0, len: R(0.05, 0.09) * z, w: 0.016 * z, color: mix(5, 4, R(0, 0.3)), at: i * 0.1, take: 0.24, rough: i, blend: 0.66 + 0.6 * d, flow: true });
+    } else if (scene === 2) b.add({ x: px, y: R(0.45, 0.85), ang: Math.PI / 2 + R(-0.5, 0.5), len: R(0.035, 0.055) * z, w: 0.012 * z, color: mix(3, 5, R(0.1, 0.6)), at: 0, take: 0.18, rough: 1, kind: 2, side: R(-1, 1) });
+    else { const y = R(0.56, 0.92); for (let i = 0; i < 3; i++) b.add({ x: px + R(-0.03, 0.03), y: y + (i - 1) * 0.016, ang: i % 2 ? Math.PI : 0, len: R(0.07, 0.12) * z, w: 0.014 * z, color: mix(5, 4, R(0.1, 0.9)), at: i * 0.1, take: 0.26, rough: 3, blend: 0.55, flow: true }); }
+  }
   private strokes(f: Frame, sceneId: number, count: number, size: number, alpha: number, focus?: [number, number, number]) {
     if (count <= 0) return;
     const gl = this.ctx.gl;
     const c = this.pal.colors.map(lin);
-    const p = this.pStroke.use();
-    p.f('uSeed', this.rng.next() * 1000).f('uSize', size).f('uAlpha', alpha).f('uAspect', f.aspect)
-      .i('uScene', sceneId)
-      .f('uTime', this.time).f('uWarm', this.warm).f('uWorld', this.world[0], this.world[1])
-      .v3('uC0', c[0]).v3('uC1', c[1]).v3('uC2', c[2]).v3('uC3', c[3]).v3('uC4', c[4]).v3('uC5', c[5] ?? c[1])
-      .v4('uRip', new Float32Array(this.rip))
-      .f('uFocus', focus ? focus[0] : 0, focus ? focus[1] : 0, focus ? focus[2] : 0, focus ? 1 : 0)
-      .f('uGlint', this.glint).f('uSunX', this.sunX).f('uBright', this.bright);
+    this.scene(this.pStroke.use(), f, sceneId, c).f('uSeed', this.rng.next() * 1000).f('uSize', size).f('uAlpha', alpha)
+      .f('uFocus', focus ? focus[0] : 0, focus ? focus[1] : 0, focus ? focus[2] : 0, focus ? 1 : 0);
     gl.bindVertexArray(this.vao);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, Math.round(count));
     gl.bindVertexArray(null);
@@ -397,7 +423,7 @@ class Impression implements ArtworkInstance {
     const lively = 0.4 + f.shared.lively * 1.2;
     const sceneId = Math.round(f.params.scene ?? 0);
     // Switching Monet scenes smoothly triggers a fresh expressive underpainting sweep
-    if (this.lastScene !== -1 && this.lastScene !== sceneId) this.primed = 0;
+    if (this.lastScene !== -1 && this.lastScene !== sceneId) { this.primed = 0; this.brush.clear(); }
     this.lastScene = sceneId;
 
     // the painter works only while there is music (or in Ambient): paused, the canvas holds still
@@ -446,29 +472,24 @@ class Impression implements ArtworkInstance {
     if (this.fx < 0.15 || this.fx > f.aspect - 0.15 || this.fy < 0.1 || this.fy > 0.85) this.fAng += Math.PI * 0.6 * f.dt * 4;
     this.fx = Math.min(f.aspect - 0.1, Math.max(0.1, this.fx)); this.fy = Math.min(0.9, Math.max(0.08, this.fy));
 
-    this.strokes(f, sceneId, 5 * area * pace, 0.06 * ss, 0.7);
-    this.strokes(f, sceneId, 26 * area * pace * detail, 0.028 * ss, 0.85);
-    this.strokes(f, sceneId, 125 * area * pace * detail, 0.016 * ss, 0.9);
+    this.strokes(f, sceneId, 1.5 * area * pace, 0.06 * ss, 0.7);
+    this.strokes(f, sceneId, 10 * area * pace * detail, 0.028 * ss, 0.85);
+    this.strokes(f, sceneId, 55 * area * pace * detail, 0.016 * ss, 0.9);
     if (a.bigMoment) this.strokes(f, sceneId, 900 * area, 0.022 * ss, 0.85);
+
+    // the music's strokes: new ones begin, finished ones join the canvas
+    this.hear.update(f);
+    const b = this.brush, c = this.pal.colors.map(lin), ready = (p: Program) => { this.scene(p, f, sceneId, c).f('uAlpha', 0.95); };
+    if (awake > 0.5) b.listen(this.hear, f.realDt, k * lively, (x, v) => this.gesture(sceneId, f.aspect, ss, x, v), (x, v) => this.held(sceneId, f.aspect, ss, x, v));
+    b.settle(f.dt * awake, ready);
     blendOff(gl);
     this.pShow.use().tex('uAcc', this.acc.tex);
     blit(gl, out);
-    // the light the music throws on the paint
-    this.hear.update(f);
-    this.trail.push(this.hear, f.dt);
-    const c = this.pal.colors.map(lin);
     blendAlpha(gl);
-    this.pLight.use().f('uSize', 0.0165 * ss).f('uAlpha', 0.9).f('uAspect', f.aspect).f('uClock', this.time).f('uLively', lively)
-      .i('uScene', sceneId).f('uTime', this.time).f('uWarm', this.warm).f('uWorld', this.world[0], this.world[1])
-      .v3('uC0', c[0]).v3('uC1', c[1]).v3('uC2', c[2]).v3('uC3', c[3]).v3('uC4', c[4]).v3('uC5', c[5] ?? c[1])
-      .v4('uRip', new Float32Array(this.rip)).f('uGlint', this.glint).f('uSunX', this.sunX).f('uBright', this.bright)
-      .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
-    gl.bindVertexArray(this.vao);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, Math.round(4200 * Math.min(1.8, 0.36 / (ss * ss))));
-    gl.bindVertexArray(null);
+    b.drawWet(ready);
     blendOff(gl);
   }
-  dispose() { this.trail.dispose(); this.acc?.dispose(); this.ctx.gl.deleteVertexArray(this.vao); }
+  dispose() { this.brush.dispose(); this.acc?.dispose(); this.ctx.gl.deleteVertexArray(this.vao); }
 }
 
 export const impression: ArtworkDef = {

@@ -820,3 +820,15 @@ Stefan: with Singularity it was "hard to even tell what's going on when music is
   every tree is a pitch that lights from the foot up.
 - **Rings:** lines instead of a texture (the strips from `lib/lightlines.ts`, its own shaders). The planet's axis stands on the ring plane now, its belts slide past each other, and planet and rings shade each other.
 - `.snaps/beat.mjs` (not in git) plays a song, makes a contact sheet and measures how much the brightness jumps from frame to frame. The biggest jump stays around 1 of 255, so nothing flashes.
+
+## Round 19: bent light and pulled strokes (2026-12-31)
+Stefan on round 18: Rings and Nocturne are good. Singularity looked cool, but the threads made no sense for a black hole and hid the lensing. Impression's effect "doesn't look like it's being painted", worst on the pond.
+- **Singularity:** the old bending was a rough approximation that squeezed the arch into a thin band. Now a = -3/2 h^2 p / r^5 (Schwarzschild, horizon at r = 1), 76 steps (110 with the star stream), 1.85 ms a frame
+  at 1440x900 against 1.38 before. 22 lanes of gas, one pitch each, uneven on purpose because even ones look like a vinyl record. Brightness follows the angle between the gas and the light, so the lower image is right too.
+  The gas in front hides what's behind it. The shear of the disk is two copies that take turns, or it would wind up into noise after a few minutes. 26 stars behind the hole, one pitch each, are stretched into arcs by the lens.
+  Tried and dropped: letting the rim of the disk reach out per pitch. It looked ragged.
+- **Impression:** `lib/pulled.ts`. Hear's struck notes start gestures, held notes single long strokes. A stroke being pulled is drawn on top, and once it's done it is painted into the canvas for good. The painter's
+  own repainting is slower, so the music's strokes stand for a while. Pond: lilies. Sea: the sun's reflection from the horizon down, and small waves. Poplars: leaves from the foot up. Haystacks: the lit side, and patches of light in the field.
+  Strokes that looked like scratches: too bright, and against the currents. `blend` and `flow` fixed that.
+- **Nocturne:** `lib/lightstrokes.ts` looks at the same spot 0.1 and 0.2 seconds earlier to know how far a dash has been pulled, and lets it break up into bristles at the end.
+- `lib/brush.ts` belongs to Sumi. Don't overwrite it.
