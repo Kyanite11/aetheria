@@ -57,13 +57,13 @@ This is the version on stefantilke.com. It carries on from the intro there, in t
 
 **Making a visualizer you can leave on.**
 
-The fun of those old visualizations is that you can see the music. They also flash a lot, and I wanted something you could leave on all evening. So in Aetheria the screen never pulses with the beat. The music moves the things in the picture, and the low notes and the high notes each have their own part of it, so you can follow a song just by watching.
+I started with paintings that move to the music, and then I kept wanting to see what else would work, so now there's also space, fluids, line art and a pond full of koi. They all had to pass the same test: when you watch one for a while, you should be able to tell what the song is doing. So the music moves things inside the picture, and the screen itself never flashes with the beat, because that gets tiring when it's on for a whole evening.
 
-I didn't want to stick to one style either, because a song with loud guitars needs something different from a quiet piano piece. That's how oil paintings, black holes and jellyfish ended up in the same app. Each one reacts in its own way, and I tried them with all kinds of music. If I couldn't tell what the music was doing, I redesigned it or cut it.
+Most of the work was watching and listening. I went through the whole gallery again and again with all kinds of music, and whenever I couldn't see the song in an artwork, I redesigned it or cut it.
 
-The interface sits on top of all of them, from a black sky to cream paper, so the panels are frosted glass and take on the colors of whatever's behind them. When you stop moving the mouse, they fade out.
+With 55 artworks and all their settings, the interface could easily take over. So each artwork starts with just a few sliders, the panels are frosted glass that picks up the colors behind it, and everything fades out when you stop moving the mouse.
 
-I built it with Claude Code and Gemini, and everything is drawn live in your browser. The ink and smoke are a fluid simulation, and the black hole bends light with the same equations physicists use, which is a bit much for a music app, but it looks great. The code is on GitHub if you want to see how it works.
+I built it with Claude Code and Gemini, without a graphics library, so every artwork is its own piece of code. The black hole bends light with the same equations physicists use, which is a bit much for a music app, but it looks great. The code is on GitHub if you want to see how it works.
 
 ## 6. The hard parts
 
