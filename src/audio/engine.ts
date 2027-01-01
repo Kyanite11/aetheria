@@ -21,9 +21,11 @@ const own = (file: string, title: string, length: string): DemoTrack => ({ url: 
 export const DEMOS: DemoTrack[] = [
   // The Open Goldberg Variations, released into the public domain (CC0)
   { url: 'audio/goldberg-var1.mp3', title: 'Goldberg Variations, Variation 1', artist: 'J. S. Bach', performer: 'Kimiko Ishizaka', length: '1:56' },
-  // Kyanite11 is Stefan. Songs made with Suno. Quiet and electronic first, louder toward the end
-  own('porch-light', 'Porch Light', '3:58'),
+  // Kyanite11 is Stefan. Songs made with Suno, in Stefan's order
   own('let-the-quiet-have-its-say', 'Let the Quiet Have Its Say', '4:17'),
+  own('wider-arc', 'Wider Arc', '4:40'),
+  own('porch-light', 'Porch Light', '3:58'),
+  own('this-city-opens', 'This City Opens', '4:32'),
   own('one-honest-hour', 'One Honest Hour', '4:10'),
   own('slow-glow', 'Slow Glow', '3:50'),
   own('night-taxi', 'Night Taxi', '4:37'),

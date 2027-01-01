@@ -185,7 +185,8 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
   - Corona's fire is its own half-size pass, bigger and tied to pitch. Light Fall's arches never cross, Marbling's hairlines close, Night Drive's far city stands on land.
   - Measured on an RTX 4090 at 1920x1080: 0.4 to 2.5 ms of GPU time. New shaders build in 10 to 230 ms, Corona's main one in about 400 (was 655). Not tested: a real iPhone, Safari, a low-end laptop.
   - **Second pass the same day:** Stefan wanted Watercolor to keep painting. It has no finished sheet anymore: every flower, grass clump, branch, hill, tree and wash is a `Place` in `watercolor.ts` with its own life (about 25 to 75 seconds). It fades mark by mark and something new is painted there. Colors are recipes mixed at the last moment (`Painting.basis`), so palettes and the size slider don't restart it. Sumi still washes away as a whole sheet, and Stefan likes that. Spectrum's Ring vibrated because it read its history the wrong way between two samples (`ago()`), and it uses a calmer spectrum now.
-  - Stefan may add more of their own Suno songs to the demo music.
+  - **Third pass the same day:** two new songs, Wider Arc and This City Opens, and a new order Stefan chose: Bach, Let the Quiet Have Its Say, Wider Arc, Porch Light, This City Opens, One Honest Hour, then the rest as before. MP3s go to `public/audio` as they come from Suno. This version is the one on stefantilke.com.
+  - Stefan noticed while trying Live on Rings: Drift sometimes lands on color mixes they wouldn't want (violet with olive green is one), and Evolve can turn the rings flat so you hardly see them. The clip on the site was steered around both. The app itself still does it.
   - Next: Stefan's notes, then refresh the copy on stefantilke.com (see `stefantilke-site/HANDOFF.md`).
 
 ## History

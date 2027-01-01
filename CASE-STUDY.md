@@ -98,7 +98,7 @@ I built it with Claude Code and Gemini, without a graphics library, so every art
 
 **Résumé bullets**
 - Conceived and directed Aetheria, a browser-based gallery of 55 real-time, music-reactive artworks (WebGL2, Web Audio, TypeScript; no runtime dependencies).
-- Set the art direction, interaction model and quality bar, and ran 14+ review rounds that took the project from 10 planned pieces to a curated 55 with 319 variants.
+- Set the art direction, interaction model and quality bar, and ran 14+ review rounds that took the project from 10 planned pieces to a curated 55 with 326 variants.
 - Directed two AI coding agents on one codebase with written standards, a shared handoff protocol and a living backlog.
 - Designed an interface that stays legible over 55 very different artworks and fades away when not in use.
 
@@ -122,7 +122,7 @@ Show it moving, with sound. Stills undersell it.
 - **Influences, not copies:** MilkDrop and VIZZ.fm for breadth; oil paintings, ink and old posters for mood.
 - **Demo music credits:**
   - Bach, *Goldberg Variations*, Variation 1: Kimiko Ishizaka (CC0)
-  - The other 14 songs: Kyanite11 (Stefan Tilke), made with Suno
+  - The other 16 songs: Kyanite11 (Stefan Tilke), made with Suno
 
 ## 10. Where to look in the repo
 
