@@ -27,6 +27,8 @@ export interface ControlDef {
   group?: 'camera';
   /** Controlled via named Variants rather than shown as a duplicate Tune row. */
   hidden?: boolean;
+  /** Where Evolve may take it, if the full range has corners that hide the artwork. Your own hand still gets all of it. */
+  evolve?: [number, number];
   /** Show (and evolve) this control only while it means something for the current settings. */
   when?: (params: Record<string, number>) => boolean;
 }

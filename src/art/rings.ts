@@ -274,8 +274,9 @@ export const rings: ArtworkDef = {
   tint: 3,
   controls: [
     { id: 'zoom', label: 'Zoom', hint: 'Pull back to frame both moons, or zoom close into the rings', min: 0, max: 1, step: 0.01, default: 0.45, group: 'camera' },
-    { id: 'orbit', label: 'Orbit', hint: 'How actively the camera orbits around and across the ring plane', min: 0, max: 1, step: 0.01, default: 0.55, group: 'camera' },
-    { id: 'tilt', label: 'Tilt', group: 'camera', hint: 'How open the rings are to your view', min: 0, max: 1, step: 0.01, default: 0.5 },
+    // Evolve keeps Orbit and Tilt where the rings stay open to the view (the full ranges were edge-on a quarter of the time)
+    { id: 'orbit', label: 'Orbit', hint: 'How actively the camera orbits around and across the ring plane', min: 0, max: 1, step: 0.01, default: 0.55, group: 'camera', evolve: [0.1, 0.34] },
+    { id: 'tilt', label: 'Tilt', group: 'camera', hint: 'How open the rings are to your view', min: 0, max: 1, step: 0.01, default: 0.5, evolve: [0.66, 0.92] },
   ],
   finish: { grain: 0.05, bloom: 0.12, vignette: 0.22, lift: [0, 0, 0.001], gain: [1, 1, 1], gamma: 1, saturation: 1.06 },
   ambientFps: 30,

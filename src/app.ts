@@ -14,6 +14,7 @@ import { slider } from './ui/slider';
 import { PreviewRenderer } from './ui/previews';
 import { encodeShare, decodeShare } from './core/share';
 import { Rng, clamp } from './lib/rng';
+import { inventScheme, soften } from './lib/scheme';
 
 type Drawer = 'gallery' | 'tune';
 type Sheet = 'input' | 'help' | 'screens' | 'about';
@@ -324,7 +325,8 @@ export class App {
         const cur = st.params[c.id] ?? c.default;
         if (!(E.next[c.id] > E.clock) || !Number.isFinite(E.target[c.id])) {
           // a new destination every 8-20 s (named options change less often)
-          E.target[c.id] = discrete ? c.min + Math.floor(rnd() * (span + 1)) : c.step === 1 ? Math.round(c.min + span * rnd()) : c.min + span * (0.08 + 0.84 * rnd());
+          E.target[c.id] = discrete ? c.min + Math.floor(rnd() * (span + 1)) : c.step === 1 ? Math.round(c.min + span * rnd())
+            : c.evolve ? c.evolve[0] + (c.evolve[1] - c.evolve[0]) * rnd() : c.min + span * (0.08 + 0.84 * rnd());
           E.next[c.id] = E.clock + (discrete || c.step === 1 ? 40 + 40 * rnd() : 8 + 12 * rnd());
         }
         let v: number;
@@ -347,12 +349,13 @@ export class App {
       const base = this.currentPalette().colors;
       if (!E.dCur || E.dCur.length !== base.length) { E.dCur = base.map(hex); E.dT = 0; }
       if (!E.dTo || E.dTo.length !== base.length || E.clock > E.dNext) {
-        E.dTo = this.inventPalette(base).map(hex);
+        E.dTo = this.inventPalette(base, E.dCur).map(hex);
         E.dNext = E.clock + 15 + 15 * Math.random();
       }
       const k = 1 - Math.exp(-f.realDt / 6);
       for (let i = 0; i < base.length; i++) for (let j = 0; j < 3; j++) E.dCur[i][j] += (E.dTo[i][j] - E.dCur[i][j]) * k;
-      this.stage.previewPalette(E.dCur.map(toHexRgb));
+      E.dT = Math.min(1, E.dT + f.realDt / 8);
+      this.stage.previewPalette(soften(E.dCur, E.dT).map(toHexRgb));
     }
     if (ev.palettes && a.palettes.length > 1) {
       E.pal += f.realDt;
@@ -913,14 +916,9 @@ export class App {
     body.scrollTop = prevScroll;
   }
 
-  /** Invent a color scheme from a base one: any hue, the same light and dark structure. */
-  inventPalette(base: string[]): string[] {
-    const rot = Math.random() * 360;
-    const satK = 0.75 + Math.random() * 0.55;
-    return base.map((c) => {
-      const [hh, s, l] = rgbToHsl(c);
-      return hslToHex((hh + rot + (Math.random() - 0.5) * 30 + 360) % 360, Math.min(1, s * satK + (s < 0.08 ? Math.random() * 0.15 : 0)), l);
-    });
+  /** Invent a color scheme from a base one: any hue, the same light and dark structure, no ugly mixes. */
+  inventPalette(base: string[], from?: number[][]): string[] {
+    return inventScheme(base.map(hex), from).map(toHexRgb);
   }
   /** Shuffle: randomize every unlocked group, truly random rather than near the defaults. */
   shuffle() {

@@ -847,3 +847,11 @@ Stefan on round 18: Rings and Nocturne are good. Singularity looked cool, but th
   Strokes that looked like scratches: too bright, and against the currents. `blend` and `flow` fixed that.
 - **Nocturne:** `lib/lightstrokes.ts` looks at the same spot 0.1 and 0.2 seconds earlier to know how far a dash has been pulled, and lets it break up into bristles at the end.
 - `lib/brush.ts` belongs to Sumi. Don't overwrite it.
+
+## Live that always looks good (2027-01-01)
+Filming Rings for the case study showed two things: Drift sometimes lands on mixes nobody would pick, and Evolve can turn the rings so flat that they're gone. Stefan said to fix both.
+- **Drift and Shuffle** (`src/lib/scheme.ts`): the old way turned each hue by itself in HSL and kept HSL's lightness, so a mid yellow became olive. Now everything happens in OKLCH, hues turn together, and up to 80 tries are scored by `clash()`.
+  Over all 363 palettes, 20 times each: 48% clashed before, 0.1% now. 0.14 ms per scheme. Teals and blues almost never clash, so they won most of the time at first; they're picked less often on purpose. Each new scheme also starts from a different main hue than the last one.
+- **On the way:** good stops weren't enough. From red to blue the rings still went through lilac with olive for ten seconds. `soften()` fades greens that clash to silver until it's through. Artworks that draw with light make pale colors stronger than the numbers say, so it counts pale ones too.
+- **Evolve on Rings:** the rings were flat 24% of the time (200 simulated runs of ten minutes), and now never. Any control can get an `evolve` range.
+- Watched with music: Rings for 80 and 60 seconds, Currents for 60, new colors on seven more artworks.
