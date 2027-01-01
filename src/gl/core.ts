@@ -133,6 +133,11 @@ export class Program {
     if (l) this.gl.uniform1i(l, x);
     return this;
   }
+  v2(n: string, a: ArrayLike<number>) {
+    const l = this.loc(n);
+    if (l) this.gl.uniform2fv(l, a as Float32Array);
+    return this;
+  }
   v3(n: string, a: ArrayLike<number>) {
     const l = this.loc(n);
     if (l) this.gl.uniform3fv(l, a as Float32Array);

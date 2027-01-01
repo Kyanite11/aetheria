@@ -1,7 +1,8 @@
 // Corona: a total eclipse. The corona around the black disc is the spectrum, bass at
 // the bottom and treble at the top, the same on both sides: a ray grows while its
 // pitch plays, and a struck note is a wave of light that leaves the limb there and
-// travels outward along its ray. Strong notes also throw a rose loop off the limb.
+// travels outward along its ray. Strong notes also throw rose fire off the limb: a loop
+// that climbs while its pitch keeps being struck, then lets go and drifts away.
 //
 // One pass over the frame; the light's journey outward is read from Trail.
 
@@ -10,13 +11,14 @@ import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame
 import { SPEC_N } from '../audio/features';
 import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
 
-const MAXP = 6;
+const MAXP = 9, LIFE = 3.6;
 
 const FRAG = PRELUDE + TRAIL_GLSL + `
 uniform float uAspect, uTime, uR, uPx, uReach, uTail;
 uniform int uStyle;
 uniform float uSpec[${SPEC_N}];
 uniform vec4 uProm[${MAXP}];     // angle, height now, width, brightness
+uniform vec2 uProm2[${MAXP}];    // how far it has let go of the limb, seed
 uniform vec3 uBg, uCorona, uRose, uSky;
 float spec(float x) {
   float fx = clamp(x, 0.0, 1.0) * ${(SPEC_N - 1).toFixed(1)};
@@ -118,17 +120,27 @@ void main() {
     light += mix(uCorona, vec3(1.0), 0.35) * exp(-x * x * 0.8) * (1.5 + 0.9 * h.y * h.y) + mix(uCorona, uRose, 0.5) * exp(-d / (w * 3.2)) * (0.4 + 0.7 * h.y * h.y);
   }
 
-  // prominences: rose loops thrown up at the limb, rooted at both feet
+  // prominences: rose fire thrown up at the limb. A loop rooted at both feet, frayed by the heat, with
+  // strands blown out of it; once it lets go, the feet fade and the crown drifts off
   float ang = atan(p.y, p.x);
   for (int i = 0; i < ${MAXP} + uZero_; i++) {
-    vec4 P = uProm[i];
+    vec4 P = uProm[i]; vec2 Q = uProm2[i];
     if (P.w <= 0.001) continue;
-    float da = (mod(ang - P.x + 3.14159265, 6.2831853) - 3.14159265) * uR;
-    if (abs(da) > 0.12) continue;
-    vec2 e = vec2(da / P.z, d / max(P.y, 1e-3));
-    float el = length(e), t1 = (el - 1.0) * P.y / 0.0035, t2 = (el - 0.62) * P.y / 0.0026;
-    float loop = exp(-t1 * t1) + 0.16 * exp(-t2 * t2) + 0.4 * exp(-el * el * 1.6) + 0.5 * exp(-d * 160.0 - e.x * e.x);
-    light += uRose * loop * P.w * (0.35 + 1.1 * vnoise(vec2(da * 110.0 + P.x * 50.0, d * 90.0 - uTime * 1.2)));
+    float da = (mod(ang - P.x + 3.14159265, 6.2831853) - 3.14159265) * (uR + 0.7 * d);
+    if (abs(da) > P.z * 2.0 + 0.03 || d > P.y * 2.4 + 0.04) continue;
+    float big = smoothstep(0.02, 0.09, P.y), up = d / max(P.y, 1e-3);
+    vec2 w = vec2(da, d) * mix(70.0, 34.0, big) + vec2(Q.y * 31.0, -uTime * 1.1);
+    vec2 n = vec2(vnoise(w), vnoise(w + 17.3)) - 0.5, n2 = vec2(vnoise(w * 2.7), vnoise(w * 2.7 + 5.1)) - 0.5;
+    vec2 blow = (n + 0.22 * n2) * P.y * (0.25 + 0.55 * min(up, 1.4)) * 0.75;
+    vec2 e = vec2((da + blow.x) / P.z, (d + blow.y * 0.7) / max(P.y, 1e-3));
+    float el = length(e), th = 0.0036 + 0.095 * P.y * (1.0 + 1.5 * Q.x), t1 = (el - 1.0) * P.y / th, t2 = (el - 0.62) * P.y / (th * 0.8);
+    float feet = mix(1.0, smoothstep(0.15, 0.95, e.y), Q.x);
+    float loop = (exp(-t1 * t1) + 0.16 * exp(-t2 * t2)) * feet + 0.4 * exp(-el * el * 1.6) * feet + 0.5 * exp(-d * 160.0 - e.x * e.x) * (1.0 - Q.x);
+    // strands blown outward past the crown
+    float s1 = vnoise(vec2(e.x * 4.5 + Q.y * 13.0, d * 14.0 - uTime * 0.9)), s2 = vnoise(vec2(e.x * 11.0 - Q.y * 7.0, d * 24.0 - uTime * 1.5));
+    loop += 1.5 * s1 * s1 * (0.35 + 0.9 * s2) * exp(-e.x * e.x * 1.5) * exp(-max(up - 0.35, 0.0) * 2.1) * feet * big;
+    float heat = 0.35 + 1.1 * vnoise(vec2(da * 110.0 + P.x * 50.0, d * 90.0 - uTime * 1.2));
+    light += mix(uRose, uCorona, 0.22 * exp(-t1 * t1) * big) * loop * P.w * mix(heat, 0.55 + 0.45 * heat, big);
   }
   float disc = smoothstep(uR + uPx * 0.8, uR - uPx * 0.8, r);
   vec3 c = mix(col + light, uBg * 0.6, disc);
@@ -151,7 +163,8 @@ class Corona implements ArtworkInstance {
   private trail: Trail;
   private sm = new Float32Array(SPEC_N);
   private prom = new Float32Array(MAXP * 4);                                    // what the shader gets
-  private loops: { a: number; age: number; h: number; s: number }[] = [];
+  private prom2 = new Float32Array(MAXP * 2);
+  private loops: { k: number; side: number; a: number; age: number; h: number; s: number; now: number; feed: number; seed: number }[] = [];
   private wait = 0;
   private pal = palettes[0];
   constructor(private ctx: ArtContext) {
@@ -170,26 +183,38 @@ class Corona implements ArtworkInstance {
       const v = 0.25 * h.spec[Math.max(0, k - 1)] + 0.5 * h.spec[k] + 0.25 * h.spec[Math.min(SPEC_N - 1, k + 1)];
       this.sm[k] += (v - this.sm[k]) * (1 - Math.exp(-f.realDt / (v > this.sm[k] ? 0.1 : 0.75)));
     }
-    // the strongest note just struck throws a loop at its own place on the limb
+    // a struck note throws fire at its own place on the limb. Struck again while it burns, it is fed and climbs higher
     this.wait -= f.realDt;
-    let best = 0, at = 0;
-    for (let k = 0; k < SPEC_N; k++) if (h.hit[k] > best) { best = h.hit[k]; at = k; }
-    if (best > 0.8 && this.wait <= 0 && this.loops.length < MAXP) {
-      this.wait = 0.32;
-      const m = at / (SPEC_N - 1), side = Math.random() < 0.5 ? -1 : 1;
-      this.loops.push({ a: -Math.PI / 2 + side * (0.12 + m * (Math.PI - 0.24)), age: 0, h: (0.02 + 0.02 * Math.random()) * (1.25 - 0.55 * m) * Math.min(1.3, lively), s: 0.75 + 0.5 * Math.random() });
+    for (const l of this.loops) { l.feed = Math.max(l.feed * Math.exp(-f.realDt / 0.55), h.hit[l.k]); if (l.age > 0.9 && l.age < LIFE * 0.5 && h.hit[l.k] > 0.7) l.age -= f.dt * 0.8; }
+    if (this.wait <= 0 && this.loops.length < MAXP) {
+      let best = 0, at = -1;
+      for (let k = 1; k < SPEC_N - 1; k++) {
+        const v = h.hit[k];
+        if (v > best && v >= h.hit[k - 1] && v >= h.hit[k + 1] && !this.loops.some((l) => Math.abs(l.k - k) < 4 && l.age < 1.1)) { best = v; at = k; }
+      }
+      if (best > 0.62) {
+        this.wait = 0.2;
+        const m = at / (SPEC_N - 1), last = this.loops[this.loops.length - 1], side = last && Math.random() < 0.75 ? -last.side : Math.random() < 0.5 ? -1 : 1;
+        // most are small, now and then one is big
+        const size = 0.030 + 0.034 * best * best + 0.038 * Math.pow(Math.random(), 3) + (f.audio.bigMoment ? 0.02 : 0);
+        this.loops.push({ k: at, side, a: -Math.PI / 2 + side * (0.12 + m * (Math.PI - 0.24)), age: 0, h: size * (1.2 - 0.45 * m) * Math.min(1.3, 0.55 + 0.45 * lively), s: 0.55 + 0.45 * Math.random(), now: 0, feed: best, seed: Math.random() });
+      }
     }
     this.prom.fill(0);
     for (const l of this.loops) l.age += f.dt;
-    this.loops = this.loops.filter((l) => l.age < 2.6);
+    this.loops = this.loops.filter((l) => l.age < LIFE);
     this.loops.forEach((l, i) => {
-      const rise = 1 - Math.exp(-l.age * 3.2);
-      this.prom.set([l.a, l.h * (0.25 + 0.75 * rise) * (1 + 0.12 * l.age), l.h * l.s * (0.55 + 0.45 * rise), 1.25 * Math.min(1, l.age / 0.09) * Math.pow(Math.max(0, 1 - l.age / 2.6), 1.5)], i * 4);
+      const go = Math.max(0, (l.age - LIFE * 0.38) / (LIFE * 0.62)), rise = 1 - Math.exp(-l.age * 4.2);
+      // it shoots up, breathes with its pitch, and keeps drifting outward after it has let go
+      const want = l.h * (0.2 + 0.8 * rise) * (0.72 + 0.55 * l.feed) * (1 + 0.95 * go);
+      l.now += (want - l.now) * (1 - Math.exp(-f.realDt / (want > l.now ? 0.07 : 0.5)));
+      this.prom.set([l.a + l.side * 0.05 * go * (l.seed - 0.5), l.now, l.h * l.s * (0.55 + 0.45 * rise) * (1 + 0.45 * go), 1.15 * Math.min(1, l.age / 0.09) * Math.pow(1 - l.age / LIFE, 1.35) * (0.8 + 0.4 * l.feed)], i * 4);
+      this.prom2.set([go * go * (3 - 2 * go), l.seed], i * 2);
     });
     const c = this.pal.colors.map(lin);
     this.p.use().f('uAspect', f.aspect).f('uTime', f.time).f('uPx', 1 / out.h).f('uR', (0.11 + 0.06 * (f.params.size ?? 0.5)) * Math.min(1, 0.55 + 0.45 * f.aspect))
       .f('uReach', (0.7 + 0.5 * lively) * (0.75 + 0.5 * trail)).f('uTail', 6.6 - 4.4 * trail).i('uStyle', style)
-      .fv('uSpec', this.sm).v4('uProm', this.prom)
+      .fv('uSpec', this.sm).v4('uProm', this.prom).v2('uProm2', this.prom2)
       .v3('uBg', c[0]).v3('uCorona', c[1]).v3('uRose', c[2]).v3('uSky', c[3])
       .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
     blit(this.ctx.gl, out);

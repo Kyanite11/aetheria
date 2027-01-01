@@ -1,14 +1,11 @@
-// Studio — the instruments of a mixing room, made beautiful: an analyser with
-// peak hold over a hairline log grid, a rounded spectrogram window, analog VU
-// meters with backlit faces and real needle ballistics, and a circular
-// phosphor oscilloscope ringed by the spectrum. Everything you see is
-// literally the sound.
+// Studio: the instruments of a mixing room on one rack. An analyzer with its
+// own history flowing down right under it on the same frequency axis, analog VU
+// meters with real needle ballistics, a phosphor scope, and the plain wave.
 //
-// Layouts (structure, not colour):
-//   Console      — analyser, spectrogram, two VU meters and the scope
-//   Meter bridge — four large VU meters, one per register, over the analyser
-//   Scope        — one large phosphor ring
-//   Waterfall    — the spectrogram fills the frame under the analyser
+// Every layout is cut from the same grid: one margin all around, one gap between
+// plates, every plate the same material with its label in the same corner, and
+// every edge on a whole pixel. Positions are never set by hand: a layout only
+// says how rows and columns divide (see `plan`).
 
 import { PRELUDE, blit, type Program, type Target } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
@@ -30,9 +27,11 @@ float specAt(float u, int which) {
   float fx = clamp(u, 0.0, 1.0) * ${(SPEC_N - 1).toFixed(1)} - 0.001;
   int i = int(fx);
   float t = fx - float(i);
-  float a = which == 0 ? uSpec[i] : uPeak[i];
-  float b = which == 0 ? uSpec[min(i + 1, ${SPEC_N - 1})] : uPeak[min(i + 1, ${SPEC_N - 1})];
-  return mix(a, b, t * t * (3.0 - 2.0 * t));
+  // a smooth curve through four neighbors, so there are no steps between the bands
+  int a = max(i - 1, 0), c = min(i + 1, ${SPEC_N - 1}), d = min(i + 2, ${SPEC_N - 1});
+  vec4 v = which == 0 ? vec4(uSpec[a], uSpec[i], uSpec[c], uSpec[d]) : vec4(uPeak[a], uPeak[i], uPeak[c], uPeak[d]);
+  float t2 = t * t, t3 = t2 * t;
+  return dot(v, vec4(1.0 - 3.0 * t + 3.0 * t2 - t3, 4.0 - 6.0 * t2 + 3.0 * t3, 1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3, t3)) / 6.0;
 }
 vec3 heat(float v) {
   v = clamp(v, 0.0, 1.0);
@@ -60,135 +59,152 @@ void main() {
   vec2 p = vec2(vUv.x * uAspect, vUv.y);
   fragColor = ${call};
 }`;
-const VU = HEAD + `
-// an analog VU meter: a backlit face, a scale with a red zone, a needle with its shadow
-vec4 vu(vec4 col, vec2 p, vec2 c, float size, float needle, float px) {
-  vec2 hb = vec2(size * 0.5, size * 0.34);
-  float d = sdBox(p - c, hb, size * 0.03);
-  if (d > size * 0.06) return col;
-  // a dark bezel with a soft shadow, a fine bright edge on its upper side, then the face
-  col = over(col, uBg * 0.5, cover(d - size * 0.03, size * 0.03) * 0.7);
-  col = over(col, uDark > 0.5 ? uBg * 0.7 + 0.004 : uGrid * 0.35, cover(d - size * 0.016, px));
-  col = over(col, uGrid * 0.6, cover(abs(d - size * 0.016) - px * 0.4, px) * (0.12 + 0.5 * smoothstep(-0.2, 1.0, (p.y - c.y) / hb.y)));
-  vec3 face = uDark > 0.5 ? mix(uHot, vec3(1.0, 0.97, 0.9), 0.45) : mix(uBg, vec3(1.0), 0.55);
-  float glow = 1.0 - 0.35 * length((p - c - vec2(0.0, -hb.y * 0.3)) / hb);
-  face *= 0.72 + 0.3 * glow;
-  float inFace = cover(d, px);
-  col = over(col, face, inFace);
-  col = over(col, uBg * 0.5, cover(abs(d) - px * 0.8, px) * 0.9);
-  if (inFace < 0.01) return col;
-  vec3 ink = vec3(0.09, 0.08, 0.07);
-  vec3 red = vec3(0.72, 0.16, 0.1);
-  vec2 piv = c + vec2(0.0, -hb.y * 1.05);
-  vec2 q = p - piv;
-  float r = length(q);
-  float ang = atan(q.x, q.y);            // 0 straight up
-  float Rs = hb.y * 1.62;
-  float range = 0.82;
-  // the scale arc, red past the zero mark
-  float arc = abs(r - Rs) - px * 0.7;
-  float onArc = step(abs(ang), range);
-  col = over(col, ink, cover(arc, px) * onArc * step(ang, range * 0.42) * inFace);
-  col = over(col, red, cover(abs(r - Rs - size * 0.012) - size * 0.009, px) * onArc * step(range * 0.42, ang) * inFace);
-  // ticks
-  for (int k = 0; k < 13 + uZero_; k++) {
-    float a = -range + 2.0 * range * float(k) / 12.0;
-    vec2 dir = vec2(sin(a), cos(a));
-    float len = (k % 2 == 0) ? size * 0.05 : size * 0.028;
-    float t = seg(q, dir * Rs, dir * (Rs + len)) - px * (k % 2 == 0 ? 1.0 : 0.7);
-    col = over(col, a > range * 0.42 ? red : ink, cover(t, px) * inFace);
-  }
-  // the needle (and its faint shadow on the face)
-  float na = -range + 2.0 * range * clamp(needle, -0.02, 1.04);
-  vec2 nd = vec2(sin(na), cos(na));
-  float nl = seg(q, nd * hb.y * 0.35, nd * (Rs + size * 0.07));
-  col = over(col, ink * 0.5 + face * 0.5, cover(seg(q - vec2(size * 0.012, -size * 0.01), nd * hb.y * 0.35, nd * (Rs + size * 0.07)) - px * 1.5, px * 3.0) * 0.25 * inFace);
-  col = over(col, ink, cover(nl - px * 1.1, px) * inFace);
-  // the cover over the needle's pivot
-  float pv = length((p - c - vec2(0.0, -hb.y * 1.28)) * vec2(0.62, 1.0)) - hb.y * 0.56;
-  col = over(col, face * 0.62, cover(pv - size * 0.008, size * 0.02) * 0.5 * inFace);
-  col = over(col, vec3(0.022, 0.020, 0.018), cover(pv, px) * inFace);
-  // the glass: a soft diagonal sheen
-  col.rgb += vec3(0.05) * smoothstep(0.2, 0.0, abs(dot(p - c, normalize(vec2(1.0, 1.6))) / size - 0.12)) * inFace;
-  return col;
-}
-` + MAIN('vu(vec4(0.0), p, uBox.xy, uBox.z, uBox.w, fwidth(p.y))');
-const SCOPE = HEAD + `
-// a circular oscilloscope: the waveform runs round a ring, with the spectrum as ticks outside
-vec4 scope(vec4 col, vec2 p, vec2 c, float R, float px) {
-  vec2 d = p - c;
-  float r = length(d);
-  if (r > R * 1.5) return col;
-  float th = atan(d.y, d.x);
-  float s = th / (2.0 * PI) + 0.5;
-  // graticule
-  col = over(col, uGrid, cover(abs(r - R * 0.62) - px * 0.6, px) * 0.18);
-  col = over(col, uGrid, cover(abs(r - R) - px * 0.6, px) * 0.12);
-  // mirrored round the ring so the trace closes on itself
-  float w = texture(uWave, vec2(1.0 - abs(2.0 * s - 1.0), 0.5)).r * 2.0 - 1.0;
-  float tr = R * 0.62 + w * R * 0.3;
-  float dl = abs(r - tr);
-  float aa = px * 1.5 + abs(dFdx(tr)) + abs(dFdy(tr));
-  col.rgb += uLine * 0.25 * exp(-dl / (R * 0.03));
-  col = over(col, mix(uLine, vec3(1.0), 0.25), cover(dl - px * 0.9, aa));
-  // the spectrum round the outside, mirrored, bass at the bottom
-  float m = abs(fract(s + 0.25) - 0.5) * 2.0;
-  float v = specAt(m, 0), pk = specAt(m, 1);
-  float tick = abs(fract(s * 96.0) - 0.5);
-  float inT = step(R * 1.04, r) * step(r, R * (1.06 + 0.4 * v));
-  col = over(col, mix(uFill, uLine, v), inT * cover(tick - 0.28, 0.06) * 0.9);
-  col = over(col, uHot, step(abs(r - R * (1.08 + 0.4 * pk)), px * 1.4) * cover(tick - 0.3, 0.06) * step(0.03, pk));
-  return col;
-}
-` + MAIN('scope(vec4(0.0), p, uBox.xy, uBox.z, fwidth(p.y))');
-const ANALYSER = HEAD + `
-// the analyser: a filled curve over a hairline log grid, with a fine peak-hold line
-vec4 analyser(vec4 col, vec2 p, vec4 B, float px) {
-  if (p.x < B.x || p.x > B.z || p.y < B.y || p.y > B.w) return col;
-  vec2 q = vec2((p.x - B.x) / (B.z - B.x), (p.y - B.y) / (B.w - B.y));
-  for (int k = 0; k < 3; k++) {
-    float hz = k == 0 ? 100.0 : k == 1 ? 1000.0 : 10000.0;
-    float x = log(hz / 40.0) / log(350.0);
-    col = over(col, uGrid, cover(abs(q.x - x) * (B.z - B.x) - px * 0.5, px) * 0.16);
-  }
-  for (int k = 1; k < 4; k++) col = over(col, uGrid, cover(abs(q.y - float(k) * 0.25) * (B.w - B.y) - px * 0.5, px) * 0.08);
-  float v = specAt(q.x, 0) * 0.92, pk = specAt(q.x, 1) * 0.92;
-  float yv = q.y * (B.w - B.y), vy = v * (B.w - B.y), py = pk * (B.w - B.y);
-  float aa = px * 1.2 + abs(dFdx(vy));
-  col = over(col, uFill, step(yv, vy) * (0.12 + 0.5 * q.y / max(v, 0.05)) * 0.8);
-  col.rgb += uLine * 0.12 * exp(-abs(yv - vy) / 0.01);
-  col = over(col, uLine, cover(abs(yv - vy) - px * 0.9, aa));
-  col = over(col, uHot, cover(abs(yv - py) - px * 0.5, px * 1.2 + abs(dFdx(py))) * 0.7);
-  return col;
-}
-` + MAIN('analyser(vec4(0.0), p, uBox, fwidth(p.y))');
-const SPECTROGRAM = HEAD + `
-// the spectrogram: time runs right to left, low frequencies at the bottom, in a rounded window
-vec4 spectrogram(vec4 col, vec2 p, vec4 B, float px) {
-  vec2 c = (B.xy + B.zw) * 0.5, hb = (B.zw - B.xy) * 0.5;
-  float d = sdBox(p - c, hb, 0.012);
-  if (d > px * 2.0) return col;
+const PLATE = HEAD + `
+// the plate every instrument sits in: a shade lighter than the room, lit a little from above, with a hairline edge
+vec4 plate(vec2 p, vec4 B, float px) {
   vec2 q = (p - B.xy) / (B.zw - B.xy);
-  float col01 = fract(uHead / ${HIST.toFixed(1)} - (1.0 - clamp(q.x, 0.0, 1.0)));
-  float v = texture(uHist, vec2(clamp(q.y, 0.0, 1.0), col01)).r;
-  // newest at the right edge fades in, oldest at the left fades out
-  vec3 h = heat(v * smoothstep(0.0, 0.30, q.x)) + uFill * 0.045;
-  return over(col, h, cover(d, px));
+  vec3 v = uDark > 0.5 ? uBg * (1.25 + 0.35 * q.y) + uGrid * 0.006 : mix(uBg, vec3(1.0, 0.985, 0.95), 0.16 + 0.12 * q.y);
+  float e = min(min(p.x - B.x, B.z - p.x), min(p.y - B.y, B.w - p.y));
+  return vec4(mix(v, uGrid, (1.0 - step(px, e)) * (uDark > 0.5 ? 0.20 + 0.10 * q.y : 0.34)), 1.0);
 }
-` + MAIN('spectrogram(vec4(0.0), p, uBox, fwidth(p.y))');
+` + MAIN('plate(p, uBox, fwidth(p.y))');
+const VU = HEAD + `
+uniform float uNeedle;
+// an analog VU meter: the whole plate is its backlit face, with a scale, a red zone and a needle
+vec4 vu(vec2 p, vec4 B, float px) {
+  vec2 hb = (B.zw - B.xy) * 0.5, c = (B.xy + B.zw) * 0.5, l = p - c;
+  float S = min(hb.x * 0.72, hb.y * 0.88);
+  // a lamp at the foot of the face: bright in the middle, falling off into the corners
+  float fall = length((l - vec2(0.0, -hb.y * 0.45)) / vec2(hb.x * 1.25, hb.y * 1.75));
+  vec3 face = uDark > 0.5 ? mix(uHot, vec3(1.0, 0.90, 0.72), 0.62) * mix(0.82, 0.16, smoothstep(0.0, 1.0, fall)) : mix(uBg, vec3(1.0, 0.985, 0.95), 0.42) * mix(1.0, 0.90, smoothstep(0.2, 1.0, fall));
+  vec4 col = vec4(face, 1.0);
+  vec3 ink = vec3(0.030, 0.024, 0.020), red = vec3(0.56, 0.075, 0.035);
+  vec2 piv = c + vec2(0.0, -hb.y * 0.5 - S * 0.72), q = p - piv;
+  float r = length(q), ang = atan(q.x, q.y), Rs = S * 1.62 + hb.y * 0.10;
+  float range = asin(min(0.9, S * 1.06 / Rs)), zero = range * 0.42, line = max(px * 0.65, S * 0.0045);
+  float on = step(abs(ang), range);
+  col = over(col, ink, cover(abs(r - Rs) - line, px) * on * step(ang, zero));
+  col = over(col, red, cover(abs(r - Rs - S * 0.022) - S * 0.022, px) * on * step(zero, ang));
+  for (int k = 0; k < 21 + uZero_; k++) {
+    float a = range * (float(k) / 10.0 - 1.0), big = float(k % 4 == 0);
+    vec2 dir = vec2(sin(a), cos(a));
+    col = over(col, a > zero + 0.01 ? red : ink, cover(seg(q, dir * Rs, dir * (Rs + S * mix(0.06, 0.12, big))) - line * mix(0.8, 1.5, big), px));
+  }
+  float na = range * (2.0 * clamp(uNeedle, -0.03, 1.05) - 1.0);
+  vec2 nd = vec2(sin(na), cos(na));
+  vec2 n0 = nd * S * 0.4, n1 = nd * (Rs + S * 0.10);
+  col = over(col, ink, (1.0 - smoothstep(0.0, S * 0.035, seg(q - vec2(S * 0.03, -S * 0.02), n0, n1))) * 0.16);
+  float w = mix(S * 0.014, S * 0.006, clamp((r - S * 0.4) / (Rs - S * 0.4), 0.0, 1.0));
+  col = over(col, ink, cover(seg(q, n0, n1) - max(w, px * 0.7), px));
+  // the cover over its foot
+  float pv = length(q) - S * 0.62;
+  col = over(col, ink, (1.0 - smoothstep(0.0, S * 0.10, pv)) * 0.22);
+  col = over(col, uDark > 0.5 ? uBg * 0.8 + 0.002 : vec3(0.045, 0.040, 0.036), cover(pv, px));
+  col = over(col, mix(uHot, uGrid, 0.6), cover(abs(pv + px * 1.5) - px * 0.5, px) * 0.16);
+  // the same hairline edge as every other plate
+  float e = min(min(p.x - B.x, B.z - p.x), min(p.y - B.y, B.w - p.y));
+  return over(col, uDark > 0.5 ? uBg : uGrid, (1.0 - step(px, e)) * (uDark > 0.5 ? 0.6 : 0.34));
+}
+` + MAIN('vu(p, uBox, fwidth(p.y))');
+const SCOPE = HEAD + `
+// a round scope: the wave runs around a ring, with the spectrum as fine ticks outside it
+vec4 scope(vec2 p, vec4 B, float px) {
+  vec4 col = vec4(0.0);
+  vec2 d = p - (B.xy + B.zw) * 0.5;
+  float R = min(B.z - B.x, B.w - B.y) * 0.5 / 1.46, r = length(d);
+  if (r > R * 1.5) return col;
+  float th = atan(d.y, d.x), s = th / (2.0 * PI) + 0.5;
+  col = over(col, uGrid, cover(abs(r - R) - px * 0.5, px) * 0.22);
+  col = over(col, uGrid, cover(abs(r - R * 0.62) - px * 0.5, px) * 0.13);
+  col = over(col, uGrid, cover(min(abs(d.x), abs(d.y)) - px * 0.5, px) * step(r, R) * 0.10);
+  // mirrored around the ring so the trace closes on itself
+  float w = texture(uWave, vec2(1.0 - abs(2.0 * s - 1.0), 0.5)).r * 2.0 - 1.0;
+  float tr = R * (0.62 + w * 0.28), dl = abs(r - tr), aa = px * 1.3 + 0.7 * (abs(dFdx(tr)) + abs(dFdy(tr)));
+  float in1 = 1.0 - smoothstep(0.0, R * 0.62, abs(r - tr)) ;
+  col = over(col, uFill, step(r, tr) * 0.22 * smoothstep(R * 0.15, R * 0.75, r));
+  if (uDark > 0.5) col.rgb += uLine * (0.30 * exp(-dl / (R * 0.022)) + 0.07 * exp(-dl / (R * 0.10))) * in1;
+  col = over(col, uDark > 0.5 ? mix(uLine, vec3(1.0), 0.3) : uLine, cover(dl - px * 0.8, aa));
+  // the spectrum outside, mirrored, bass at the bottom
+  float m = abs(fract(s + 0.25) - 0.5) * 2.0, k = (floor(m * 60.0) + 0.5) / 60.0;
+  float v = specAt(k, 0), pk = specAt(k, 1), arc = PI / 60.0 * r, x = abs(fract(m * 60.0) - 0.5) * arc;
+  float bar = cover(x - arc * 0.27, px * 0.8), r0 = R * 1.05;
+  col = over(col, uGrid, bar * cover(abs(r - r0 - R * 0.008) - R * 0.008, px) * 0.35);
+  col = over(col, mix(uFill, uLine, smoothstep(0.0, 0.7, (r - r0) / (R * 0.38))), bar * cover(r - r0 - R * 0.38 * v, px) * step(r0, r));
+  col = over(col, uHot, bar * cover(abs(r - r0 - R * (0.38 * pk + 0.02)) - max(px * 0.8, R * 0.005), px) * step(0.03, pk) * 0.9);
+  return col;
+}
+` + MAIN('scope(p, uBox, fwidth(p.y))');
+const ANALYSER = HEAD + `
+// the analyzer: a filled curve over a hairline log grid, with a fine line that holds the peaks
+vec4 analyser(vec2 p, vec4 B, float px) {
+  vec4 col = vec4(0.0);
+  vec2 sz = B.zw - B.xy, q = (p - B.xy) / sz;
+  for (int k = 0; k < 8 + uZero_; k++) {
+    float hz = k == 0 ? 50.0 : k == 1 ? 100.0 : k == 2 ? 200.0 : k == 3 ? 500.0 : k == 4 ? 1000.0 : k == 5 ? 2000.0 : k == 6 ? 5000.0 : 10000.0;
+    col = over(col, uGrid, cover(abs(q.x - log(hz / 40.0) / log(350.0)) * sz.x - px * 0.5, px * 0.8) * (k == 1 || k == 4 || k == 7 ? 0.20 : 0.07));
+  }
+  for (int k = 0; k < 5 + uZero_; k++) col = over(col, uGrid, cover(abs(q.y - float(k) * 0.25) * sz.y - px * 0.5, px * 0.8) * (k == 0 ? 0.28 : 0.07));
+  float v = specAt(q.x, 0) * 0.94, pk = specAt(q.x, 1) * 0.94;
+  float y = q.y * sz.y, vy = v * sz.y, py = pk * sz.y, ends = smoothstep(0.0, 0.012, q.x) * smoothstep(1.0, 0.988, q.x);
+  vy *= ends; py *= ends;
+  float sl = length(vec2(1.0, dFdx(vy) / px)), sp = length(vec2(1.0, dFdx(py) / px));
+  col = over(col, mix(uFill, uLine, 0.35 * smoothstep(0.3, 1.0, q.y)), step(y, vy) * mix(0.10, 0.72, clamp(y / max(vy, 1e-4), 0.0, 1.0)));
+  float dl = abs(y - vy) / sl, gl = abs(y - vy) / min(sl, 1.6);
+  if (uDark > 0.5) col.rgb += uLine * (0.20 * exp(-gl / 0.006) + 0.05 * exp(-gl / 0.022));
+  col = over(col, uDark > 0.5 ? mix(uLine, vec3(1.0), 0.15) : uLine, cover(dl - px * 0.8, px));
+  col = over(col, uHot, cover(abs(y - py) / sp - px * 0.45, px) * 0.75);
+  return col;
+}
+` + MAIN('analyser(p, uBox, fwidth(p.y))');
+const SPECTROGRAM = HEAD + `
+// the history: the same frequencies as the analyzer above it, flowing down as they get older
+float cell(float x, float t) {
+  float fx = clamp(x, 0.0, 1.0) * ${(SPEC_N - 1).toFixed(1)}, i = floor(fx), k = fx - i;
+  k = k * k * (3.0 - 2.0 * k);
+  return mix(texture(uHist, vec2((i + 0.5) / ${SPEC_N.toFixed(1)}, t)).r, texture(uHist, vec2((min(i + 1.0, ${(SPEC_N - 1).toFixed(1)}) + 0.5) / ${SPEC_N.toFixed(1)}, t)).r, k);
+}
+vec4 spectrogram(vec2 p, vec4 B, float px) {
+  vec2 q = (p - B.xy) / (B.zw - B.xy);
+  float ago = 1.0 - q.y, t = fract(uHead / ${HIST.toFixed(1)} - ago * 0.985 - 0.004);
+  float e = 1.2 / ${HIST.toFixed(1)}, v = 0.5 * cell(q.x, t) + 0.25 * (cell(q.x, t - e) + cell(q.x, t + e));
+  v *= smoothstep(1.0, 0.55, ago);
+  vec3 h = uDark > 0.5 ? heat(v) : mix(mix(uBg, vec3(1.0), 0.26), mix(uFill, uLine, smoothstep(0.3, 0.9, v)), smoothstep(0.04, 0.55, v));
+  vec4 col = vec4(h, 1.0) * smoothstep(0.02, 0.16, v);
+  for (int k = 0; k < 3 + uZero_; k++) {
+    float hz = k == 0 ? 100.0 : k == 1 ? 1000.0 : 10000.0;
+    col = over(col, uGrid, cover(abs(q.x - log(hz / 40.0) / log(350.0)) * (B.z - B.x) - px * 0.5, px * 0.8) * 0.14);
+  }
+  return col;
+}
+` + MAIN('spectrogram(p, uBox, fwidth(p.y))');
+const WAVE = HEAD + `
+// the plain wave, left to right, on a graticule
+vec4 wave(vec2 p, vec4 B, float px) {
+  vec4 col = vec4(0.0);
+  vec2 sz = B.zw - B.xy, q = (p - B.xy) / sz;
+  for (int k = 0; k < 11 + uZero_; k++) col = over(col, uGrid, cover(abs(q.x - float(k) * 0.1) * sz.x - px * 0.5, px * 0.8) * 0.07);
+  col = over(col, uGrid, cover(abs(q.y - 0.5) * sz.y - px * 0.5, px * 0.8) * 0.24);
+  float ends = smoothstep(0.0, 0.06, q.x) * smoothstep(1.0, 0.94, q.x);
+  float w = (texture(uWave, vec2(0.15 + 0.7 * q.x, 0.5)).r - 0.5) * ends, y = (q.y - 0.5) * sz.y, wy = w * sz.y * 0.92;
+  float sl = length(vec2(1.0, dFdx(wy) / px)), dl = abs(y - wy) / sl, gl = abs(y - wy) / min(sl, 1.6);
+  col = over(col, uFill, step(abs(y - wy * 0.5), abs(wy) * 0.5) * 0.30);
+  if (uDark > 0.5) col.rgb += uLine * (0.28 * exp(-gl / 0.005) + 0.06 * exp(-gl / 0.02));
+  return over(col, uDark > 0.5 ? mix(uLine, vec3(1.0), 0.3) : uLine, cover(dl - px * 0.8, px));
+}
+` + MAIN('wave(p, uBox, fwidth(p.y))');
 const BACK = PRELUDE + `
 uniform float uAspect;
 uniform vec3 uBg;
 void main() {
   vec2 p = vec2(vUv.x * uAspect, vUv.y);
-  fragColor = vec4(uBg * (0.92 + 0.14 * smoothstep(1.1, 0.0, length((p - vec2(uAspect * 0.5, 0.55)) * vec2(0.6, 1.0)))), 1.0);
+  fragColor = vec4(uBg * (0.80 + 0.22 * smoothstep(1.1, 0.0, length((p - vec2(uAspect * 0.5, 0.55)) * vec2(0.6, 1.0)))), 1.0);
 }`;
 const LABELS = PRELUDE + `
 uniform sampler2D uLabels;
-uniform vec3 uGrid, uLine;
 void main() {
-  float a = texture(uLabels, vUv).a * 0.8;
-  fragColor = vec4(mix(uGrid, uLine, 0.2) * 1.3 * a, a);
+  vec4 t = texture(uLabels, vUv);
+  vec3 c = t.a > 0.001 ? t.rgb / t.a : vec3(0.0);
+  fragColor = vec4(c * c * (0.3 + 0.7 * c) * t.a, t.a);
 }`;
 
 const palettes: Palette[] = [
@@ -211,8 +227,40 @@ function makeTex(gl: WebGL2RenderingContext, w: number, h: number) {
   return t;
 }
 
+type Kind = 'vu' | 'scope' | 'spectrum' | 'history' | 'wave';
+interface Plate { kind: Kind; box: [number, number, number, number]; i: number }
+const VU_NAMES = ['LOW', 'LOW MID', 'HIGH MID', 'HIGH'];
+const GAP = 0.02, MARGIN = 0.07;
+
+/** Which plate goes where (frame units, y up). A layout only says how rows and columns divide the frame. */
+function plan(layout: number, A: number): Plate[] {
+  const out: Plate[] = [], up = A < 1, mx = up ? A * 0.07 : MARGIN, W = A - 2 * mx, top = 1 - MARGIN, H = 1 - 2 * MARGIN;
+  type Cell = [Kind, number?];
+  // one row of equal plates, its top at y
+  const row = (x: number, y: number, w: number, h: number, cells: Cell[]) => { const cw = (w - GAP * (cells.length - 1)) / cells.length; cells.forEach(([kind, i = 0], k) => { const x0 = x + k * (cw + GAP); out.push({ kind, i, box: [x0, y - h, x0 + cw, y] }); }); };
+  // rows under each other: shares of the height that is left after the gaps
+  const stack = (x: number, w: number, y: number, h: number, rows: [number, Cell[]][]) => { const sum = rows.reduce((a, q) => a + q[0], 0), free = h - GAP * (rows.length - 1); for (const [share, cells] of rows) { const rh = free * share / sum; row(x, y, w, rh, cells); y -= rh + GAP; } };
+  const four: Cell[] = [['vu', 0], ['vu', 1], ['vu', 2], ['vu', 3]], lo = four.slice(0, 2), hi = four.slice(2);
+  if (layout === 1) stack(mx, W, top, H, up ? four.map((c) => [1, [c]] as [number, Cell[]]) : [[1, lo], [1, hi]]);
+  else if (layout === 2 && !up && A > 1.35) {
+    const side = (W - H - 2 * GAP) / 2, vh = Math.min(side * 0.68, H * 0.24), rest = H - 2 * vh - 2 * GAP;
+    stack(mx, side, top, H, [[vh, [['vu', 0]]], [vh, [['vu', 1]]], [rest, [['history']]]]);
+    row(mx + side + GAP, top, H, H, [['scope']]);
+    stack(mx + side + H + 2 * GAP, side, top, H, [[vh, [['vu', 2]]], [vh, [['vu', 3]]], [rest, [['spectrum']]]]);
+  } else if (layout === 2) { const sq = Math.min(W, H * 0.62), rest = H - sq - GAP; stack(mx, W, top, H, [[rest * 0.45, [['spectrum']]], [sq, [['scope']]], [rest * 0.55, up ? lo : four]]); }
+  else if (layout === 3) stack(mx, W, top, H, [[0.3, [['spectrum']]], [0.7, [['history']]]]);
+  else if (layout === 4) stack(mx, W, top, H, up ? [[0.15, lo], [0.15, hi], [0.17, [['wave']]], [0.23, [['spectrum']]], [0.3, [['history']]]] : [[0.29, four], [0.19, [['wave']]], [0.25, [['spectrum']]], [0.27, [['history']]]]);
+  else if (up) stack(mx, W, top, H, [[0.19, [['spectrum']]], [0.19, [['history']]], [0.34, [['scope']]], [0.14, lo], [0.14, hi]]);
+  else {
+    const rw = Math.min(0.47, W * 0.34), lw = W - rw - GAP, vh = (H - rw - 2 * GAP) / 2;
+    stack(mx, lw, top, H, [[rw, [['spectrum']]], [H - rw - GAP, [['history']]]]);
+    stack(mx + lw + GAP, rw, top, H, [[rw, [['scope']]], [vh, lo], [vh, hi]]);
+  }
+  return out;
+}
+
 class Studio implements ArtworkInstance {
-  private pBack: Program; private pVu: Program; private pScope: Program; private pAn: Program; private pSp: Program; private pLab: Program;
+  private pPlate: Program; private pWave: Program; private plates: Plate[] = []; private pBack: Program; private pVu: Program; private pScope: Program; private pAn: Program; private pSp: Program; private pLab: Program;
   private norm = 0.6;
   private hist: WebGLTexture; private wave: WebGLTexture; private labels: WebGLTexture;
   private head = 0;
@@ -230,6 +278,8 @@ class Studio implements ArtworkInstance {
   private wGain = 1;
   constructor(private ctx: ArtContext) {
     this.pBack = ctx.program('studio.back', BACK);
+    this.pPlate = ctx.program('studio.plate', PLATE, QUAD);
+    this.pWave = ctx.program('studio.wave', WAVE, QUAD);
     this.pVu = ctx.program('studio.vu', VU, QUAD);
     this.pScope = ctx.program('studio.scope', SCOPE, QUAD);
     this.pAn = ctx.program('studio.analyzer', ANALYSER, QUAD);
@@ -240,66 +290,53 @@ class Studio implements ArtworkInstance {
     this.wave = makeTex(gl, WAVE_N, 1);
     this.labels = gl.createTexture()!;
   }
-  resize(w: number, h: number) { this.size = [w, h]; }
-  /** Small labels, drawn once per size and layout. */
-  private makeLabels(layout: number) {
-    const [w, h] = this.size;
-    const key = `${w}x${h}:${layout}`;
+  private px = 1;
+  resize(w: number, h: number, pxPerCss: number) { this.size = [w, h]; this.px = pxPerCss; }
+  /** Where the picture inside a plate goes: under its label, above the numbers. */
+  private inner(q: Plate): [number, number, number, number] {
+    const [x0, y0, x1, y1] = q.box, p = 0.016;
+    if (q.kind === 'spectrum') return [x0 + p, y0 + 0.034, x1 - p, y1 - 0.042];
+    if (q.kind === 'history') return [x0 + p, y0 + p, x1 - p, y1 - 0.042];
+    if (q.kind === 'wave') return [x0 + p, y0 + p, x1 - p, y1 - 0.036];
+    return [x0, y0, x1, y1];
+  }
+  /** The plates of this layout on whole pixels, and their labels, drawn once per size, layout and palette. */
+  private layOut(layout: number, px: number) {
+    const [w, h] = this.size, key = `${w}x${h}:${layout}:${this.pal.colors.join()}:${document.fonts?.status}`;
     if (key === this.labelsFor) return;
     this.labelsFor = key;
-    const cw = Math.min(2048, w), ch = Math.round(cw * h / w);
-    const c = document.createElement('canvas');
-    c.width = cw; c.height = ch;
-    const g = c.getContext('2d')!;
-    g.fillStyle = '#fff';
-    const fs = Math.max(9, Math.round(ch * 0.015));
-    g.font = `500 ${fs}px "Hanken Grotesk", system-ui, sans-serif`;
-    (g as unknown as { letterSpacing: string }).letterSpacing = `${Math.round(fs * 0.18)}px`;
-    const A = w / h, m = 0.07;
-    const X = (x: number) => (x / A) * cw, Y = (y: number) => (1 - y) * ch;
-    const freq = (x0: number, x1: number, y: number) => {
-      for (const [hz, t] of [[100, '100'], [1000, '1K'], [10000, '10K']] as [number, string][]) {
-        const u = Math.log(hz / 40) / Math.log(350);
-        g.fillText(t, X(x0 + (x1 - x0) * u) + 5, Y(y) - 6);
+    const A = w / h, snap = (v: number) => Math.round(v * h) / h;
+    this.plates = plan(layout, A).map((q) => ({ ...q, box: q.box.map(snap) as Plate['box'] }));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d')!, X = (x: number) => x * h, Y = (y: number) => (1 - y) * h;
+    const fs = Math.max(8 * px, h * 0.0135), pad = 0.016;
+    const font = (k: number, sp: number) => { g.font = `500 ${fs * k}px "Hanken Grotesk", system-ui, sans-serif`; (g as unknown as { letterSpacing: string }).letterSpacing = `${fs * k * sp}px`; };
+    const dim = this.pal.colors[4];
+    for (const q of this.plates) {
+      const [x0, y0, x1, y1] = q.box;
+      font(1, 0.14); g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = dim; g.globalAlpha = 0.95;
+      if (q.kind === 'vu') {
+        // printed on the face, as on a real meter: its name, and the scale
+        g.fillStyle = this.pal.dark ? '#171310' : '#2a2724'; g.globalAlpha = 0.9;
+        g.fillText(VU_NAMES[q.i], X(x0 + pad), Y(y1 - pad));
+        const hx = (x1 - x0) / 2, hy = (y1 - y0) / 2, S = Math.min(hx * 0.72, hy * 0.88), Rs = S * 1.62 + hy * 0.1, range = Math.asin(Math.min(0.9, S * 1.06 / Rs)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - hy * 0.5 - S * 0.72;
+        const k = Math.min(1, S * h * 0.105 / fs);
+        if (S * h * 0.105 > 6.5 * px) { font(k, 0); g.textAlign = 'center'; g.textBaseline = 'middle'; ['20', '10', '5', '0', '3'].forEach((t, j) => { const a = range * [-1, -0.6, -0.2, 0.42, 1][j]; g.fillStyle = j > 2 ? '#8f2a18' : this.pal.dark ? '#171310' : '#2a2724'; g.fillText(t, X(cx + Math.sin(a) * (Rs - S * 0.12)), Y(cy + Math.cos(a) * (Rs - S * 0.12))); }); }
+        continue;
       }
-    };
-    if (layout === 0 && A < 1) {
-      const sz = (A - 0.1) / 2.1;
-      g.fillText('SPECTRUM', X(0.05), Y(0.92) - 10);
-      freq(0.05, A - 0.05, 0.76);
-      g.fillText('LAST SECONDS', X(0.05), Y(0.7) - 10);
-      g.textAlign = 'center';
-      g.fillText('LOW', X(A * 0.5 - sz * 0.54), Y(0.42 - sz * 0.34) + fs + 10);
-      g.fillText('HIGH', X(A * 0.5 + sz * 0.54), Y(0.42 - sz * 0.34) + fs + 10);
-    } else if (layout === 1 && A < 1) {
-      const sz = (A - 0.1) / 2.1;
-      g.textAlign = 'center';
-      ['LOW', 'LOW MID', 'HIGH MID', 'HIGH'].forEach((t, i) => g.fillText(t, X(A * 0.5 + (i % 2 ? 0.54 : -0.54) * sz), Y((i < 2 ? 0.7 : 0.5) - sz * 0.34) + fs + 12));
-    } else if (layout === 0) {
-      const split = A * 0.62;
-      g.fillText('SPECTRUM', X(m), Y(0.9) - 10);
-      freq(m, split, 0.5);
-      g.fillText('LAST SECONDS', X(m), Y(0.4) - 10);
-      const rx = (split + A - m) * 0.5 + 0.02, rw = A - m - split - 0.06, sz = Math.min(rw * 0.48, 0.24);
-      g.textAlign = 'center';
-      g.fillText('LOW', X(rx - sz * 0.55), Y(0.73 - sz * 0.34) + fs + 10);
-      g.fillText('HIGH', X(rx + sz * 0.55), Y(0.73 - sz * 0.34) + fs + 10);
-      g.fillText('WAVE', X(rx), Y(0.29 - 0.14 * 1.5) + fs + 6);
-    } else if (layout === 1) {
-      const sz = Math.min(A * 0.21, 0.42);
-      g.textAlign = 'center';
-      ['LOW', 'LOW MID', 'HIGH MID', 'HIGH'].forEach((t, i) => g.fillText(t, X(A * 0.5 + (i - 1.5) * sz * 1.08), Y(0.56 - sz * 0.34) + fs + 12));
-    } else if (layout === 3) {
-      g.fillText('SPECTRUM', X(m), Y(0.94) - 8);
-      freq(m, A - m, 0.73);
+      g.fillText({ scope: 'SCOPE', spectrum: 'SPECTRUM', history: 'HISTORY', wave: 'WAVE', vu: '' }[q.kind], X(x0 + pad), Y(y1 - pad));
+      if (q.kind === 'spectrum') {
+        const b = this.inner(q); font(0.9, 0.08); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.globalAlpha = 0.75;
+        const wide = b[2] - b[0] > 0.6;
+        for (const [hz, t] of (wide ? [[50, '50'], [100, '100'], [200, '200'], [500, '500'], [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k']] : [[100, '100'], [1000, '1k'], [10000, '10k']]) as [number, string][]) g.fillText(t, X(b[0] + (b[2] - b[0]) * Math.log(hz / 40) / Math.log(350)), Y(y0 + 0.0125));
+      }
     }
     const gl = this.ctx.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.labels);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   }
   setPalette(p: Palette) { this.pal = p; }
   render(f: Frame, out: Target) {
@@ -307,7 +344,7 @@ class Studio implements ArtworkInstance {
     const a = f.audio;
     const lively = 0.5 + f.shared.lively;
     const layout = Math.round(f.params.layout ?? 0);
-    this.makeLabels(layout);
+    this.layOut(layout, this.px);
     // the scale follows the loudest band of the last seconds, so the curves use their height
     let top = 0;
     for (let k = 0; k < SPEC_N; k++) top = Math.max(top, a.spectrum[k]);
@@ -323,7 +360,7 @@ class Studio implements ArtworkInstance {
     for (let i = 0; i < 4; i++) {
       let v = 0;
       for (let k = ranges[i][0]; k < ranges[i][1]; k++) v += a.spectrum[k];
-      v = Math.min(1.05, (v / (ranges[i][1] - ranges[i][0])) * lively * 1.15);
+      v = Math.min(1.05, (v / (ranges[i][1] - ranges[i][0])) * lively * 0.92 / this.norm);
       for (let s = 0; s < 4; s++) { this.nVel[i] += ((v - this.nPos[i]) * stiff - this.nVel[i] * damp) * dt / 4; this.nPos[i] += this.nVel[i] * dt / 4; }
       this.needles[i] = this.nPos[i];
     }
@@ -348,41 +385,26 @@ class Studio implements ArtworkInstance {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WAVE_N, 1, gl.RED, gl.UNSIGNED_BYTE, this.wrow);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     const c = this.pal.colors.map(lin);
-    const A = f.aspect, m = 0.07;
+    const A = f.aspect;
     this.pBack.use().f('uAspect', A).v3('uBg', c[0]);
     blit(gl, out);
     blendPremul(gl);
-    const quad = (p: Program, x0: number, y0: number, x1: number, y1: number, box: [number, number, number, number]) => {
-      p.use().f('uAspect', A).f('uDark', this.pal.dark ? 1 : 0).f('uRect', x0, y0, x1, y1).f('uBox', ...box)
+    const draw = (p: Program, rect: number[], box: number[], needle = 0) => {
+      p.use().f('uAspect', A).f('uDark', this.pal.dark ? 1 : 0).f('uRect', rect[0], rect[1], rect[2], rect[3]).f('uBox', box[0], box[1], box[2], box[3])
         .v3('uBg', c[0]).v3('uLine', c[1]).v3('uFill', c[2]).v3('uHot', c[3]).v3('uGrid', c[4]);
+      if (p === this.pVu) p.f('uNeedle', needle);
       if (p === this.pSp) p.tex('uHist', this.hist).f('uHead', (this.head + Math.min(1, this.acc / step)) % HIST);
-      if (p === this.pScope) p.tex('uWave', this.wave);
-      if (p !== this.pVu) p.fv('uSpec', this.sm).fv('uPeak', this.pk);
+      if (p === this.pScope || p === this.pWave) p.tex('uWave', this.wave);
+      if (p === this.pScope || p === this.pAn) p.fv('uSpec', this.sm).fv('uPeak', this.pk);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     };
-    const vu = (x: number, y: number, s: number, i: number) => quad(this.pVu, x - s * 0.62, y - s * 0.46, x + s * 0.62, y + s * 0.46, [x, y, s, this.needles[i]]);
-    const scope = (x: number, y: number, r: number) => quad(this.pScope, x - r * 1.55, y - r * 1.55, x + r * 1.55, y + r * 1.55, [x, y, r, 0]);
-    const an = (x0: number, y0: number, x1: number, y1: number) => quad(this.pAn, x0, y0, x1, y1, [x0, y0, x1, y1]);
-    const sp = (x0: number, y0: number, x1: number, y1: number) => quad(this.pSp, x0 - 0.01, y0 - 0.01, x1 + 0.01, y1 + 0.01, [x0, y0, x1, y1]);
-    if (layout === 0 && A < 1) {   // upright: the instruments stand on top of each other
-      const sz = (A - 0.1) / 2.1;
-      an(0.05, 0.76, A - 0.05, 0.92); sp(0.05, 0.53, A - 0.05, 0.7);
-      vu(A * 0.5 - sz * 0.54, 0.42, sz, 0); vu(A * 0.5 + sz * 0.54, 0.42, sz, 3); scope(A * 0.5, 0.18, Math.min(0.1, A * 0.24));
-    } else if (layout === 1 && A < 1) {
-      const sz = (A - 0.1) / 2.1;
-      for (let i = 0; i < 4; i++) vu(A * 0.5 + (i % 2 ? 0.54 : -0.54) * sz, i < 2 ? 0.7 : 0.5, sz, i);
-      an(0.05, 0.2, A - 0.05, 0.34);
-    } else if (layout === 0) {
-      const split = A * 0.62, rx = (split + A - m) * 0.5 + 0.02, sz = Math.min((A - m - split - 0.06) * 0.48, 0.24);
-      an(m, 0.5, split, 0.9); sp(m, 0.1, split, 0.4);
-      vu(rx - sz * 0.55, 0.73, sz, 0); vu(rx + sz * 0.55, 0.73, sz, 3); scope(rx, 0.29, 0.14);
-    } else if (layout === 1) {
-      const sz = Math.min(A * 0.21, 0.42);
-      for (let i = 0; i < 4; i++) vu(A * 0.5 + (i - 1.5) * sz * 1.08, 0.56, sz, i);
-      an(A * 0.5 - sz * 2.1, 0.12, A * 0.5 + sz * 2.1, 0.28);
-    } else if (layout === 2) scope(A * 0.5, 0.5, Math.min(0.3, A * 0.37));
-    else { sp(m, 0.08, A - m, 0.7); an(m, 0.73, A - m, 0.94); }
-    this.pLab.use().tex('uLabels', this.labels).v3('uLine', c[1]).v3('uGrid', c[4]);
+    for (const q of this.plates) {
+      if (q.kind === 'vu') { draw(this.pVu, q.box, q.box, this.needles[q.i]); continue; }
+      draw(this.pPlate, q.box, q.box);
+      const b = this.inner(q);
+      draw(q.kind === 'scope' ? this.pScope : q.kind === 'spectrum' ? this.pAn : q.kind === 'history' ? this.pSp : this.pWave, b, b);
+    }
+    this.pLab.use().tex('uLabels', this.labels);
     gl.bindFramebuffer(gl.FRAMEBUFFER, out.fbo);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     blendOff(gl);
@@ -402,11 +424,11 @@ export const studio: ArtworkDef = {
   roles: ['Background', 'Line', 'Fill', 'Hot', 'Grid'],
   tint: 1,
   controls: [
-    { id: 'layout', label: 'Layout', hint: 'Which instruments fill the screen', min: 0, max: 3, step: 1, default: 0, hidden: true, format: (v) => ['Console', 'Meter bridge', 'Scope', 'Waterfall'][Math.round(v)] ?? '' },
+    { id: 'layout', label: 'Layout', hint: 'Which instruments fill the screen', min: 0, max: 4, step: 1, default: 0, hidden: true, format: (v) => ['Console', 'Meter bridge', 'Scope', 'Waterfall', 'Rack'][Math.round(v)] ?? '' },
     { id: 'level', label: 'Level', hint: 'How high the curves reach', min: 0, max: 1, step: 0.01, default: 0.5 },
     { id: 'hold', label: 'Peak hold', hint: 'How long the fine peak line stays up', min: 0, max: 1, step: 0.01, default: 0.5 },
-    { id: 'weight', label: 'Needle weight', hint: 'Light needles jump, heavy ones swing slowly', min: 0, max: 1, step: 0.01, default: 0.45, when: (p) => (p.layout ?? 0) < 1.5 },
-    { id: 'history', label: 'History', hint: 'How many seconds the spectrogram shows', min: 4, max: 30, step: 1, default: 8, format: (v) => Math.round(v) + ' s', when: (p) => p.layout !== 1 && p.layout !== 2 },
+    { id: 'weight', label: 'Needle weight', hint: 'Light needles jump, heavy ones swing slowly', min: 0, max: 1, step: 0.01, default: 0.45, when: (p) => Math.round(p.layout ?? 0) !== 3 },
+    { id: 'history', label: 'History', hint: 'How many seconds the spectrogram shows', min: 4, max: 30, step: 1, default: 8, format: (v) => Math.round(v) + ' s', when: (p) => Math.round(p.layout ?? 0) !== 1 },
   ],
   finish: { grain: 0.03, bloom: 0.05, vignette: 0.1, lift: [0.002, 0.002, 0.002], gain: [1, 1, 1], gamma: 1, saturation: 1 },
   ambientFps: 30,
@@ -416,6 +438,7 @@ export const studio: ArtworkDef = {
     { name: 'Meter bridge', params: { layout: 1 }, palette: 'walnut' },
     { name: 'Scope', params: { layout: 2 }, palette: 'console' },
     { name: 'Waterfall', params: { layout: 3 }, palette: 'magma' },
+    { name: 'Rack', params: { layout: 4 }, palette: 'walnut' },
     { name: 'Ice console', params: { layout: 0 }, palette: 'ice' },
     { name: 'Paper meters', params: { layout: 1 }, palette: 'paper' },
   ],
