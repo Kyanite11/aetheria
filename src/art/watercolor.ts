@@ -65,7 +65,7 @@ class Watercolor implements ArtworkInstance {
       this.hills.update(h, f.dt, (0.8 + 2.4 * f.shared.lively) * f.motion);
       this.hills.ridges.forEach((r, i) => { r.pig = mixPots(this.ridge[i].pig, pots); });
       const of = (i: number) => i < 0 ? this.heaven : this.ridge[i];
-      this.hills.draw({ A, px: 1 / out.h, time: f.time * f.motion, wet: true, ink: 1, done: (i) => clamp((clock - of(i).at) / 2.2), left: (i) => Math.pow(1 - gone(of(i).item), 1.5), sky: pots[2], glow: pots[0], skyInk: 0.95, skyFrom: 0.42, skySeed: this.heaven.seed });
+      this.hills.draw({ A, px: 1 / out.h, time: f.time * f.motion, wet: true, ink: 1, done: (i) => clamp((clock - of(i).at) / (i < 0 ? 5 : 2.2)), left: (i) => Math.pow(1 - gone(of(i).item), 1.5), sky: pots[2], glow: pots[0], skyInk: 0.95, skyFrom: 0.42, skySeed: this.heaven.seed });
     }
     s.marks(A);
     s.show(out, { paper: c[0], dark: false, A, gran: 0.20 + 0.75 * (f.params.granulation ?? 0.5), bleed: 1.4 * water, wash: 0 });
@@ -83,7 +83,7 @@ class Watercolor implements ArtworkInstance {
       return;
     }
     this.t += dt * (0.55 + 0.9 * this.hear.energy);
-    this.clock = Math.min(p.end + 3, this.clock + dt * 0.85 * music);
+    this.clock = Math.min(p.end + 5, this.clock + dt * 0.85 * music);
     let leaving = 0, dead = false;
     const seen = new Set<Item>();
     for (const m of p.marks) if (m.item) seen.add(m.item);
@@ -103,7 +103,7 @@ class Watercolor implements ArtworkInstance {
   }
   /** The first version of the sheet is done. From here on its things leave one after another. */
   private fill() {
-    this.full = true; this.clock = this.p.end + 3;
+    this.full = true; this.clock = this.p.end + 5;
     const order = this.places.map((_, i) => i).sort(() => this.p.rng.next() - 0.5);
     order.forEach((i, n) => { const q = this.places[i]; q.due = this.t + 1 + q.life * n / order.length; });
   }
