@@ -53,17 +53,13 @@ Most music visualizers fall into two camps: bar charts, or strobing psychedelia.
 
 ## 5. The story
 
-**The brief was emotional.** Someone lands on it, presses play, and stops breathing for a second. Every frame should be good enough to print. The interface should be so quiet that you only notice its craft when you look for it.
+This is the version on stefantilke.com, in Stefan's voice. Don't go back to a story about classical music, a piano or a failed first version.
 
-**The first version failed.** The plan was ten painterly pieces: ink, feathers, calligraphy, flocks of birds. They made nice stills. Then they met real funk, and nobody could tell they were listening. The music nudged a brush here, a speed there. It was atmosphere with a soundtrack.
+I wanted my own version of those old visualizations, and it took me a while to figure out what makes a good one. You can't tell from a screenshot, so I'd put on a song, watch for a while and see if I could tell what the music was doing. With a lot of the early ones I couldn't, even though they looked pretty. Then I got to Tunnel, where you fly through walls of light that move with the sound, and I wanted all of them to be as good as that one.
 
-**So the project was rethought, in writing** (`RETHINK.md`). The new rule: *a viewer must be able to see the music itself.* Bass, treble, loudness and beats have to appear as form. At the same time, the cheap trick was banned for good: the whole frame never pulses or flashes with the beat. The music had to act inside the picture, like weather.
+So I went back to every artwork again and again with all kinds of songs, fine-tuning the color, the detail and the way it moves. A lot of them got rebuilt, and some got thrown out.
 
-**That tension shaped everything after it.** In Horizon, the spectrum is the mountain range and its light runs down the grid toward you. In Fluid's Waterfall, every band pours its own dye. In Hallway, each lit panel is a frozen moment of sound. In Cymatics, sand gathers into the pattern the pitch rings, and lies still when the music stops.
-
-**Then came curation.** More than fifty pieces were built and nine were retired or folded into others, including most of the original ten. Pieces that were liked were pushed further; pieces that were merely fine were rebuilt or cut. The gallery was reordered around what people should see first.
-
-**The last stretch was polish.** A stair-stepped edge on a ferrofluid pool. Dots in a settings panel that were not perfectly round. Paintings that kept moving after the music paused. None of these would stop someone using it. All of them would stop someone believing in it.
+With that many artworks and settings, the interface was a challenge too. I wanted you to find something you like in a few seconds and then have the whole screen for it, so you can preview anything by hovering over it, and the panels go away when you want to just watch.
 
 ## 6. The hard parts
 
