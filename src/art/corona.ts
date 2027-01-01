@@ -6,7 +6,7 @@
 //
 // One pass over the frame; the light's journey outward is read from Trail.
 
-import { PRELUDE, blit, type Program, type Target } from '../gl/core';
+import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { SPEC_N } from '../audio/features';
 import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
@@ -17,8 +17,7 @@ const FRAG = PRELUDE + TRAIL_GLSL + `
 uniform float uAspect, uTime, uR, uPx, uReach, uTail;
 uniform int uStyle;
 uniform float uSpec[${SPEC_N}];
-uniform vec4 uProm[${MAXP}];     // angle, height now, width, brightness
-uniform vec2 uProm2[${MAXP}];    // how far it has let go of the limb, seed
+uniform sampler2D uFire;
 uniform vec3 uBg, uCorona, uRose, uSky;
 float spec(float x) {
   float fx = clamp(x, 0.0, 1.0) * ${(SPEC_N - 1).toFixed(1)};
@@ -120,6 +119,21 @@ void main() {
     light += mix(uCorona, vec3(1.0), 0.35) * exp(-x * x * 0.8) * (1.5 + 0.9 * h.y * h.y) + mix(uCorona, uRose, 0.5) * exp(-d / (w * 3.2)) * (0.4 + 0.7 * h.y * h.y);
   }
 
+  light += textureLod(uFire, vUv, 0.0).rgb;
+  float disc = smoothstep(uR + uPx * 0.8, uR - uPx * 0.8, r);
+  vec3 c = mix(col + light, uBg * 0.6, disc);
+  fragColor = vec4(c / (1.0 + max(c - 0.75, 0.0) * 0.9), 1.0);
+}`;
+
+const FIRE = PRELUDE + `
+uniform float uAspect, uTime, uR;
+uniform vec4 uProm[${MAXP}];     // angle, height now, width, brightness
+uniform vec2 uProm2[${MAXP}];    // how far it has let go of the limb, seed
+uniform vec3 uCorona, uRose;
+void main() {
+  vec2 p = vec2(vUv.x * uAspect, vUv.y) - vec2(uAspect * 0.5, 0.5);
+  float d = max(length(p) - uR, 0.0);
+  vec3 light = vec3(0.0);
   // prominences: rose fire thrown up at the limb. A loop rooted at both feet, frayed by the heat, with
   // strands blown out of it; once it lets go, the feet fade and the crown drifts off
   float ang = atan(p.y, p.x);
@@ -142,9 +156,7 @@ void main() {
     float heat = 0.35 + 1.1 * vnoise(vec2(da * 110.0 + P.x * 50.0, d * 90.0 - uTime * 1.2));
     light += mix(uRose, uCorona, 0.22 * exp(-t1 * t1) * big) * loop * P.w * mix(heat, 0.55 + 0.45 * heat, big);
   }
-  float disc = smoothstep(uR + uPx * 0.8, uR - uPx * 0.8, r);
-  vec3 c = mix(col + light, uBg * 0.6, disc);
-  fragColor = vec4(c / (1.0 + max(c - 0.75, 0.0) * 0.9), 1.0);
+  fragColor = vec4(light, 1.0);
 }`;
 
 const palettes: Palette[] = [
@@ -158,7 +170,7 @@ const palettes: Palette[] = [
 ];
 
 class Corona implements ArtworkInstance {
-  private p: Program;
+  private p: Program; private pFire: Program; private fire: Target | null = null;
   private hear = new Hear(0.3, 0.26);
   private trail: Trail;
   private sm = new Float32Array(SPEC_N);
@@ -168,10 +180,10 @@ class Corona implements ArtworkInstance {
   private wait = 0;
   private pal = palettes[0];
   constructor(private ctx: ArtContext) {
-    this.p = ctx.program('corona', FRAG);
+    this.p = ctx.program('corona', FRAG); this.pFire = ctx.program('corona.fire', FIRE);
     this.trail = new Trail(ctx.gl, 512);
   }
-  resize() {}
+  resize(w: number, h: number) { const a = Math.ceil(w * 0.6), b = Math.ceil(h * 0.6); if (this.fire?.w === a && this.fire.h === b) return; this.fire?.dispose(); this.fire = new Target(this.ctx.gl, a, b, this.ctx.caps.floatRT); }
   setPalette(p: Palette) { this.pal = p; }
   render(f: Frame, out: Target) {
     const h = this.hear, lively = 0.4 + f.shared.lively * 1.2, trail = f.params.trail ?? 0.5, style = Math.round(f.params.style ?? 0);
@@ -212,14 +224,17 @@ class Corona implements ArtworkInstance {
       this.prom2.set([go * go * (3 - 2 * go), l.seed], i * 2);
     });
     const c = this.pal.colors.map(lin);
-    this.p.use().f('uAspect', f.aspect).f('uTime', f.time).f('uPx', 1 / out.h).f('uR', (0.11 + 0.06 * (f.params.size ?? 0.5)) * Math.min(1, 0.55 + 0.45 * f.aspect))
+    const R = (0.11 + 0.06 * (f.params.size ?? 0.5)) * Math.min(1, 0.55 + 0.45 * f.aspect);
+    this.pFire.use().f('uAspect', f.aspect).f('uTime', f.time).f('uR', R).v4('uProm', this.prom).v2('uProm2', this.prom2).v3('uCorona', c[1]).v3('uRose', c[2]);
+    blit(this.ctx.gl, this.fire!);
+    this.p.use().f('uAspect', f.aspect).f('uTime', f.time).f('uPx', 1 / out.h).f('uR', R).tex('uFire', this.fire!.tex)
       .f('uReach', (0.7 + 0.5 * lively) * (0.75 + 0.5 * trail)).f('uTail', 6.6 - 4.4 * trail).i('uStyle', style)
-      .fv('uSpec', this.sm).v4('uProm', this.prom).v2('uProm2', this.prom2)
+      .fv('uSpec', this.sm)
       .v3('uBg', c[0]).v3('uCorona', c[1]).v3('uRose', c[2]).v3('uSky', c[3])
       .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
     blit(this.ctx.gl, out);
   }
-  dispose() { this.trail.dispose(); }
+  dispose() { this.trail.dispose(); this.fire?.dispose(); }
 }
 
 export const corona: ArtworkDef = {

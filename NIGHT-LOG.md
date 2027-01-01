@@ -1,5 +1,14 @@
 # Aetheria — Night log
 
+## Round 21 · Studio, Spectrum, Sumi, Watercolor (2027-01-01), not published yet
+Stefan's voice note: make Studio beautiful and consistent, same idea. Smooth the fountain tops in Light Fall. Blend Marbling's thin lines. Put ground under Night Drive's city. Improve Spectrum and add to it. Corona's red fire a bit bigger and livelier. And Sumi and Watercolor never satisfied, so see what's possible. The koi pond stays.
+- **Studio:** every instrument sits on one grid with the same margin and gap. Layouts Console, Meter bridge, Scope, Waterfall and the new Rack.
+- **Spectrum:** Glass, Dots, Mirror, Radial, Skyline, Columns, Ring, Arcs, Silk, Spiral, Halftone. The 3D ones are real rounded solids with reflections and multisampling. In Skyline the front row stands still and the past slides out behind it.
+- **Sumi:** Mountains in mist, Bamboo grove, Ensō, Plum branch, Reeds and moon, Old pine, Chalk on slate. The old one stacked unrelated motifs on a blurry low-resolution ink simulation. Ridges follow the spectrum slowly, leaves and reeds spring on their note, and the ensō's bristles are the bands that were sounding when the brush passed.
+- **Watercolor:** Cherry branch, Wisteria, Poppy meadow, Iris, Evening hills, Plum blossom. The old one was nearly empty after 14 seconds.
+- **Learned:** pigment is added up as absorbance in a float target, and only the last pass turns it into color on paper, so overlaps darken like paint. Hundreds of petals are one draw call. Splitting petals from the other dabs, and the sky from the hills, took the builds from 340 to 390 ms down to 65 to 230.
+- **Checked:** wide and upright, Bach and a pop song, a painting washing out and the next one starting, paused music, gallery thumbnails, build. Not tested: a phone you can hold, Safari, a weak laptop.
+
 ## Round 17 · All the artworks (2026-12-30 and 31), not published yet
 Stefan went through every artwork and asked for a version to look at before anything goes online.
 - **New:** Jellyfish, Comb Jelly and Sea Sparkle (the new group Living Light), Silk, Attractor, Sunflower, Crystals, Soap Film, Fractal, Lava Lamp, Marbling, Lanterns (in place of Rain), Turntable.

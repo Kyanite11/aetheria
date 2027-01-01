@@ -20,7 +20,7 @@ People once thought light traveled through something called the aether, which fi
 | **Timeline** | 29 November to 2 December 2026, in 14+ review rounds |
 | **Stack** | Raw WebGL2, Web Audio, TypeScript, Vite. No runtime dependencies: no Three.js, no React |
 | **Size** | About 18,900 lines of TypeScript and shader code; 171 KB of JavaScript gzipped |
-| **Content** | 55 artworks in 9 groups, 319 named variants, 321 curated palettes, 347 visible controls |
+| **Content** | 55 artworks in 9 groups, 326 named variants, 323 curated palettes, 347 visible controls |
 | **Privacy** | No account, no backend, no tracking. Sound is analyzed on the device and never recorded or uploaded |
 
 ## 3. Who it is for

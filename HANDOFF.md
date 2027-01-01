@@ -41,11 +41,11 @@ Ask the user before adding any dependency. Run it with `npm run dev`; build with
   - `NIGHT-LOG.md`: a detailed log for each round.
   - `BRIEF.md`: the original brief.
 
-## Status: live (round 19)
+## Status: live (round 20 is online, round 21 is not yet)
 The user considers Aetheria finished for the portfolio. Favour fixes over features. `CASE-STUDY.md` holds the portfolio and résumé material. Before relying on it in public, test phones, Safari and a low-end laptop (not done).
 
-## Current state (end of round 17)
-- There are **55 active artworks** in nine groups (319 variants, 321 palettes, 347 visible controls):
+## Current state (end of round 21)
+- There are **55 active artworks** in nine groups (326 variants, 323 palettes, 347 visible controls):
   - Flow 8: fluid, paint, silk, lightfall, kaleido, attractor, cymatics, embers
   - Living Light 3: medusa, comb, sparkle
   - Line 11: harmonics, loom, currents, wisp, strings, slipstream, wave, ridges, contours, mesh, scope
@@ -57,7 +57,7 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
   - Meters 3: spectrum, vinyl, studio
 - Ids that differ from their file: `mesh` is meshgrid.ts, `ridges` is waterfall.ts. Names that differ from their id: Jellyfish `medusa`, Soap Film `iris`, Sunflower `phyllo`, Fractal `julia`, Turntable `vinyl`, Voyage `deco`.
 - Retired: bloom, wash, calligraphy, codex, murmuration, harmonograph, corridor, terrain, feathers, mandala (code kept), rain (file removed, replaced by lanterns).
-- **New shared code:** `lib/hear.ts` (peaks and struck notes per pitch, and `Trail`, their last seconds as a texture), `lib/print.ts` (posters), `lib/vectorwire.ts` and `lib/orbwires.ts` (crisp lines), `lib/echo.ts`, `lib/solid.ts` (3D), `lib/jelly.ts`, `lib/nightgl.ts`, `lib/product.ts` (Turntable).
+- **New shared code:** `lib/brushwork.ts` (brush strokes, petals, paper, and how a painting starts and ends) and `lib/hills.ts` for Sumi and Watercolor, `lib/hear.ts` (peaks and struck notes per pitch, and `Trail`, their last seconds as a texture), `lib/print.ts` (posters), `lib/vectorwire.ts` and `lib/orbwires.ts` (crisp lines), `lib/echo.ts`, `lib/solid.ts` (3D), `lib/jelly.ts`, `lib/nightgl.ts`, `lib/product.ts` (Turntable).
 - **Round 14b** (details in NIGHT-LOG):
   - New demo music.
   - Evolve rules: continuous sliders and camera evolve; option controls are opt-in and dissolve via `Stage.holdAndFade()`. No panel shift.
@@ -174,13 +174,21 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
   - `full(name)` saves one full-resolution frame to `.snaps/`; `strip(...)` saves a contact sheet
 
 ## Open next steps (details in WISHLIST.md)
-1. Test on phones, Safari and a low-end laptop.
-2. Optional later: one more painterly piece, only if it can be really good.
+1. Stefan looks at round 21, then the copy on stefantilke.com gets refreshed.
+2. Test on phones, Safari and a low-end laptop.
+3. Optional later: one more painterly piece, only if it can be really good.
 
 ## Latest session
-- **2026-12-31, late night · Claude Code (Opus 5.6) · Round 20: Singularity is back to the look Stefan likes.** Rounds 18 and 19 replaced it, when Stefan only wanted it "a bit more reactive to the music". The version from `50e29d5` is restored: smooth disk, one clean ring, quiet sky. Only the light in the disk changed: bass rolls outward as a soft band, and notes orbit as brighter arcs that show on the dark side too. **Don't redesign it again.** The light bending is an approximation, so never write that it uses a physicist's equations. Checked in headless Chrome on an RTX 4090 with a funk-like song and Bach, all four variants. Not tested: a real iPhone, Safari, a low-end laptop. Next: Stefan looks at it.
+- **2027-01-01 · Claude Code (Opus 5.6) · Round 21: Studio, Spectrum, Sumi and Watercolor are new, and four artworks are fixed.** Not on stefantilke.com yet, Stefan looks first. Details in NIGHT-LOG.md.
+  - Sumi and Watercolor share a new paint engine, `src/art/lib/brushwork.ts`, and hills in `src/art/lib/hills.ts`. Nothing is simulated: a painting is a list of strokes and petals in order, drawn again every frame, so what is painted can still bend and open with its note. One composed subject per sheet. It takes about 15 seconds to paint, stays a minute, washes away, and the next one is composed anew. `sumi/motifs.ts` and `lib/brush.ts` are gone (git has them).
+  - Studio sits on one grid (`plan()` in `studio.ts`), five layouts. Spectrum has eleven styles, four of them new 3D or round ones with solid geometry.
+  - Corona's fire is its own half-size pass, bigger and tied to pitch. Light Fall's arches never cross, Marbling's hairlines close, Night Drive's far city stands on land.
+  - Measured on an RTX 4090 at 1920x1080: 0.4 to 2.5 ms of GPU time. New shaders build in 10 to 230 ms, Corona's main one in about 400 (was 655). Not tested: a real iPhone, Safari, a low-end laptop.
+  - Next: Stefan's notes, then refresh the copy on stefantilke.com (see `stefantilke-site/HANDOFF.md`).
 
 ## History
+- **2026-12-31, late night · Claude Code (Opus 5.6) · Round 20: Singularity is back to the look Stefan likes.** Rounds 18 and 19 replaced it, when Stefan only wanted it "a bit more reactive to the music". The version from `50e29d5` is restored: smooth disk, one clean ring, quiet sky. Only the light in the disk changed: bass rolls outward as a soft band, and notes orbit as brighter arcs that show on the dark side too. **Don't redesign it again.** The light bending is an approximation, so never write that it uses a physicist's equations. Checked in headless Chrome on an RTX 4090 with a funk-like song and Bach, all four variants. Not tested: a real iPhone, Safari, a low-end laptop. Next: Stefan looks at it.
+
 - **2026-12-31, night · Claude Code (Opus 5.6) · Round 19: Singularity bends light for real, and Impression is painted by the music.** Singularity's threads are gone, because they covered the lensing. It uses the exact light equation for a black hole now, so the disk arches wide over and under it, and the music is in the light that gets bent: one lane of gas per pitch, bass as a bulge that runs around the disk, notes as stars behind the hole. Impression's floating dashes are gone. Every note is a gesture of the brush (`src/art/lib/pulled.ts`): strokes are pulled along their length, stay on the canvas and get painted over. On the pond a note paints a water lily. Nocturne keeps its look, but its dashes are pulled too and dry out in bristles. "How I got here" on stefantilke.com is about the design problem now (CASE-STUDY.md, section 5). Not tested: a real iPhone, Safari, a low-end laptop. Next: the clips of Singularity, Impression and Nocturne in the case study show older versions. Record them again if Stefan says yes.
 
 <!-- Next agent: replace the line above with your own entry (date · tool/model · what you did · what's next), and push the previous one into the history below. -->

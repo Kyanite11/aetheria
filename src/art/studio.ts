@@ -419,7 +419,7 @@ export const studio: ArtworkDef = {
   id: 'studio',
   name: 'Studio',
   collection: 'Meters',
-  blurb: 'The instruments of a mixing room, made beautiful: an analyzer, a spectrogram, analog VU meters with real needles, and a phosphor scope.',
+  blurb: 'The instruments you\'d find in a mixing room, all showing the same song: VU meters with swinging needles, a scope, an analyzer and a history of the last few seconds.',
   palettes,
   roles: ['Background', 'Line', 'Fill', 'Hot', 'Grid'],
   tint: 1,
