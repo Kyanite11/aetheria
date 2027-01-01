@@ -810,3 +810,13 @@ pixel-accurate AA), `Instances` (instanced quads), `PenArt` (persistent sheet
 - **Demo songs:** the one that plays has a slim timeline between its title and the time. Click, drag, or use the arrow keys. Tested on the built copy at 1440 and 390 px.
   Picking a song still closes the list, so the timeline is there when you open it again.
 - The recordings on stefantilke.com are new. How they're filmed: `tools/capture/aetheria` in the site's repo.
+
+## Round 18: four artworks that show the music (2026-12-31)
+Stefan: with Singularity it was "hard to even tell what's going on when music is playing", Nocturne was hard to read too, and Rings looked plain next to the others. Keep the scenes, keep the concept.
+- **Singularity:** 72 threads per half around the hole, bass at the top, treble at the bottom, mirrored. Length is loudness, and a struck note shoots outward. Bass rolls through the disk.
+  Two tries didn't work: lifting the surface of the disk looked ragged, and plumes in 3D were a blur.
+- **Nocturne and Impression:** `lib/lightstrokes.ts` draws thousands of extra dashes over the finished painting every frame. They follow the same brush directions, and only the music makes them
+  visible. Nocturne: every star is a pitch and sends out rings of dashes, and so do the moon and the big swirl. Impression: the sun's reflection gets wider with the music and rolls toward you, and in River Poplars
+  every tree is a pitch that lights from the foot up.
+- **Rings:** lines instead of a texture (the strips from `lib/lightlines.ts`, its own shaders). The planet's axis stands on the ring plane now, its belts slide past each other, and planet and rings shade each other.
+- `.snaps/beat.mjs` (not in git) plays a song, makes a contact sheet and measures how much the brightness jumps from frame to frame. The biggest jump stays around 1 of 255, so nothing flashes.

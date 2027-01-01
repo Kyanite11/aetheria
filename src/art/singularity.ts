@@ -3,7 +3,9 @@
 // sphere so the incandescent accretion disk arches both over and under the
 // pitch-black event horizon, with relativistic Doppler beaming, turbulent
 // spectrum-sculpted plasma rings, tidal star stream, and optional polar jets.
-// A struck note is a bright arc that starts at the front of the disk, at the radius
+// The music stands around the edge of the hole as fine threads of light: bass at the top, treble at the bottom,
+// the same on both sides, each as long as its pitch is loud, and struck notes shoot outward along them. A drum
+// or bass note also rolls outward through the disk as a bright ring. A struck note is a bright arc that starts at the front of the disk, at the radius
 // of its pitch (bass inside, treble outside), and orbits the hole while it fades.
 
 import { PRELUDE, blit, type Program, type Target } from '../gl/core';
@@ -17,6 +19,32 @@ uniform float uKick, uEnergy, uLively, uJet, uFeast;
 uniform vec3 uSpace, uHot, uWarm, uOuter, uStarCol;
 
 float spec(float x) { return 0.5 * (trail(x, 0.02).x + trail(x, 0.12).x); }
+
+// The low end, rolling outward from the hole: about 1.2 seconds from the inner edge to the rim
+float wave(float u) {
+  float w = 0.0, ago = u * 1.2;
+  for (int i = 0; i < 3 + uZero_; i++) { float t = ago + 0.035 * float(i); w += max(trail(0.05, t).y, max(trail(0.13, t).y, 0.8 * trail(0.22, t).y)); }
+  return w / 3.0;
+}
+
+// The threads around the hole. q: position in the picture, 1 = the hole's edge
+vec3 threads(vec2 q, float px) {
+  float R = length(q), h = R - 1.02;
+  if (h < 0.0 || h > 1.6) return vec3(0.0);
+  float turn = atan(q.x, q.y) - 0.42 * h;                       // the spin drags them along
+  turn = mod(turn + 3.14159265, 6.2831853) - 3.14159265;
+  float N = 72.0, x = abs(turn) / 3.14159265 * N, id = floor(x), at = (id + 0.5) / N;
+  float pitch = 0.03 + 0.80 * at;
+  vec2 now = trailRound(pitch, 0.03), gone = trailRound(pitch, 0.03 + h * 0.75);
+  float loud = clamp((0.75 * now.x + 0.35 * now.y) * uLively, 0.0, 1.15);
+  float reach = 0.02 + 0.95 * loud * (0.82 + 0.18 * sin(id * 2.4));
+  float d = abs(fract(x) - 0.5) / N * 3.14159265 * R, w = max(0.0052 + 0.004 * h, px * 0.8);
+  float line = exp(-d * d / (w * w)) * min(1.0, 0.0052 / w * 1.6);
+  float body = smoothstep(reach, reach * 0.25, h);
+  float light = line * (body * (0.22 + 0.75 * loud) + 1.5 * gone.y * uLively * exp(-h * 1.9)) + 0.10 * body * loud;
+  light *= smoothstep(0.0, 0.05, h);
+  return mix(mix(uHot, uWarm, smoothstep(0.02, 0.45, h)), mix(uOuter, uWarm, 0.35) * 1.3, smoothstep(0.35, 1.1, h)) * light;
+}
 
 // Smooth azimuthal disk plasma density & spectrum modulation
 vec3 sampleDisk(vec3 p, float r, float kick) {
@@ -44,7 +72,7 @@ vec3 sampleDisk(vec3 p, float r, float kick) {
   float from = mod(ang - 1.5707963 + 6.2831853, 6.2831853), ago = from * pow(max(r, 1.0), 0.85) * 0.34;
   float hn = 0.4 * trail(0.03 + 0.95 * u, ago).y + 0.35 * trail(0.03 + 0.95 * u, ago + 0.05).y + 0.25 * trail(0.03 + 0.95 * u, ago + 0.11).y;
   float arc = hn * hn * exp(-ago * 0.55) * smoothstep(0.0, 0.2, from) * uLively;
-  float dens = radialEnv * (0.28 + 1.35 * filaments) * (0.46 + 0.85 * sv * (0.5 + 0.5 * sv) * uLively + 0.1 * kick * (1.0 - u) + 2.4 * arc);
+  float dens = radialEnv * (0.28 + 1.35 * filaments) * (0.36 + 0.8 * sv * sv * uLively + 0.8 * wave(u) * uLively + 3.0 * arc);
 
   // Relativistic Doppler beaming: approaching side (p.x < 0) glows hotter & brighter, receding side reddens
   float doppler = clamp(-p.x / max(r, 0.5), -1.0, 1.0);
@@ -137,7 +165,7 @@ void main() {
           float grain = 0.6 + 0.8 * vnoise(vec2(dr * 2.2 + 7.0, a * 1.6 - uTime * 0.7)) * (0.5 + 0.5 * vnoise(vec2(dr * 5.0, a * 3.0 - uTime * 1.1)) * 1.6);
           float note = 0.5 * trail(0.15, k * 1.7).y + 0.5 * trail(0.45, k * 1.7).y;
           float light = exp(-q) * smoothstep(-0.25, 0.02, a) * smoothstep(1.0, 0.55, k);
-          acc += mix(uStarCol, uHot, smoothstep(0.0, 0.7, k)) * light * grain * (0.42 + 1.1 * note * uLively) * h * 1.9 * uFeast;
+          acc += mix(uStarCol, uHot, smoothstep(0.0, 0.7, k)) * light * grain * (0.30 + 2.0 * note * uLively) * h * 1.9 * uFeast;
         }
       }
     }
@@ -157,7 +185,7 @@ void main() {
           vec2 o = p.xz - c; float t0 = -dot(o, v.xz) / (sp * sp), dm = length(o + v.xz * t0);
           float part = 0.5 * (tanh(clamp((h - t0) * sp / w * 1.2, -9.0, 9.0)) - tanh(clamp(-t0 * sp / w * 1.2, -9.0, 9.0)));
           vec3 cj = j == 0 ? mix(uHot, vec3(1.0), 0.4) : mix(uWarm, uOuter, j == 1 ? 0.45 : 0.1);
-          acc += cj * exp(-dm * dm / (w * w)) * part * amp * fallOff * (0.55 + 1.3 * puls * uLively) * min(1.0 / sp, 1.6) * uJet;
+          acc += cj * exp(-dm * dm / (w * w)) * part * amp * fallOff * (0.38 + 2.0 * puls * uLively) * min(1.0 / sp, 1.6) * uJet;
         }
       }
     }
@@ -186,6 +214,10 @@ void main() {
   // Razor-sharp glowing Einstein photon ring hugging the Schwarzschild shadow edge
   float photonRing = exp(-abs(minR - 1.48) * 18.0) * (captured ? 0.25 : 1.0);
   acc += mix(uHot, vec3(1.0, 0.97, 0.9), 0.55) * photonRing * (0.45 + 0.55 * uEnergy + 0.35 * uKick);
+
+  // the hole's edge in the picture: rays that pass closer than 2.2 are caught
+  float edge = 1.45 * 2.2 / sqrt(max(dist * dist - 4.84, 1.0));
+  if (!captured) acc += threads(uv / edge, fwidth(uv.y) / edge);
 
   col += acc;
   // Filmic shoulder rolloff so the incandescent photon ring & Doppler limb glow photographically
@@ -249,7 +281,7 @@ export const singularity: ArtworkDef = {
   id: 'singularity',
   name: 'Singularity',
   collection: 'Cosmos',
-  blurb: 'A black hole bending the light of its own glowing disk and, if you like, tearing a star apart. Every note is a bright arc orbiting in the disk, low ones close to the hole, high ones far out.',
+  blurb: 'A black hole bending the light of its own glowing disk and, if you like, tearing a star apart. Every note shoots out around its edge in fine threads of light, low ones at the top, high ones at the bottom, and the bass rolls through the disk.',
   palettes,
   roles: ['Space', 'Inner core', 'Accretion', 'Outer veil', 'Companion star'],
   tint: 2,

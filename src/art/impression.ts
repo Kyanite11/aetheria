@@ -4,10 +4,15 @@
 // 3: Twilight Haystacks (golden dusk hills & sculptural stacks).
 // Broad underpainting and fine directional impasto strokes continuously repaint
 // the canvas as the music moves the light, ripples, and breeze.
+// On top of the paint lies a second set of dashes that only the music lights (lib/lightstrokes): low notes on the
+// left, high ones on the right. They appear in the distance and roll toward you over the water or the field, and
+// among the poplars every tree is a pitch, lit from its foot upward.
 
 import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { blendAlpha, blendOff } from './lib/gfx';
+import { Hear, Trail } from './lib/hear';
+import { lightFrag, lightVert } from './lib/lightstrokes';
 import { Rng, noise1 } from '../lib/rng';
 import { env } from '../audio/features';
 
@@ -187,6 +192,65 @@ float flowAngle(vec2 p) {
 }
 `;
 
+// what the music lights (see lib/lightstrokes)
+const LIGHT = `
+float low(float ago) { return max(heard(0.05, ago), max(heard(0.12, ago), 0.9 * heard(0.2, ago))); }
+float tune(float ago) { return max(heard(0.3, ago), max(heard(0.38, ago), max(heard(0.46, ago), heard(0.55, ago)))); }
+// Water: dn runs from the far edge (0) to the near one (1), and so does the sound. The light on it grows as wide
+// as the music was loud, the low end to the left of it and the melody to the right, and single notes glint beside it
+vec4 water(inout vec2 p, vec2 rnd, float id, float dn, float mid) {
+  float ago = 0.02 + pow(dn, 0.75) * 2.2;
+  big = 0.75 + 0.75 * dn; slim = 1.3;
+  if (mod(id, 5.0) < 3.0) {
+    float side = mod(id, 2.0) < 1.0 ? -1.0 : 1.0, v = side < 0.0 ? low(ago) : tune(ago);
+    float wide = (0.05 + 0.12 * dn) + (0.24 + 0.30 * dn) * v, off = lh(vec2(id, rnd.x * 31.0));
+    p.x = mid + side * off * wide;
+    return vec4(mix(uC4, uC5, 0.25 + 0.7 * rnd.x), smoothstep(0.12, 0.6, v) * (1.0 - 0.55 * off * off));
+  }
+  float v = heard(0.04 + 0.86 * p.x / uAspect, ago);
+  return vec4(mix(uC4, uC5, 0.6 + 0.4 * rnd.x), smoothstep(0.3, 0.8, v) * 0.85);
+}
+vec4 light(inout vec2 p, float id, vec2 rnd) {
+  float at = 0.04 + 0.86 * p.x / uAspect;
+  if (uScene == 1) {
+    float hz = 0.52; vec2 sun = vec2(uSunX, hz + 0.15 + 0.02 * sin(uTime * 0.08));
+    if (p.y > hz) {
+      // the low end glows outward from the sun
+      float d = length(p - sun);
+      if (d < 0.07 || d > 0.42 || p.y < hz + 0.05) return vec4(0.0);
+      float b = max(heard(0.05, d * 2.6), max(heard(0.12, d * 2.6), heard(0.2, d * 2.6)));
+      return vec4(mix(uC5, uC1, 0.35), b * 0.34 * (1.0 - smoothstep(0.1, 0.42, d)));
+    }
+    return water(p, rnd, id, (hz - p.y) / hz, sun.x);
+  }
+  if (uScene == 2) {
+    // every tree is a pitch, and its light climbs from the bank to the top (and down into the river)
+    float hz = 0.36, below = step(p.y, hz), py = below > 0.5 ? hz + (hz - p.y) * 1.15 : p.y, up = (py - hz) / 0.58;
+    if (up < 0.03 || up > 0.97) return vec4(0.0);
+    float sway = sin(uTime * 0.25 + p.x * 2.0) * 0.015 * max(0.0, py - hz);
+    float tc = floor((p.x + uWorld.x * 0.6 + sway) * 5.2), seed = h1(tc * 13.7);
+    float leafW = (0.24 + 0.14 * seed) * smoothstep(hz + 0.02, hz + 0.2, py) * (0.75 + 0.35 * sin(py * 18.0 + seed * 10.0)) + 0.03;
+    p.x = (tc + 0.5 + (seed - 0.5) * 0.28 + (lh(vec2(id, rnd.x * 17.0)) - 0.5) * 1.3 * leafW) / 5.2 - uWorld.x * 0.6 - sway;
+    float q = clamp(0.05 + 0.84 * p.x / uAspect, 0.03, 0.92), ago = up * 0.9;
+    float v = max(heard(q, ago), max(heard(q - 0.045, ago), heard(q + 0.045, ago)));
+    big = 1.15;
+    return vec4(mix(uC3 * vec3(1.5, 1.4, 1.0), mix(uC5, uC4, 0.4), rnd.y > 0.5 ? 0.75 : 0.25), smoothstep(0.05, 0.6, v) * (1.0 - 0.35 * up) * (below > 0.5 ? 0.6 : 1.0));
+  }
+  if (uScene == 3) {
+    if (p.y > 0.41) return vec4(0.0);
+    for (int i = 0; i < 2 + uZero_; i++) {
+      vec2 q = (p - (i == 0 ? vec2(uAspect * 0.38, 0.28) : vec2(uAspect * 0.68, 0.35))) / (i == 0 ? 1.0 : 0.72);
+      if (abs(q.x) < 0.21 && q.y > -0.03 && q.y < 0.33) return vec4(0.0);
+    }
+    float dn = (0.41 - p.y) / 0.41; big = 0.8 + 0.7 * dn;
+    return vec4(mix(uC5, uC4, rnd.y), smoothstep(0.15, 0.75, heard(at, 0.02 + dn * 2.0)) * (0.9 - 0.3 * dn));
+  }
+  // the pond: between the lily pads, in the color of the sky
+  vec4 c = water(p, rnd, id, 1.0 - p.y, uSunX);
+  if (padField(p) > 0.635) return vec4(0.0);
+  return vec4(mix(uC1, uC5, 0.2 + 0.7 * rnd.x), c.a * 0.85);
+}`;
+
 const VERT = `#version 300 es
 precision highp float;
 uniform float uSeed, uSize, uAlpha;
@@ -269,6 +333,9 @@ class Impression implements ArtworkInstance {
   private acc!: Target;
   private pStroke: Program;
   private pShow: Program;
+  private pLight: Program;
+  private hear = new Hear(0.3, 0.3);
+  private trail: Trail;
   private vao: WebGLVertexArrayObject;
   private w = 0; private h = 0;
   private pal = palettes[0];
@@ -287,6 +354,8 @@ class Impression implements ArtworkInstance {
   constructor(private ctx: ArtContext) {
     this.pStroke = ctx.program('impression.stroke', FRAG, VERT);
     this.pShow = ctx.program('impression.show', SHOW);
+    this.pLight = ctx.program('impression.light', lightFrag(FRAG), lightVert(SCENE, LIGHT));
+    this.trail = new Trail(ctx.gl, 256);
     this.vao = ctx.gl.createVertexArray()!;
   }
   resize(w: number, h: number) {
@@ -384,8 +453,22 @@ class Impression implements ArtworkInstance {
     blendOff(gl);
     this.pShow.use().tex('uAcc', this.acc.tex);
     blit(gl, out);
+    // the light the music throws on the paint
+    this.hear.update(f);
+    this.trail.push(this.hear, f.dt);
+    const c = this.pal.colors.map(lin);
+    blendAlpha(gl);
+    this.pLight.use().f('uSize', 0.0165 * ss).f('uAlpha', 0.9).f('uAspect', f.aspect).f('uClock', this.time).f('uLively', lively)
+      .i('uScene', sceneId).f('uTime', this.time).f('uWarm', this.warm).f('uWorld', this.world[0], this.world[1])
+      .v3('uC0', c[0]).v3('uC1', c[1]).v3('uC2', c[2]).v3('uC3', c[3]).v3('uC4', c[4]).v3('uC5', c[5] ?? c[1])
+      .v4('uRip', new Float32Array(this.rip)).f('uGlint', this.glint).f('uSunX', this.sunX).f('uBright', this.bright)
+      .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
+    gl.bindVertexArray(this.vao);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, Math.round(4200 * Math.min(1.8, 0.36 / (ss * ss))));
+    gl.bindVertexArray(null);
+    blendOff(gl);
   }
-  dispose() { this.acc?.dispose(); this.ctx.gl.deleteVertexArray(this.vao); }
+  dispose() { this.trail.dispose(); this.acc?.dispose(); this.ctx.gl.deleteVertexArray(this.vao); }
 }
 
 export const impression: ArtworkDef = {

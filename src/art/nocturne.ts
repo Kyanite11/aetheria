@@ -10,12 +10,18 @@
 // the sky star by star. A kick feeds the moon's halo; loudness turns the
 // vortex and quickens the painter; brightness warms the night.
 //
+// On top of the paint lies a second set of dashes that only the music lights (lib/lightstrokes). A struck note
+// leaves its star as a ring of bright dashes, a bass note leaves the moon and the vortex, and below, the windows,
+// the lamps in the river and the rows of the field each follow their own pitch.
+//
 // Scenes (variants change the composition): Village with a cypress, River
 // with lights trembling in the water, Wheatfield under a great moon.
 
 import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { blendAlpha, blendOff } from './lib/gfx';
+import { Hear, Trail } from './lib/hear';
+import { lightFrag, lightVert } from './lib/lightstrokes';
 import { Rng } from '../lib/rng';
 import { env, SPEC_N } from '../audio/features';
 
@@ -168,6 +174,58 @@ float flowAngle(vec2 p) {
 }
 `;
 
+// what the music lights (see lib/lightstrokes)
+const LIGHT = `
+vec4 light(inout vec2 p, float id, vec2 rnd) {
+  float hz;
+  int who = int(mod(id, 20.0));
+  if (who < 12) {
+    // around a star, or around the moon: rings that leave it when its pitch is struck
+    int i = who < ${STARS} ? who : ${STARS};
+    bool moon = i == ${STARS};
+    vec2 home = moon ? uMoon.xy : uStar[i].xy;
+    float far = moon ? 0.24 : 0.17, d = far * sqrt(rnd.x) + 0.012, an = rnd.y * 6.2832;
+    p = home + vec2(cos(an), sin(an)) * d;
+    if (p.y < horizon(p.x) + 0.01 || cypressAll(p) > -0.1) return vec4(0.0);
+    float ago = d * 4.6, v = 0.0;
+    if (moon) v = max(heard(0.05, ago), max(heard(0.12, ago), heard(0.2, ago)));
+    else { float at = (float(i) + 0.5) / ${STARS}.0 * 0.88; v = max(heard(at, ago), max(heard(at - 0.035, ago), heard(at + 0.035, ago))); }
+    vec3 c = mix(mix(uC2, vec3(1.0, 0.97, 0.85), 0.35), mix(uC2, uC1, 0.68), smoothstep(0.0, far, d));
+    return vec4(c, smoothstep(0.1, 0.8, v) * (1.0 - 0.75 * smoothstep(0.2 * far, far, d)));
+  }
+  hz = horizon(p.x);
+  if (cypressAll(p) > -0.1) return vec4(0.0);
+  if (p.y > hz + 0.01) {
+    // the currents: the low end rolls out from the vortex along the sky
+    vec2 v = vec2(uAspect * (uScene == 2 ? 0.55 : 0.47), 0.72);
+    float d = length(p - v), ago = d * 2.1;
+    float b = max(heard(0.05, ago), max(heard(0.12, ago), heard(0.2, ago)));
+    return vec4(mix(uC1, uC2, 0.22) * 1.15, smoothstep(0.12, 0.85, b) * 0.6 * smoothstep(0.95, 0.15, d));
+  }
+  float at = 0.04 + 0.86 * p.x / uAspect;
+  if (isWater(p) > 0.5) {
+    // the lamps: every reflection is a pitch, and its light runs down the water
+    float i = floor(rnd.x * 7.0), dn = rnd.y; dn *= dn;
+    float lx = uAspect * (0.12 + 0.13 * i) + 0.02 * sin(i * 7.0);
+    p = vec2(lx + (fract(rnd.x * 7.0) - 0.5) * (0.02 + 0.10 * dn), hz - 0.015 - dn * (hz - 0.13));
+    if (isWater(p) < 0.5) return vec4(0.0);
+    float q = 0.07 + 0.125 * i, v = max(heard(q, dn * 1.1), max(heard(q - 0.045, dn * 1.1), heard(q + 0.045, dn * 1.1)));
+    return vec4(mix(uC4, uC2, 0.45), v * (1.0 - 0.45 * dn));
+  }
+  if (uScene == 1) return vec4(0.0);
+  float hill2 = hz - 0.06 - 0.03 * sin(p.x * 4.0 + 2.0);
+  if (uScene == 0 && rnd.y > 0.30 && p.x > uAspect * 0.18 && p.x < uAspect * 0.68) {
+    // the windows: bass on the left of the village, treble on the right
+    p.y = hill2 - 0.055 + 0.075 * fract(rnd.y * 13.0);
+    return vec4(mix(uC4, uC2, 0.5), heard((p.x / uAspect - 0.18) / 0.5 * 0.85 + 0.03, 0.02) * step(0.45, lh(vec2(id, 8.8))));
+  }
+  float top = uScene == 2 ? hz - 0.02 : hill2 - 0.08;
+  if (p.y > top) return vec4(0.0);
+  // the field: pitches side by side, and what was just played moves down the rows toward you
+  float dn = (top - p.y) / top;
+  return vec4(mix(uC4, uC2, 0.55), heard(at, dn * 1.5) * 0.62 * (1.0 - 0.6 * dn));
+}`;
+
 const VERT = `#version 300 es
 precision highp float;
 uniform highp int uZero_;
@@ -243,6 +301,9 @@ class Nocturne implements ArtworkInstance {
   private acc!: Target;
   private pStroke: Program;
   private pShow: Program;
+  private pLight: Program;
+  private hear = new Hear(0.3, 0.3);
+  private trail: Trail;
   private vao: WebGLVertexArrayObject;
   private w = 0; private h = 0;
   private pal = palettes[0];
@@ -260,6 +321,8 @@ class Nocturne implements ArtworkInstance {
   constructor(private ctx: ArtContext) {
     this.pStroke = ctx.program('nocturne.stroke', FRAG, VERT);
     this.pShow = ctx.program('nocturne.show', SHOW);
+    this.pLight = ctx.program('nocturne.light', lightFrag(FRAG), lightVert(SCENE, LIGHT));
+    this.trail = new Trail(ctx.gl, 256);
     this.vao = ctx.gl.createVertexArray()!;
   }
   resize(w: number, h: number) {
@@ -372,15 +435,29 @@ class Nocturne implements ArtworkInstance {
     blendOff(gl);
     this.pShow.use().tex('uAcc', this.acc.tex);
     blit(gl, out);
+    // the light the music throws on the paint
+    this.hear.update(f);
+    this.trail.push(this.hear, f.dt);
+    const c = this.pal.colors.map(lin), m = this.moonPos(scene, A);
+    blendAlpha(gl);
+    this.pLight.use().f('uSize', 0.0135 * ss).f('uAlpha', 0.92).f('uAspect', A).f('uClock', this.time).f('uLively', lively)
+      .i('uScene', scene).f('uTime', this.time).f('uSwirl', this.swirl).f('uWarm', this.warm)
+      .v3('uC0', c[0]).v3('uC1', c[1]).v3('uC2', c[2]).v3('uC3', c[3]).v3('uC4', c[4]).v3('uC5', c[5])
+      .v4('uStar', this.stars).f('uMoon', m[0], m[1], scene === 2 ? 0.055 : 0.04, 0.004 + 0.01 * this.moonHalo)
+      .tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head);
+    gl.bindVertexArray(this.vao);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, Math.round(5200 * Math.min(1.8, 0.36 / (ss * ss))));
+    gl.bindVertexArray(null);
+    blendOff(gl);
   }
-  dispose() { this.acc?.dispose(); this.ctx.gl.deleteVertexArray(this.vao); }
+  dispose() { this.trail.dispose(); this.acc?.dispose(); this.ctx.gl.deleteVertexArray(this.vao); }
 }
 
 export const nocturne: ArtworkDef = {
   id: 'nocturne',
   name: 'Nocturne',
   collection: 'Painterly',
-  blurb: 'A swirling night painted in thick dashes. Each star belongs to a band: its halo widens and is repainted while that band plays.',
+  blurb: 'A swirling night painted in thick dashes. Each star has its own pitch, and when it’s played, rings of light spread from it. The bass comes from the moon, and the lights below follow the song too.',
   palettes,
   roles: ['Night sky', 'Currents', 'Starlight', 'Earth & cypress', 'Lamplight', 'Green accent'],
   tint: 2,
