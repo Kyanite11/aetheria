@@ -53,17 +53,17 @@ Most music visualizers fall into two camps: bar charts, or strobing psychedelia.
 
 ## 5. The story
 
-This is the version on stefantilke.com. It's about the design problem and what Stefan decided. Never write that Stefan asked for something or gave notes, and don't go back to classical music, a piano or funny problems with single artworks.
+This is the version on stefantilke.com. It carries on from the intro there, in the same voice. Stefan loves that intro, so never change it, and read it before touching this. Never write that Stefan asked for something or gave notes, and don't go back to classical music, a piano or funny problems with single artworks.
 
-**Designing a visualizer you want to leave on.**
+**Making a visualizer you can leave on.**
 
-The big design question was how an artwork should react to a song. If the whole picture pulses with the beat, it gets tiring pretty fast, and if it just drifts along, it doesn't feel connected to the music at all. So in Aetheria the music moves what's inside the picture. Low and high notes have their own places, loud parts make things grow and speed up, and you can follow the song just by watching.
+The fun of those old visualizations is that you can see the music. They also flash a lot, and I wanted something you could leave on all evening. So in Aetheria the screen never pulses with the beat. The music moves the things in the picture, and the low notes and the high notes each have their own part of it, so you can follow a song just by watching.
 
-It also had to work with any kind of music, and for an oil painting as well as a black hole. That meant designing the reaction separately for each artwork, around whatever is in the scene, and testing it with everything from solo piano to loud guitars. If you couldn't tell what the music was doing, I redesigned it or cut it.
+I didn't want to stick to one style either, because a song with loud guitars needs something different from a quiet piano piece. That's how oil paintings, black holes and jellyfish ended up in the same app. Each one reacts in its own way, and I tried them with all kinds of music. If I couldn't tell what the music was doing, I redesigned it or cut it.
 
-The interface floats on top of all that, so it has to be readable over a black sky and over cream paper. The panels are frosted glass and pick up their color from the artwork behind them, and everything fades out when you stop moving the mouse.
+The interface sits on top of all of them, from a black sky to cream paper, so the panels are frosted glass and take on the colors of whatever's behind them. When you stop moving the mouse, they fade out.
 
-I designed and built it with Claude Code and Gemini, directly in WebGL and without a graphics library. The ink and smoke come from a fluid simulation, and the black hole bends light with the same equations physicists use, live in your browser. The code is on GitHub if you want to see how it works.
+I built it with Claude Code and Gemini, and everything is drawn live in your browser. The ink and smoke are a fluid simulation, and the black hole bends light with the same equations physicists use, which is a bit much for a music app, but it looks great. The code is on GitHub if you want to see how it works.
 
 ## 6. The hard parts
 
