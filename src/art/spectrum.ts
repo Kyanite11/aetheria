@@ -354,6 +354,7 @@ class Spectrum implements ArtworkInstance {
   private past: Float32Array[] = []; private head = 0; private histAcc = 0;
   private rows: Float32Array[] = []; private rowAcc = 0;
   private yaw = 0; private turn = 0;
+  private calm = new Float32Array(SPEC_N); private calmPast = Array.from({ length: HIST }, () => new Float32Array(SPEC_N));   // for Ring
   private w64 = new Float32Array(64);
   private v = new Float32Array(SPEC_N); private pk = new Float32Array(SPEC_N); private hold = new Float32Array(SPEC_N);
   private vs = new Float32Array(SPEC_N); private bars = new Float32Array(64); private caps = new Float32Array(64);
@@ -392,8 +393,10 @@ class Spectrum implements ArtworkInstance {
     this.norm = Math.max(mx, this.norm * Math.exp(-f.realDt / 6), 0.25);
     const g = 0.94 / this.norm;
     for (let k = 0; k < SPEC_N; k++) this.vs[k] = Math.min(1, this.v[k] * g);
+    // rising softly and taking its time to fall, each band leaning on its neighbors
+    for (let k = 0; k < SPEC_N; k++) this.calm[k] = env(this.calm[k], (this.vs[Math.max(0, k - 1)] + 2 * this.vs[k] + this.vs[Math.min(SPEC_N - 1, k + 1)]) / 4, f.realDt, 0.07, 0.34);
     for (this.histAcc += f.dt; this.histAcc > HIST_STEP; this.histAcc -= HIST_STEP) {
-      this.head = (this.head + 1) % HIST; this.past[this.head].set(this.vs);
+      this.head = (this.head + 1) % HIST; this.past[this.head].set(this.vs); this.calmPast[this.head].set(this.calm);
       gl.bindTexture(gl.TEXTURE_2D, this.hist);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, this.head, SPEC_N, 1, gl.RED, gl.FLOAT, this.past[this.head]);
     }
@@ -434,10 +437,10 @@ class Spectrum implements ArtworkInstance {
       to[i] = Math.min(1, v * g);
     }
   }
-  /** A level from the last seconds, smooth in time. */
+  /** A level from the last seconds, smooth in time. The newest sample is already `histAcc` old, so that comes off. */
   private ago(u: number, sec: number) {
-    const k = Math.min(SPEC_N - 2, u * (SPEC_N - 4)), i = Math.floor(k), t = k - i, r = Math.min(HIST - 2, sec / HIST_STEP + this.histAcc / HIST_STEP), j = Math.floor(r), q = r - j;
-    const a = this.past[(this.head - j + HIST) % HIST], b = this.past[(this.head - j - 1 + HIST) % HIST];
+    const k = Math.min(SPEC_N - 2, u * (SPEC_N - 4)), i = Math.floor(k), t = k - i, r = Math.min(HIST - 2, sec / HIST_STEP + 1 - this.histAcc / HIST_STEP), j = Math.floor(r), q = r - j;
+    const a = this.calmPast[(this.head - j + HIST) % HIST], b = this.calmPast[(this.head - j - 1 + HIST) % HIST];
     return (a[i] * (1 - t) + a[i + 1] * t) * (1 - q) + (b[i] * (1 - t) + b[i + 1] * t) * q;
   }
 
@@ -473,7 +476,7 @@ class Spectrum implements ArtworkInstance {
       for (let i = 0; i < RINGS; i++) {
         const R = 1.15 + i * 0.40, per = Math.round(m * (0.62 + 0.38 * i / (RINGS - 1))) & ~1, hw = Math.PI * R / per * 0.74;
         for (let j = 0; j < per; j++) {
-          const a = ((j + 0.5) / per) * Math.PI * 2, u = 1 - Math.abs(2 * ((j + 0.5) / per) - 1), v = this.ago(u, i * 0.11), t = a + this.turn * 1.5;
+          const a = ((j + 0.5) / per) * Math.PI * 2, u = 1 - Math.abs(2 * ((j + 0.5) / per) - 1), v = this.ago(u, i * 0.17), t = a + this.turn * 1.5;
           put(Math.sin(t) * R, Math.cos(t) * R, t, 0.05 + (1.35 - 0.08 * i) * Math.pow(v, 1.6), hw, 0.145, u, 1 - 0.07 * i);
         }
       }

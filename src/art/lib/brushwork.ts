@@ -21,7 +21,10 @@ export function pigment(color: string, paper: string, dark = false): RGB {
   const c = lin(color), p = lin(paper);
   return [0, 1, 2].map((i) => -Math.log(clamp(dark ? (1 - c[i]) / (1 - p[i]) : c[i] / p[i], 0.012, 1))) as RGB;
 }
-export const blendPig = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+/** Mix two pigments, or two recipes (see `Painting.basis`). */
+export const blendPig = <T extends number[]>(a: T, b: T, t: number): T => a.map((v, i) => v + (b[i] - v) * t) as T;
+/** A recipe: how much of each pot goes into the color. Mixed at the last moment, so a painting can change its palette. */
+export const mixPots = (w: number[], pots: RGB[]): RGB => { const o: RGB = [0, 0, 0]; for (let i = 0; i < w.length; i++) for (let k = 0; k < 3; k++) o[k] += w[i] * pots[i][k]; return o; };
 
 const SEG = 26;
 const STROKE_V = `#version 300 es
@@ -213,43 +216,55 @@ export const LEAF = 0, BLADE = 1, CANE = 2, WOOD = 3, LINE = 4, STEM = 5;
 export const PETAL = 0, WASH = 1, SEAL = 2, DROP = 3, MOON = 4;
 
 interface Mark {
-  dab: boolean; p: number[]; w: number; kind: number; ink: number; dry: number; seed: number; pig: RGB; root: RGB; wet: number; u0: number; u1: number; thin: number;
-  at: number; dur: number; g: number;
+  dab: boolean; p: number[]; w: number; kind: number; ink: number; dry: number; seed: number; pig: number[]; root: number[]; wet: number; u0: number; u1: number; thin: number;
+  at: number; dur: number; g: Part | null; item: Item | null;
 }
+/** Something that was painted in one go and can leave on its own: `fade` goes from 0 to 1 while water takes it. */
+export interface Item { fade: number; owner: Item | null }
+export const gone = (i: Item | null): number => i ? Math.max(i.fade, gone(i.owner)) : 0;
 /** A part that moves as one. `bend` leans from its root like a stem; otherwise it turns around its root. */
-interface Part { x: number; y: number; len: number; bend: boolean; pitch: number; sway: number; kick: number; parent: number; grow: number; ang: number; vel: number; open: number; was: number }
+export interface Part { x: number; y: number; len: number; bend: boolean; pitch: number; sway: number; kick: number; parent: Part | null; grow: number; flower: boolean; ang: number; vel: number; open: number; was: number; now: number; item: Item | null }
 
 export class Painting {
   marks: Mark[] = [];
   parts: Part[] = [];
   /** Brush time, in seconds: how long the whole painting takes at an easy pace. */
   end = 0;
-  private g = -1;
+  /** When set, colors are recipes over these pots. */
+  basis: RGB[] | null = null;
+  /** Size of every part marked as a flower. */
+  size = 1;
+  private g: Part | null = null; private it: Item | null = null;
   constructor(public rng: Rng, public A: number) {}
   /** Everything painted inside `fn` belongs to this part. */
-  part(o: Partial<Part> & { x: number; y: number }, fn: () => void) {
-    const keep = this.g;
-    this.parts.push({ len: 0.3, bend: false, pitch: this.rng.next(), sway: 0.03, kick: 0.5, grow: 0, parent: keep, ang: 0, vel: 0, open: 0, was: 0, ...o });
-    this.g = this.parts.length - 1; fn(); this.g = keep;
+  part(o: Partial<Part> & { x: number; y: number }, fn: (p: Part) => void) {
+    const keep = this.g, p: Part = { len: 0.3, bend: false, pitch: this.rng.next(), sway: 0.03, kick: 0.5, grow: 0, flower: false, parent: keep, ang: 0, vel: 0, open: 0, was: 0, now: 0, item: this.it, ...o };
+    this.parts.push(p); this.inside(p, () => fn(p));
   }
+  /** Paint something more onto a part that is already there. */
+  inside(p: Part, fn: () => void) { const keep = this.g; this.g = p; fn(); this.g = keep; }
+  /** Everything painted inside `fn` can fade on its own, and goes when its owner goes. */
+  item(fn: () => void, owner: Item | null = null) { const keep = this.it, i: Item = { fade: 0, owner }; this.it = i; fn(); this.it = keep; return i; }
+  /** Forget what has faded completely. */
+  prune() { this.marks = this.marks.filter((m) => gone(m.item) < 1); this.parts = this.parts.filter((p) => gone(p.item) < 1); }
   /** A stroke through four points. `cost` is how long the brush waits before the next mark. */
-  stroke(p: number[], w: number, kind: number, pig: RGB, o: { ink?: number; dry?: number; wet?: number; dur?: number; cost?: number; u0?: number; u1?: number } = {}) {
+  stroke(p: number[], w: number, kind: number, pig: number[], o: { ink?: number; dry?: number; wet?: number; dur?: number; cost?: number; u0?: number; u1?: number } = {}) {
     const len = Math.hypot(p[6] - p[0], p[7] - p[1]), dur = o.dur ?? 0.12 + len * 1.1;
-    this.marks.push({ dab: false, p, w, kind, ink: o.ink ?? 1, dry: o.dry ?? 0.15, seed: this.rng.next(), pig, root: pig, wet: o.wet ?? 0.4, u0: o.u0 ?? 0, u1: o.u1 ?? 1, thin: 1, at: this.end, dur, g: this.g });
+    this.marks.push({ dab: false, p, w, kind, ink: o.ink ?? 1, dry: o.dry ?? 0.15, seed: this.rng.next(), pig, root: pig, wet: o.wet ?? 0.4, u0: o.u0 ?? 0, u1: o.u1 ?? 1, thin: 1, at: this.end, dur, g: this.g, item: this.it });
     this.end += o.cost ?? dur * 0.55;
   }
-  dab(x: number, y: number, r: number, turn: number, kind: number, pig: RGB, o: { ink?: number; wet?: number; root?: RGB; thin?: number; dur?: number; cost?: number } = {}) {
+  dab(x: number, y: number, r: number, turn: number, kind: number, pig: number[], o: { ink?: number; wet?: number; root?: number[]; thin?: number; dur?: number; cost?: number } = {}) {
     const dur = o.dur ?? 0.35;
-    this.marks.push({ dab: true, p: [x, y, turn], w: r, kind, ink: o.ink ?? 1, dry: 0, seed: this.rng.next(), pig, root: o.root ?? pig, wet: o.wet ?? 0.5, u0: 0, u1: 1, thin: o.thin ?? 1, at: this.end, dur, g: this.g });
+    this.marks.push({ dab: true, p: [x, y, turn], w: r, kind, ink: o.ink ?? 1, dry: 0, seed: this.rng.next(), pig, root: o.root ?? pig, wet: o.wet ?? 0.5, u0: 0, u1: 1, thin: o.thin ?? 1, at: this.end, dur, g: this.g, item: this.it });
     this.end += o.cost ?? 0.05;
   }
   /** A stroke from a to b that bows sideways by `bow` of its length. */
-  arc(x0: number, y0: number, x1: number, y1: number, bow: number, w: number, kind: number, pig: RGB, o: Parameters<Painting['stroke']>[4] = {}) {
+  arc(x0: number, y0: number, x1: number, y1: number, bow: number, w: number, kind: number, pig: number[], o: Parameters<Painting['stroke']>[4] = {}) {
     const dx = x1 - x0, dy = y1 - y0, nx = -dy * bow, ny = dx * bow;
     this.stroke([x0, y0, x0 + dx * 0.33 + nx, y0 + dy * 0.33 + ny, x0 + dx * 0.67 + nx, y0 + dy * 0.67 + ny, x1, y1], w, kind, pig, o);
   }
   /** Old wood: a run of short strokes that changes its mind at every knot. Returns the points it passed, with the direction there. */
-  wood(x: number, y: number, dir: number, len: number, w: number, pig: RGB, o: { steps?: number; kink?: number; lift?: number; ink?: number; dry?: number; wet?: number } = {}) {
+  wood(x: number, y: number, dir: number, len: number, w: number, pig: number[], o: { steps?: number; kink?: number; lift?: number; ink?: number; dry?: number; wet?: number } = {}) {
     const n = o.steps ?? 4, pts: [number, number, number][] = [[x, y, dir]];
     let px = x, py = y, a = dir;
     for (let i = 0; i < n; i++) {
@@ -271,16 +286,16 @@ export class Painting {
       g.vel += (-38 * g.ang - 3.4 * g.vel) * dt; g.ang += g.vel * dt;
       g.open += ((hit > g.open ? hit : 0) - g.open) * (1 - Math.exp(-dt / (hit > g.open ? 0.05 : 0.5)));
       // wind comes through as slow waves, so neighbors lean after one another
-      (g as Part & { now: number }).now = g.ang + g.sway * gust * f.motion * (Math.sin(t * 0.9 - g.x * 3.1) + 0.5 * Math.sin(t * 1.7 - g.x * 6.3 + g.pitch * 4));
+      g.now = g.ang + g.sway * gust * f.motion * (Math.sin(t * 0.9 - g.x * 3.1) + 0.5 * Math.sin(t * 1.7 - g.x * 6.3 + g.pitch * 4));
     }
   }
-  private shift(i: number, x: number, y: number): [number, number, number, number] {
+  private shift(g: Part | null, x: number, y: number): [number, number, number, number] {
     let turn = 0, size = 1;
-    while (i >= 0) {
-      const g = this.parts[i] as Part & { now: number }, a = g.now || 0, dx = x - g.x, dy = y - g.y;
+    while (g) {
+      const a: number = g.now, dx = x - g.x, dy = y - g.y;
       if (g.bend) { const d = Math.hypot(dx, dy), k = a * Math.min(2, d / g.len); x = g.x + dx * Math.cos(k) - dy * Math.sin(k); y = g.y + dx * Math.sin(k) + dy * Math.cos(k); turn += k; }
-      else { const s = 1 + g.grow * g.open; x = g.x + (dx * Math.cos(a) - dy * Math.sin(a)) * s; y = g.y + (dx * Math.sin(a) + dy * Math.cos(a)) * s; turn += a; size *= s; }
-      i = g.parent;
+      else { const s = (1 + g.grow * g.open) * (g.flower ? this.size : 1); x = g.x + (dx * Math.cos(a) - dy * Math.sin(a)) * s; y = g.y + (dx * Math.sin(a) + dy * Math.cos(a)) * s; turn += a; size *= s; }
+      g = g.parent;
     }
     return [x, y, turn, size];
   }
@@ -290,17 +305,21 @@ export class Painting {
     for (const m of this.marks) {
       const g = Math.min(1, (clock - m.at) / m.dur);
       if (g <= 0) break;
-      const fresh = m.g >= 0 ? 1 + 0.25 * this.parts[m.g].open : 1;
+      // leaving: mark by mark, each one paler and a little wider, as if water had run into it
+      const f = gone(m.item), out = f > 0 ? clamp(f * 1.7 - 0.7 * m.seed) : 0;
+      if (out >= 1) continue;
+      const fresh = (m.g ? 1 + 0.25 * m.g.open : 1) * (1 - out) * (1 - out), b = this.basis, c = b ? mixPots(m.pig, b) : m.pig;
       if (m.dab) {
         const to = m.kind === PETAL ? petals : dabs;
         if (to.n >= to.max) continue;
         const [x, y, a, s] = this.shift(m.g, m.p[0], m.p[1]);
-        to.data.set([x, y, m.w * s, m.p[2] + a, m.kind, m.ink * ink * fresh, m.seed, 1 - (1 - g) * (1 - g), m.pig[0], m.pig[1], m.pig[2], Math.min(1, m.wet * wet), m.root[0], m.root[1], m.root[2], m.thin], to.n++ * 16);
+        const q = b && m.root !== m.pig ? mixPots(m.root, b) : b ? c : m.root;
+        to.data.set([x, y, m.w * s * (1 + 0.14 * out), m.p[2] + a, m.kind, m.ink * ink * fresh, m.seed, 1 - (1 - g) * (1 - g), c[0], c[1], c[2], Math.min(1, m.wet * wet + 0.5 * out), q[0], q[1], q[2], m.thin], to.n++ * 16);
       } else {
         if (strokes.n >= strokes.max) continue;
         const o = strokes.n++ * 20, d = strokes.data;
         for (let k = 0; k < 4; k++) { const q = this.shift(m.g, m.p[k * 2], m.p[k * 2 + 1]); d[o + k * 2] = q[0]; d[o + k * 2 + 1] = q[1]; }
-        d.set([m.w * brush, m.ink * ink * fresh, m.dry, m.seed, g, m.kind, m.u0, m.u1, m.pig[0], m.pig[1], m.pig[2], Math.min(1.5, m.wet * wet)], o + 8);
+        d.set([m.w * brush, m.ink * ink * fresh, m.dry, m.seed, g, m.kind, m.u0, m.u1, c[0], c[1], c[2], Math.min(1.5, m.wet * wet + out)], o + 8);
       }
     }
   }
@@ -314,7 +333,7 @@ export class Sheet {
   private pS: Program; private pD: Program; private pPetal: Program; private pP: Program; private pShow: Program;
   constructor(private ctx: ArtContext, private cold: boolean) {
     const gl = ctx.gl;
-    this.strokes = new Strips(gl, 1400, 5, (SEG + 1) * 2); this.petals = new Strips(gl, 1400, 4, 4); this.dabs = new Strips(gl, 600, 4, 4);
+    this.strokes = new Strips(gl, 1400, 5, (SEG + 1) * 2); this.petals = new Strips(gl, 1900, 4, 4); this.dabs = new Strips(gl, 1000, 4, 4);
     this.pS = ctx.program('brush.stroke', STROKE_F, STROKE_V); this.pD = ctx.program('brush.dab', DAB_F, DAB_V); this.pPetal = ctx.program('brush.petal', PETAL_F, DAB_V);
     this.pP = ctx.program('brush.paper', PAPER_F); this.pShow = ctx.program('brush.show', SHOW_F);
   }

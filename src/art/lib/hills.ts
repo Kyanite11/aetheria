@@ -74,8 +74,13 @@ export class Hills {
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   }
   set(ridges: Ridge[], A: number) {
-    this.ridges = ridges.slice(0, MAX);
-    this.ridges.forEach((r, i) => {
+    this.ridges = [];
+    ridges.slice(0, MAX).forEach((r, i) => this.put(i, r, A));
+  }
+  /** Put a new ridge in this place. */
+  put(i: number, r: Ridge, A: number) {
+    {
+      this.ridges[i] = r;
       for (let j = 0; j < N; j++) {
         const x = (j / (N - 1)) * A, c = (x - r.x) / r.wide, hump = Math.exp(-c * c);
         // ridged noise: sharp at the tops, round in the saddles
@@ -83,8 +88,8 @@ export class Hills {
         for (let o = 0; o < 6; o++) { const v = 1 - Math.abs(2 * noise1(x * f + r.seed * 13 + o * 7, r.seed + o) - 1); n += a * (o < 2 ? v * v : v - 0.5); a *= o < 2 ? 0.5 : 0.42 + 0.16 * r.rough; f *= 2.15; }
         this.base[i * N + j] = r.y - r.amp * 0.35 + r.amp * (0.30 + 0.95 * hump) * (0.25 + n) + r.amp * 0.55 * hump;
       }
-    });
-    this.h.set(this.base);
+    }
+    this.h.set(this.base.subarray(i * N, i * N + N), i * N);
   }
   /** Height of ridge i at x (frame units), and its slope. */
   at(i: number, x: number, A: number) { const j = Math.max(1, Math.min(N - 2, Math.round((x / A) * (N - 1)))), o = i * N + j; return { y: this.base[o], slope: (this.base[o + 1] - this.base[o - 1]) * (N - 1) / (2 * A) }; }
@@ -105,10 +110,10 @@ export class Hills {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, MAX, gl.RED, gl.FLOAT, this.h);
   }
   /** `done(i)` is how far ridge i is painted, 0..1; the sky is -1. */
-  draw(o: { A: number; px: number; time: number; wet: boolean; ink: number; done: (i: number) => number; sky?: RGB; glow?: RGB; skyInk?: number; skyFrom?: number }) {
+  draw(o: { A: number; px: number; time: number; wet: boolean; ink: number; done: (i: number) => number; sky?: RGB; glow?: RGB; skyInk?: number; skyFrom?: number; skySeed?: number; left?: (i: number) => number }) {
     const gl = this.ctx.gl;
-    this.ridges.forEach((r, i) => { this.r.set([r.dens * o.ink, r.fall, r.seed * 9.7, o.done(i)], i * 4); this.pig.set(r.pig, i * 3); });
-    if (o.sky && o.glow) { this.pSky.use().f('uAspect', o.A).v3('uSky', o.sky).v3('uGlow', o.glow).f('uSkyR', (o.skyInk ?? 1) * o.ink, o.skyFrom ?? 0.5, (this.ridges[0]?.seed ?? 0) * 3.1, o.done(-1)); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    this.ridges.forEach((r, i) => { this.r.set([r.dens * o.ink * (o.left?.(i) ?? 1), r.fall, r.seed * 9.7, o.done(i)], i * 4); this.pig.set(r.pig, i * 3); });
+    if (o.sky && o.glow) { this.pSky.use().f('uAspect', o.A).v3('uSky', o.sky).v3('uGlow', o.glow).f('uSkyR', (o.skyInk ?? 1) * o.ink * (o.left?.(-1) ?? 1), o.skyFrom ?? 0.5, o.skySeed ?? 0, o.done(-1)); gl.drawArrays(gl.TRIANGLES, 0, 3); }
     this.p.use().tex('uH', this.tex).f('uAspect', o.A).f('uPx', o.px).f('uWet', o.wet ? 1 : 0).f('uTime', o.time).i('uN', this.ridges.length).v4('uR', this.r).v3('uPig', this.pig);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

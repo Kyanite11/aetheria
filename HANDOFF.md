@@ -184,6 +184,8 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
   - Studio sits on one grid (`plan()` in `studio.ts`), five layouts. Spectrum has eleven styles, four of them new 3D or round ones with solid geometry.
   - Corona's fire is its own half-size pass, bigger and tied to pitch. Light Fall's arches never cross, Marbling's hairlines close, Night Drive's far city stands on land.
   - Measured on an RTX 4090 at 1920x1080: 0.4 to 2.5 ms of GPU time. New shaders build in 10 to 230 ms, Corona's main one in about 400 (was 655). Not tested: a real iPhone, Safari, a low-end laptop.
+  - **Second pass the same day:** Stefan wanted Watercolor to keep painting. It has no finished sheet anymore: every flower, grass clump, branch, hill, tree and wash is a `Place` in `watercolor.ts` with its own life (about 25 to 75 seconds). It fades mark by mark and something new is painted there. Colors are recipes mixed at the last moment (`Painting.basis`), so palettes and the size slider don't restart it. Sumi still washes away as a whole sheet, and Stefan likes that. Spectrum's Ring vibrated because it read its history the wrong way between two samples (`ago()`), and it uses a calmer spectrum now.
+  - Stefan may add more of their own Suno songs to the demo music.
   - Next: Stefan's notes, then refresh the copy on stefantilke.com (see `stefantilke-site/HANDOFF.md`).
 
 ## History
