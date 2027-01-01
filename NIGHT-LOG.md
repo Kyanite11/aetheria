@@ -821,6 +821,11 @@ Stefan: with Singularity it was "hard to even tell what's going on when music is
 - **Rings:** lines instead of a texture (the strips from `lib/lightlines.ts`, its own shaders). The planet's axis stands on the ring plane now, its belts slide past each other, and planet and rings shade each other.
 - `.snaps/beat.mjs` (not in git) plays a song, makes a contact sheet and measures how much the brightness jumps from frame to frame. The biggest jump stays around 1 of 255, so nothing flashes.
 
+## Round 20: Singularity goes back (2026-12-31)
+Stefan on round 19's Singularity: "It looks janky. This was in a good spot before. I just wanted it to be a bit more reactive to the music."
+- Restored from `50e29d5`. The music's light is its own term now (`song` in the shader) and barely follows the beaming, because light added to the bright side is invisible: that side is white already.
+- Lesson: "more reactive" means the same picture with more music in it. Put the old and the new one side by side before publishing.
+
 ## Round 19: bent light and pulled strokes (2026-12-31)
 Stefan on round 18: Rings and Nocturne are good. Singularity looked cool, but the threads made no sense for a black hole and hid the lensing. Impression's effect "doesn't look like it's being painted", worst on the pond.
 - **Singularity:** the old bending was a rough approximation that squeezed the arch into a thin band. Now a = -3/2 h^2 p / r^5 (Schwarzschild, horizon at r = 1), 76 steps (110 with the star stream), 1.85 ms a frame

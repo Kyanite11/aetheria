@@ -63,7 +63,7 @@ Most of the work was watching and listening. I went through the whole gallery ag
 
 With 55 artworks and all their settings, the interface could easily take over. So each artwork starts with just a few sliders, the panels are frosted glass that picks up the colors behind it, and everything fades out when you stop moving the mouse.
 
-I built it with Claude Code and Gemini, without a graphics library, so every artwork is its own piece of code. The black hole bends light with the same equations physicists use, which is a bit much for a music app, but it looks great. The code is on GitHub if you want to see how it works.
+I built it with Claude Code and Gemini, without a graphics library, so every artwork is its own piece of code. The black hole bends the light around it live in your browser, which is a bit much for a music app, but it looks great. The code is on GitHub if you want to see how it works.
 
 ## 6. The hard parts
 
