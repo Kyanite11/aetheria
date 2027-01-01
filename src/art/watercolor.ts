@@ -44,7 +44,7 @@ class Watercolor implements ArtworkInstance {
     art.lay(s, clock, 1, 1, water);
     s.begin();
     if (this.hills.ridges.length) {
-      this.hills.update(h, f.dt, (0.4 + 1.1 * f.shared.lively) * f.motion);
+      this.hills.update(h, f.dt, (0.8 + 2.4 * f.shared.lively) * f.motion);
       this.hills.draw({ A, px: 1 / out.h, time: f.time * f.motion, wet: true, ink: 1, done: (i) => clamp((clock - (i + 1) * 1.3) / 2.2), sky: this.pigs.sky, glow: this.pigs.flower, skyInk: 0.95, skyFrom: 0.42 });
     }
     s.marks(A);
@@ -198,8 +198,8 @@ class Watercolor implements ArtworkInstance {
     row(0.50, 0.12, 0.22, 0.26, 0.62, 0.14, blue, 0.030, 0.8);
     row(0.43, 0.13, -0.24, 0.26, 0.75, 0.13, blendPig(blue, g.leaf, 0.25), 0.032, 0.6);
     row(0.34, 0.11, 0.30, 0.30, 0.72, 0.13, blendPig(blue, g.leaf, 0.6), 0.028);
-    row(0.23, 0.10, -0.28, 0.34, 0.80, 0.14, g.leaf, 0.020);
-    row(0.10, 0.09, 0.34, 0.34, 1.05, 0.16, blendPig(g.leaf, g.wood, 0.3), 0.012);
+    row(0.23, 0.10, -0.28, 0.34, 0.80, 0.14, g.leaf, 0.006);
+    row(0.10, 0.09, 0.34, 0.34, 1.05, 0.16, blendPig(g.leaf, g.wood, 0.3), 0.004);
     this.hills.set(ridges, A);
     p.dab(at(-0.16), 0.70, 0.045 * k, 0, DROP, blendPig(g.flower, g.heart, 0.4), { ink: 0.55, wet: 1, dur: 1.5, cost: 1 });
     p.end = 8.2;

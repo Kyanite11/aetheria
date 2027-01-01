@@ -89,7 +89,8 @@ export class Hills {
   /** Height of ridge i at x (frame units), and its slope. */
   at(i: number, x: number, A: number) { const j = Math.max(1, Math.min(N - 2, Math.round((x / A) * (N - 1)))), o = i * N + j; return { y: this.base[o], slope: (this.base[o + 1] - this.base[o - 1]) * (N - 1) / (2 * A) }; }
   update(hear: Hear, dt: number, live: number) {
-    for (let k = 0; k < 32; k++) { const v = Math.max(hear.spec[k * 2], hear.spec[k * 2 + 1]); this.sm[k] += (v - this.sm[k]) * (1 - Math.exp(-dt / (v > this.sm[k] ? 0.22 : 0.9))); }
+    for (let k = 0; k < 32; k++) { // what sounds, and more so what was just struck
+      const v = 0.55 * Math.max(hear.spec[k * 2], hear.spec[k * 2 + 1]) + 0.95 * Math.max(hear.hit[k * 2], hear.hit[k * 2 + 1]); this.sm[k] += (v - this.sm[k]) * (1 - Math.exp(-dt / (v > this.sm[k] ? 0.14 : 0.75))); }
     const n = this.ridges.length;
     for (let i = 0; i < n; i++) {
       const r = this.ridges[i], lo = (i / n) * 16;

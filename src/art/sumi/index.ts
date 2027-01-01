@@ -83,7 +83,7 @@ class Sumi implements ArtworkInstance {
     art.lay(s, clock, 1, ink, bleed);
     s.begin();
     if (this.hills.ridges.length) {
-      this.hills.update(h, f.dt, (0.4 + 1.1 * f.shared.lively) * f.motion);
+      this.hills.update(h, f.dt, (0.8 + 2.4 * f.shared.lively) * f.motion);
       this.hills.draw({ A, px: 1 / out.h, time: f.time * f.motion, wet: false, ink: ink * (this.pal.dark ? 0.62 : 1), done: (i) => clamp((clock - (this.ridgeAt[i] ?? 0)) / 2.2) });
     }
     if (subject === 2) this.enso(f, A, size, ink, bleed, out);
@@ -138,8 +138,8 @@ class Sumi implements ArtworkInstance {
     row(0.57, 0.16, 0.20, 0.20, 0.13, 0.13, c.wash, 0.030);
     row(0.50, 0.20, -0.20, 0.22, 0.20, 0.12, c.wash, 0.036);
     row(0.40, 0.20, 0.26, 0.20, 0.32, 0.11, c.wash, 0.038);
-    row(0.28, 0.15, -0.30, 0.24, 0.52, 0.10, c.ink, 0.030);
-    row(0.005, 0.27, 0.40, 0.19, 0.95, 0.09, c.ink, 0.014);
+    row(0.28, 0.15, -0.30, 0.24, 0.52, 0.10, c.ink, 0.022);
+    row(0.005, 0.27, 0.40, 0.19, 0.95, 0.09, c.ink, 0.005);
     this.hills.set(ridges, A);
     p.dab(at(-0.04), 0.83, 0.042 * k, 0, DROP, c.red, { ink: 0.75, wet: 0.6, dur: 1.2, cost: 0.9 });
     this.ridgeAt = ridges.map((_, i) => 0.3 + i * 1.5);
