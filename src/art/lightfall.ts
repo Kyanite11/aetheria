@@ -13,7 +13,7 @@ import { Hear, Trail, TRAIL_GLSL } from './lib/hear';
 import { STRAND_VERT_HEAD, Strands } from './lib/strands';
 import { blendAdd, blendOff } from './lib/gfx';
 
-const SEG = 90;
+const SEG = 150;
 const MAX = 128;
 
 const palettes: Palette[] = [
@@ -58,15 +58,13 @@ vec4 place(float t) {
     o.y = 1.05 - 1.12 * t;
     o.z = 0.85 + 1.25 * f; o.w = 0.42 + 0.58 * f;
   } else if (uForm == 2) {
-    // a fountain, arching outward; a thread rises higher while its pitch plays
-    // (the inner threads round off at the top and come down beside themselves; none folds back on its own path)
-    float out1 = (side < 0.0 ? -1.0 : 1.0) * (0.04 + 0.46 * m);
-    float xJ = cx + side * uSpread * uA * 0.16, xL = cx + out1 * uA * 1.18, top = abs(2.0 * t - 1.0);
-    float peak = 0.56 + 0.36 * (1.0 - m * 0.45) + 0.075 * reach;
-    o.x = mix(xJ, xL, pow(max(t, 1e-4), 1.15));
-    o.y = -0.03 + peak * (1.0 - pow(max(top, 1e-4), mix(3.4, 2.0, smoothstep(0.0, 0.55, m))));
+    // a fountain: one arch in many sizes, each inside the next, so no thread ever crosses another.
+    // They rise together as one jet and open at the top.
+    float dir = side < 0.0 ? -1.0 : 1.0, k = mix(0.16, 1.0, m) * (1.0 + 0.07 * reach);
+    o.x = cx + dir * (0.004 + uSpread * uA * 0.05 * (1.0 - m) + k * uA * 0.57 * pow(max(t, 1e-4), 1.75));
+    o.y = -0.03 + 3.72 * k * t * (1.0 - t);
     float s = sin(t * PI);
-    o.z = 0.75 + 1.2 * s; o.w = 0.3 + 0.7 * s;
+    o.z = 0.75 + 1.2 * s; o.w = (0.3 + 0.7 * s) * mix(0.75, 1.0, m);
   } else if (uForm == 3) {
     // a draped curtain: the folds gather threads into bright pleats and drift along it
     float w = 0.55 + 0.75 * t;
@@ -104,19 +102,24 @@ vec4 place(float t) {
   return o;
 }
 void main() {
-  float t = strandT(${SEG}.0), e = 0.006;
+  float t = strandT(${SEG}.0), e = 0.006, edgeOn = 1.0;
+  if (uForm == 2 || uForm == 5) {
+    // most of the points go where the thread turns over, so a narrow arch is as round as a wide one
+    float y0 = place(0.42).y, y1 = place(0.5).y, y2 = place(0.58).y;
+    float top = clamp(0.5 + 0.04 * (y0 - y2) / min(y0 - 2.0 * y1 + y2, -1e-5), 0.3, 0.7);
+    float k = t * 2.0 - 1.0, q = 0.16 * k + 0.84 * k * k * k;
+    t = q < 0.0 ? top * (1.0 + q) : top + (1.0 - top) * q;
+    e = 0.0006 + 0.005 * min(abs(q) * 3.0, 1.0);
+    // seen edge on, both sides of an arch share one line: it dims toward the tip instead of ending in a bright dot
+    edgeOn = mix(smoothstep(0.0, 0.35, abs(q)), 1.0, smoothstep(0.0, 0.05, abs(place(top + 0.15).x - place(top - 0.15).x)));
+  }
   vec4 p = place(t), a = place(max(t - e, 0.0)), b = place(min(t + e, 1.0));
   vec2 d = b.xy - a.xy;
-  vec2 n = vec2(-d.y, d.x) / max(length(d), 1e-6);
+  vec2 n = vec2(-d.y, d.x) / max(length(d), 1e-7);
   // a line is never thinner than the pixel grid can carry: it gets fainter instead
   float want = uPx * p.z * uThin, w = max(want, uPx * 0.62);
   float reachPx = w * uHalo + uPx * 2.0, s = strandSide();
-  // where a thread turns sharply (seen from the edge) its halo draws in and it dims, instead of tearing open
-  vec2 ta = normalize(p.xy - a.xy + 1e-7), tb = normalize(b.xy - p.xy + 1e-7);
-  float bend = length(tb - ta) / max(0.5 * length(d), 1e-5), room = 0.8 / max(bend, 1e-3);
-  float tight = smoothstep(0.15, 1.0, room / reachPx);
-  reachPx = max(min(reachPx, room), w * 2.0 + uPx);
-  vL = vec4(s * reachPx / w, t, p.w * want / w * mix(0.25, 1.0, tight), reachPx / w);
+  vL = vec4(s * reachPx / w, t, p.w * want / w * edgeOn, reachPx / w);
   vS = vec4(aA.y, aB.x, aB.y, aB.w);
   vec2 q = p.xy + n * s * reachPx;
   gl_Position = vec4(q.x / uA * 2.0 - 1.0, q.y * 2.0 - 1.0, 0.0, 1.0);
@@ -163,6 +166,7 @@ class LightFall implements ArtworkInstance {
   // each pitch is a string that can be struck: displacement and speed
   private q = new Float32Array(SPEC_N); private qv = new Float32Array(SPEC_N); private was = new Float32Array(SPEC_N);
   private reach = new Float32Array(SPEC_N);
+  private soft = new Float32Array(SPEC_N);
   private flowT = 0; private turn = 0;
   constructor(private ctx: ArtContext) {
     this.pLine = ctx.program('lightfall.threads', FRAG, VERT);
@@ -198,6 +202,9 @@ class LightFall implements ArtworkInstance {
     }
 
     const form = Math.round(P.form ?? 0);
+    // in the fountains a whole neighborhood of threads rises together: one thread rising by itself would cross all the others at the top
+    const reach = form === 2 || form === 5 ? this.soft : this.reach;
+    if (reach === this.soft) for (let k = 0; k < SPEC_N; k++) { let v = 0, w = 0; for (let j = -14; j <= 14; j++) { const q = Math.min(SPEC_N - 1, Math.max(0, k + j)), g = Math.exp(-j * j / 72); v += this.reach[q] * g; w += g; } reach[k] = v / w; }
     // narrow (phone) frames carry fewer threads, so they keep the same spacing
     const fit = Math.min(1, 0.45 + 0.35 * f.aspect);
     const n = Math.min(MAX, 2 * Math.round((14 + 38 * (P.density ?? 0.7)) * fit));
@@ -212,7 +219,7 @@ class LightFall implements ArtworkInstance {
       else if (form >= 5) m = Math.abs(((u + 0.25) % 1) - 0.5) * 2;           // around the axis, bass in front
       const pitch = 0.03 + 0.97 * Math.pow(m, 1.1);
       d[o] = u; d[o + 1] = pitch; d[o + 2] = side * at(this.q, pitch) * (form < 3 ? Math.min(1, m * 5) : 1);   // the middle threads stay together
-      d[o + 3] = at(this.reach, pitch);
+      d[o + 3] = at(reach, pitch);
       d[o + 4] = seed; d[o + 5] = m; d[o + 6] = side; d[o + 7] = form === 3 || form === 4 ? 0 : m;
     }
     const c = this.pal.colors.map(lin), px = 1 / out.h;

@@ -227,6 +227,36 @@ void main() {
   fragColor = vec4(foggedBy(col, vRel, 1.0 - 0.52 * vJ.w), 1.0);
 }`;
 
+// ------------------------------------------------------------------ the land the far city stands on
+// One long strip at the water's edge: a low quay, and trees and sheds on it in the dark.
+export const SHORE_V = VHEAD + `
+layout(location=0) in vec2 aP;    // angle, 0 water .. 1 top
+uniform float uDist;
+out vec2 vF; out vec3 vRel;
+void main() {
+  float h = aP.y * 46.0;
+  vec3 p = worldAt(vec3(sin(aP.x) * uDist, uWater + h, cos(aP.x) * uDist));
+  vF = vec2(aP.x * uDist, h); vRel = p - uEye;
+  gl_Position = uVP * vec4(p, 1.0);
+}`;
+export const SHORE_F = FHEAD('in vec2 vF; in vec3 vRel;') + AIR + `
+void main() {
+  float x = vF.x, h = vF.y, aa = max(fwidth(h), 1e-3);
+  // parks where the trees stand close, open stretches where only the quay is left
+  float park = smoothstep(0.34, 0.62, vnoise(vec2(x / 210.0, 3.0)));
+  float crown = 0.55 * vnoise(vec2(x / 23.0, 7.0)) + 0.45 * vnoise(vec2(x / 9.0, 11.0));
+  float trees = 10.0 + park * (8.0 + 20.0 * crown);
+  float cell = floor(x / 64.0), sh = hash12(vec2(cell, 5.0)), in1 = abs(fract(x / 64.0) - 0.5);
+  float shed = step(in1, 0.30 + 0.14 * sh) * step(0.45, sh) * (13.0 + 13.0 * hash12(vec2(cell, 9.0)));
+  float top = max(max(trees, shed), 10.0);
+  float a = clamp((top - h) / aa + 0.5, 0.0, 1.0);
+  if (a < 0.02) discard;
+  vec3 col = uNight * 0.20 + uHaze * 0.03;
+  // the quay catches the lamps along it
+  col += (uLamp * 0.06 + uHaze * 0.05) * smoothstep(9.5, 6.0, h) * (0.6 + 0.4 * vnoise(vec2(x / 30.0, 1.0)));
+  fragColor = vec4(foggedBy(col, vRel, 0.40), a);
+}`;
+
 // ------------------------------------------------------------------ the road and everything swept along it
 export const SWEEP_V = VHEAD + `
 layout(location=0) in vec4 aA;    // u, h, s, material

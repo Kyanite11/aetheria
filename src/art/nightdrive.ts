@@ -121,8 +121,8 @@ interface Drop { x: number; y: number; r: number; v: number; age: number; life: 
 
 class NightDrive implements ArtworkInstance {
   private pSky: Program; private pBox: Program; private pSweep: Program; private pWater: Program; private pTube: Program; private pCar: Program;
-  private pGlow: Program; private pLine: Program; private pSmear: Program; private pLens: Program; private pFinal: Program; private pDrop: Program;
-  private box: Mesh; private lamp: Mesh; private cars: CarShape[]; private line: Mesh; private glow: Mesh; private water: Mesh; private drop: Mesh; private sweep: Mesh | null = null;
+  private pGlow: Program; private pLine: Program; private pSmear: Program; private pLens: Program; private pFinal: Program; private pDrop: Program; private pShore: Program;
+  private box: Mesh; private lamp: Mesh; private cars: CarShape[]; private line: Mesh; private glow: Mesh; private water: Mesh; private drop: Mesh; private shore: Mesh; private sweep: Mesh | null = null;
   private sweepFor = -1;
   private bA = new Float32Array(MAXB * 12); private nB = 0;
   private tA = new Float32Array(MAXT * 8); private nT = 0;
@@ -148,13 +148,15 @@ class NightDrive implements ArtworkInstance {
     const gl = ctx.gl, P = (n: string, f: string, v?: string) => ctx.program('night.' + n, f, v);
     this.pSky = P('sky', G.SKY_F); this.pBox = P('box', G.BOX_F, G.BOX_V); this.pSweep = P('sweep', G.SWEEP_F, G.SWEEP_V); this.pWater = P('water', G.WATER_F, G.WATER_V);
     this.pTube = P('tube', G.TUBE_F, G.TUBE_V); this.pCar = P('car', G.CAR_F, G.CAR_V); this.pGlow = P('glow', G.GLOW_F, G.GLOW_V); this.pLine = P('line', G.LINE_F, G.LINE_V);
-    this.pSmear = P('smear', G.SMEAR_F); this.pLens = P('lens', G.LENS_F); this.pFinal = P('final', G.FINAL_F); this.pDrop = P('drop', G.DROP_F, G.DROP_V);
+    this.pSmear = P('smear', G.SMEAR_F); this.pLens = P('lens', G.LENS_F); this.pFinal = P('final', G.FINAL_F); this.pDrop = P('drop', G.DROP_F, G.DROP_V); this.pShore = P('shore', G.SHORE_F, G.SHORE_V);
     this.box = boxMesh(gl); this.lamp = lampMesh(gl); this.cars = carShapes(gl, MAXC); this.line = lineMesh(gl);
     this.glow = new Mesh(gl, quad, [2], undefined, [4, 4, 4], MAXG);
     this.drop = new Mesh(gl, quad, [2], undefined, [4, 4], MAXD);
     const wv: number[] = [], wi: number[] = [], M = 24; // finer near us, so the horizon stays straight
     for (let j = 0; j <= M; j++) for (let i = 0; i <= 8; i++) { wv.push(i / 4 - 1, Math.pow(j / M, 3), 0); if (i && j) { const o = j * 9 + i; wi.push(o - 10, o - 9, o, o - 10, o, o - 1); } }
     this.water = new Mesh(gl, new Float32Array(wv), [3], new Uint16Array(wi));
+    const sv: number[] = [], si: number[] = []; for (let i = 0; i <= 96; i++) { const a = (i / 48 - 1) * 1.52; sv.push(a, 0, a, 1); if (i) { const o = i * 2; si.push(o - 2, o, o - 1, o - 1, o, o + 1); } }
+    this.shore = new Mesh(gl, new Float32Array(sv), [2], new Uint16Array(si));
     this.trail = new Trail(gl, 256);
     this.beatTex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.beatTex);
@@ -475,7 +477,9 @@ class NightDrive implements ArtworkInstance {
     const air = (q: Program) => q.v3('uNight', c[0]).v3('uHaze', c[1]).v3('uWin', c[2]).v3('uNeon', c[3]).v3('uLamp', c[4]).v3('uTail', c[5]).f('uFog', d.fog * (0.6 + 0.8 * (P.haze ?? 0.5))).f('uSeaFog', d.sea * (0.6 + 0.8 * (P.haze ?? 0.5))).v3('uGlow', glowDir);
     const cam = (q: Program, flip: number) => { q.use(); setM4(gl, q.loc('uVP'), this.vp); const l = q.loc('uPath[0]'); if (l) gl.uniform4fv(l, this.path); air(q); return q.f('uStep', d.step).f('uFlip', flip).f('uWater', d.water).f('uRot', Math.cos(this.H0), Math.sin(this.H0)).v3('uEye', this.eye).f('uPx', this.px).f('uTime', this.t).f('uReact', this.react).f('uS0b', this.s0); };
     const mus = (q: Program) => q.tex('uTrail', this.trail.tex).f('uTrailHead', ...this.trail.head).tex('uBeat', this.beatTex);
+    const land = k === S.bay ? 1900 : k === S.bridge ? 2300 : 0;
     const solids = (flip: number) => {
+      if (land) { if (flip > 0) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); cam(this.pShore, flip).f('uDist', land * 0.835); this.shore.draw(); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); }
       if (this.nB) { mus(cam(this.pBox, flip)).f('uDens', P.windows === undefined ? 1 : 0.25 + 1.5 * P.windows); this.box.draw(this.nB); }
       if (this.nC.some((n) => n > 0)) { cam(this.pCar, flip).f('uLampGap', d.gap).f('uLampU', d.lampU).f('uLampOn', d.lamps || (k === S.tunnel ? 0.6 : 0.15)).f('uTunnel', k === S.tunnel ? 1 : 0); this.cars.forEach((q, i) => { if (this.nC[i]) { this.pCar.f('uAxle', ...q.axles); q.mesh.draw(this.nC[i]); } }); }
     };
@@ -529,7 +533,7 @@ class NightDrive implements ArtworkInstance {
   }
   dispose() {
     this.free(); this.trail.dispose(); this.ctx.gl.deleteTexture(this.beatTex);
-    for (const m of [this.box, this.lamp, ...this.cars.map((q) => q.mesh), this.line, this.glow, this.water, this.drop, this.sweep]) m?.dispose();
+    for (const m of [this.box, this.lamp, ...this.cars.map((q) => q.mesh), this.line, this.glow, this.water, this.drop, this.shore, this.sweep]) m?.dispose();
   }
 }
 

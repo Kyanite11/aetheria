@@ -8,7 +8,7 @@
 // them one at a time, and carries the derivative along, so each edge is exactly
 // one pixel soft however far it has been pulled.
 
-import { PRELUDE, blit, type Program, type Target } from '../gl/core';
+import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { Hear } from './lib/hear';
 
@@ -24,8 +24,9 @@ vec3 inkOf(float k) { return k < 0.5 ? uPaper : k < 1.5 ? uInkA : k < 2.5 ? uInk
 void main() {
   vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0), q = p;
   mat2 J = mat2(1.0);
-  float left = 1.0, wet = 0.0;
+  float left = 1.0;
   vec3 col = vec3(0.0);
+  float edge = 0.0, edgeInk = -1.0;   // the darker rim of the top ink, kept until we know what lies under it
   for (int i = 0; i < uCount + uZero_; i++) {
     vec4 D = uD[i], E = uE[i];
     // the water, back in time to the moment this drop fell
@@ -47,21 +48,68 @@ void main() {
     vec2 e = u / d;
     float g = max(length(e * J) * uPx, 1e-6);
     float c = clamp(0.5 - (d - r) / g, 0.0, 1.0) * E.y;
-    if (c > 0.0) {
+    if (edgeInk > 0.5 && c > 0.3) { if (abs(E.x - edgeInk) < 0.5) edge = 0.0; edgeInk = -1.0; }
+    if (c > 0.0 && left > 0.004) {
       vec3 k = inkOf(E.x);
       float rim = E.x < 0.5 ? 0.0 : exp(-max(r - d, 0.0) / (g * 2.2)) * min(1.0, r / g * 0.2);   // ink gathers at its edge
-      k = mix(k, uDark > 0.5 ? k * 1.5 : k * 0.72, rim * 0.6);
+      if (edgeInk < 0.0 && edge == 0.0 && rim > 0.02) { edge = rim; edgeInk = E.x; }
       k = mix(k, uDark > 0.5 ? mix(k, vec3(1.0), 0.35) * 1.35 : k * 0.8, E.z * step(0.5, E.x) * smoothstep(0.0, 1.0, d / max(r, 1e-4)));
-      col += left * c * k; wet += left * c * step(0.5, E.x);
+      col += left * c * k;
       left *= 1.0 - c;
-      if (left < 0.004) break;
     }
+    if (left < 0.004 && edgeInk < 0.5) break;
     float t = sqrt(max(1.0 - D.z / d2, 0.0025));
     J = (mat2(t) + outerProduct(e, e) * (min(D.z / d2, 1.0) / t)) * J;
     q = D.xy + u * t;
   }
-  col += left * uPaper;
+  fragColor = vec4(col + left * uPaper, edge);
+}`;
+
+// Closing: a band that has been pulled only a few pixels wide runs into the colors beside it, the way
+// ink closes over water, instead of staying as a hairline. Done twice, so what is left of a bundle of fine bands is even too.
+const CLOSE = PRELUDE + `
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+uniform float uThin;
+vec3 at(vec2 o) { return textureLod(uSrc, vUv + o * uTexel, 0.0).rgb; }
+float unlike(vec3 a, vec3 b) { vec3 d = sqrt(a) - sqrt(b); return dot(d, d); }
+void main() {
+  vec4 me = texture(uSrc, vUv);
+  vec3 c = me.rgb, col = c;
+  float far = 0.0, rim = me.a;
+  // most of the sheet is plain color: only look closer where something changes within a few pixels
+  float busy = max(max(unlike(at(vec2(uThin * 2.5, 0.0)), c), unlike(at(vec2(-uThin * 2.5, 0.0)), c)), max(unlike(at(vec2(0.0, uThin * 2.5)), c), unlike(at(vec2(0.0, -uThin * 2.5)), c)));
+  if (busy > 0.002) for (int k = 0; k < 4 + uZero_; k++) {
+    float th = float(k) * 0.7853982; vec2 dir = vec2(cos(th), sin(th)) * uThin;
+    float l = 6.0, r = 6.0;
+    for (int i = 5; i >= 1 + uZero_; i--) {
+      float o = float(i);
+      if (unlike(at(-dir * o), c) > 0.0035) l = o;
+      if (unlike(at(dir * o), c) > 0.0035) r = o;
+    }
+    if (l + r > 5.5) continue;
+    // what lies on either side, a little past the soft edge, averaged so a bundle of fine bands blends evenly
+    vec3 a = (at(-dir * (l + 1.5)) + at(-dir * (l + 2.5)) + at(-dir * (l + 3.5))) / 3.0, b = (at(dir * (r + 1.5)) + at(dir * (r + 2.5)) + at(dir * (r + 3.5))) / 3.0;
+    // (between two colors an edge pixel already is their mixture, so a plain edge comes through unchanged)
+    vec3 ab = b - a, closed = a + ab * clamp(dot(c - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+    float off = unlike(c, closed), thin = 1.0 - smoothstep(2.9, 5.4, l + r);
+    if (off * thin > far) { far = off * thin; col = mix(c, closed, thin); rim = me.a * (1.0 - thin); }
+  }
+  fragColor = vec4(col, rim);
+}`;
+
+// The sheet of paper under it all, and the darker rim where ink gathers at its edge.
+const SHOW = PRELUDE + `
+uniform sampler2D uSrc;
+uniform float uAspect, uDark;
+uniform vec3 uPaper;
+float unlike(vec3 a, vec3 b) { vec3 d = sqrt(a) - sqrt(b); return dot(d, d); }
+void main() {
+  vec4 me = texture(uSrc, vUv);
+  vec3 col = me.rgb * (1.0 + (uDark > 0.5 ? 0.3 : -0.17) * me.a);
   // paper: soft fibers, and ink that sinks in a little unevenly
+  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
+  float wet = smoothstep(0.0, 0.03, unlike(col, uPaper));
   float f1 = fbm(p * vec2(38.0, 210.0) + 3.0, 2), f2 = fbm(p * vec2(190.0, 44.0) + 9.0, 2), cloud = fbm(p * 2.6, 3);
   float fiber = (f1 + f2 - 1.0);
   col *= 1.0 + fiber * (uDark > 0.5 ? 0.05 : 0.07) + (cloud - 0.5) * (uDark > 0.5 ? 0.12 : 0.05);
@@ -82,13 +130,13 @@ const palettes: Palette[] = [
 interface Drop { x: number; y: number; r2: number; goal: number; age: number; u: number; ink: number; gap: number; seed: number; fade: number }
 
 class Marble implements ArtworkInstance {
-  private p: Program; private hear = new Hear(0.3, 0.3); private pal = palettes[0];
+  private p: Program; private pClose: Program; private pShow: Program; private sheet: Target | null = null; private spare: Target | null = null; private hear = new Hear(0.3, 0.3); private pal = palettes[0];
   private drops: Drop[] = [];                 // newest first
   private last = new Float32Array(16).fill(-9);
   private t = 0; private lastAny = -9; private n = 0; private layout = -1;
   private D = new Float32Array(MAX * 4); private E = new Float32Array(MAX * 4);
-  constructor(private ctx: ArtContext) { this.p = ctx.program('marble', FRAG); }
-  resize() {}
+  constructor(private ctx: ArtContext) { this.p = ctx.program('marble', FRAG); this.pClose = ctx.program('marble.close', CLOSE); this.pShow = ctx.program('marble.show', SHOW); }
+  resize(w: number, h: number) { if (this.sheet?.w === w && this.sheet.h === h) return; this.dispose(); this.sheet = new Target(this.ctx.gl, w, h, this.ctx.caps.floatRT); this.spare = new Target(this.ctx.gl, w, h, this.ctx.caps.floatRT); }
   setPalette(p: Palette) { this.pal = p; }
   private rnd(k: number) { const s = Math.sin((this.n + 1) * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); }
   /** Where a pitch lets its ink fall, and how big the drop is. */
@@ -147,9 +195,12 @@ class Marble implements ArtworkInstance {
     this.p.use().v4('uD[0]', this.D).v4('uE[0]', this.E).i('uCount', this.drops.length).f('uAspect', f.aspect).f('uPx', 1 / out.h)
       .f('uFlow', 0.03 * (P.flow ?? 0.5) * f.motion).f('uComb', comb).f('uWhirl', whirl).f('uDark', this.pal.dark ? 1 : 0)
       .v3('uPaper', c[0]).v3('uInkA', c[1]).v3('uInkB', c[2]).v3('uInkC', c[3]);
+    blit(this.ctx.gl, this.sheet!);
+    for (const [a, b] of [[this.sheet!, this.spare!], [this.spare!, this.sheet!]]) { this.pClose.use().tex('uSrc', a.tex).f('uTexel', 1 / out.w, 1 / out.h).f('uThin', Math.max(0.6, out.h / 1000)); blit(this.ctx.gl, b); }
+    this.pShow.use().tex('uSrc', this.sheet!.tex).f('uAspect', f.aspect).f('uDark', this.pal.dark ? 1 : 0).v3('uPaper', c[0]);
     blit(this.ctx.gl, out);
   }
-  dispose() {}
+  dispose() { this.sheet?.dispose(); this.spare?.dispose(); }
 }
 
 export const marble: ArtworkDef = {
