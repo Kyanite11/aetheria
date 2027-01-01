@@ -53,13 +53,17 @@ Most music visualizers fall into two camps: bar charts, or strobing psychedelia.
 
 ## 5. The story
 
-This is the version on stefantilke.com, built from Stefan's own words. Keep it about the whole project. Don't go back to classical music, a piano, a failed first version, or funny problems with single artworks.
+This is the version on stefantilke.com. It's about the design problem and what Stefan decided. Never write that Stefan asked for something or gave notes, and don't go back to classical music, a piano or funny problems with single artworks.
 
-I had a picture in my head of something like the old Winamp visualizations, but more beautiful and modern. The first versions looked nice, but they were also a bit calm and boring. I'd asked for something painterly and that was holding it back, so I opened it up to pretty much anything, from space and landscapes to fluids and line art, as long as you could see the music in it.
+**Designing a visualizer you want to leave on.**
 
-From then on it was a lot of watching and giving notes. I'd put on all kinds of songs, go through the whole gallery, and write down everything that felt off. Some artworks got rebuilt a few times, and others I cut because they weren't as good as the rest. The interface needed just as much care, because 55 artworks with their own settings can turn into a mess pretty quickly. So you can hover over an artwork or a palette to preview it, and the panels go away when you just want to watch.
+The big design question was how an artwork should react to a song. If the whole picture pulses with the beat, it gets tiring pretty fast, and if it just drifts along, it doesn't feel connected to the music at all. So in Aetheria the music moves what's inside the picture. Low and high notes have their own places, loud parts make things grow and speed up, and you can follow the song just by watching.
 
-I built it with two AI agents, Claude Code and Gemini. They took turns on the same code and checked each other's work, which helped a lot with the bugs. The code is on GitHub if you want to see how it works.
+It also had to work with any kind of music, and for an oil painting as well as a black hole. That meant designing the reaction separately for each artwork, around whatever is in the scene, and testing it with everything from solo piano to loud guitars. If you couldn't tell what the music was doing, I redesigned it or cut it.
+
+The interface floats on top of all that, so it has to be readable over a black sky and over cream paper. The panels are frosted glass and pick up their color from the artwork behind them, and everything fades out when you stop moving the mouse.
+
+I designed and built it with Claude Code and Gemini, directly in WebGL and without a graphics library. The ink and smoke come from a fluid simulation, and the black hole bends light with the same equations physicists use, live in your browser. The code is on GitHub if you want to see how it works.
 
 ## 6. The hard parts
 
