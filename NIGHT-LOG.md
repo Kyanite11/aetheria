@@ -1,5 +1,15 @@
 # Aetheria — Night log
 
+## Round 22 · Fountains, Watercolor, Nocturne, Reactivity (2027-01-02), published
+- **Light Fall:** the old fountain is back, with smooth tops. The redesign from round 21 was a mistake.
+- **Watercolor:** wet paint that flows, mixes, settles and dries (after Curtis et al., 1997). Wet in wet, Glazes, Strata, Runs, One line, Dry brush. Still 6 variants and 6 palettes.
+- **Nocturne:** Stefan found the starbursts too much. Small glows now.
+- **Reactivity:** measured how much the picture moves at 0, 50 and 100, for all 55. Before, most went up by 1.1 to 1.5 times from 0 to 100. Now: Fluid 1.0 to 3.3, Currents 1.3 to 5.2, Strings 1.7 to 3.2, Spectrum 1.3 to 2.6. A few barely change in that number (Wave, Cymatics, Nocturne, Impression, Watercolor), because they move by themselves or slowly, but next to each other the pictures at 0 and 100 differ clearly.
+- **Checked against the version Stefan approved (`4e3b123`):** Marbling, Corona and Night Drive only have the small changes from Stefan's notes.
+- **Learned:** pixelated rims come from deciding wet or dry per cell. Decide it from a blurred mask. Each cell may never give away more than it has, or the paint turns black (limit 0.13 per side plus 0.10 mixing). The finish has a soft shoulder that bleaches paper above about 0.82, so paper stays below it. Reading the music for three moments inside `light()` took Direct3D 11.8 s to build, reading it once afterwards 1.8 s (4.6 before this round).
+- **Cost at 1920x1080:** Watercolor 0.5 ms, Nocturne 0.3, Light Fall 0.3.
+- **Checked:** all six Watercolor variants through whole cycles (at most 0.03 of paint left when a new one starts), phone size, gallery tiles, all four Nocturne scenes, build.
+
 ## Round 21 · Studio, Spectrum, Sumi, Watercolor (2027-01-01), not published yet
 Stefan's voice note: make Studio beautiful and consistent, same idea. Smooth the fountain tops in Light Fall. Blend Marbling's thin lines. Put ground under Night Drive's city. Improve Spectrum and add to it. Corona's red fire a bit bigger and livelier. And Sumi and Watercolor never satisfied, so see what's possible. The koi pond stays.
 - **Studio:** every instrument sits on one grid with the same margin and gap. Layouts Console, Meter bridge, Scope, Waterfall and the new Rack.

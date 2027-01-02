@@ -32,7 +32,9 @@ export class Hear {
   /** `rel` is how long peaks take to fall, `ring` how long a struck pitch rings (seconds). */
   constructor(public rel = 0.28, public ring = 0.45) {}
   update(f: Frame) {
-    const s = f.audio.spectrum, n = SPEC_N, dt = Math.max(1e-4, f.realDt), react = 0.55 + 0.9 * f.shared.lively;
+    const s = f.audio.spectrum, n = SPEC_N, dt = Math.max(1e-4, f.realDt), lively = f.shared.lively;
+    // the Reactivity slider: 1 at 50, and past 50 the strongest peaks may stand out of the frame they fill at 50
+    const react = lively <= 0.5 ? 0.3 + 1.4 * lively : 1 + 1.3 * (lively - 0.5), most = lively <= 0.5 ? 1 : 1 + 0.6 * (lively - 0.5);
     let top = 0, hTop = 0;
     if (!this.begun) { this.begun = true; this.slow.set(s); } // nothing counts as struck in the first frame
     for (let k = 0; k < n; k++) {
@@ -51,9 +53,9 @@ export class Hear {
     this.hitPeak = Math.max(0.09, env(this.hitPeak, hTop, dt, 0.08, 5));
     for (let k = 0; k < n; k++) {
       const a = this.tmp[Math.max(0, k - 1)], b = this.tmp[k], c = this.tmp[Math.min(n - 1, k + 1)];
-      const v = Math.min(1, Math.pow(Math.max(b, (a + 2 * b + c) / 4) / this.peak, 1.25) * react);
+      const v = Math.min(most, Math.pow(Math.max(b, (a + 2 * b + c) / 4) / this.peak, 1.25) * react);
       this.spec[k] = env(this.spec[k], v, dt, 0.028, this.rel);
-      const h = Math.min(1, Math.max(0, (this.prev[k] / this.hitPeak - 0.3) / 0.7) * react);
+      const h = Math.min(most, Math.max(0, (this.prev[k] / this.hitPeak - 0.3) / 0.7) * react);
       this.hit[k] = h > this.hit[k] ? env(this.hit[k], h, dt, 0.012, 1) : this.hit[k] * Math.exp(-dt / this.ring);
     }
     const mean = (a: number, b: number) => { let m = 0; for (let k = a; k < b; k++) m = Math.max(m, this.spec[k]); return m; };
@@ -92,7 +94,7 @@ export class Trail {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
   }
   /** Call once a frame, after Hear.update. */
-  push(h: Hear, dt: number) {
+  push(h: Pick<Hear, 'spec' | 'hit'>, dt: number) {
     const gl = this.gl;
     this.t += Math.min(dt, 0.1);
     const to = Math.floor(this.t * RATE);

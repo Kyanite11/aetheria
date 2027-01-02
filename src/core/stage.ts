@@ -5,6 +5,7 @@
 import { createContext, Program, Target, type GL, type GLCaps } from '../gl/core';
 import { Finisher } from './finish';
 import { Conductor } from '../audio/conductor';
+import { Calm, Reactor } from '../audio/react';
 import type { AudioEngine } from '../audio/engine';
 import type { ArtworkDef, ArtworkInstance, FinishParams, Frame, Palette, Shared } from '../art/types';
 import { hex } from '../art/types';
@@ -40,6 +41,7 @@ interface Slot {
   ready: boolean;
   palCur: number[][];   // displayed palette (interpolated), sRGB 0..1
   tier: number;
+  react: Reactor;       // this artwork's own view of the music (the Reactivity slider)
 }
 
 const SCALES = [1, 0.85, 0.72, 0.6, 0.5, 0.42];
@@ -171,7 +173,7 @@ export class Stage {
     const st = this.settingsFor(def.id);
     const pal = this.resolvePalette(def, st);
     inst.setPalette?.(pal);
-    return { def, inst, progs, out: null, time: 0, ready: false, palCur: pal.colors.map(hex), tier };
+    return { def, inst, progs, out: null, time: 0, ready: false, palCur: pal.colors.map(hex), tier, react: new Reactor() };
   }
 
   private disposeSlot(s: Slot | null) {
@@ -338,6 +340,7 @@ export class Stage {
     s.inst.resize(w, h, this.pxPerCss);
   }
 
+  private calm = new Calm();
   private frameFor(s: Slot, dt: number, realDt: number): Frame {
     const st = this.settingsFor(s.def.id);
     const pal = this.resolvePalette(s.def, st);
@@ -354,7 +357,7 @@ export class Stage {
     for (const c of s.def.controls) params[c.id] = st.params[c.id] ?? c.default;
     const w = this.canvas.width, h = this.canvas.height;
     return {
-      time: s.time, dt, realDt, audio: this.conductor.out, listening: !this.ambient,
+      time: s.time, dt, realDt, audio: s.react.apply(this.conductor.out, this.calm, st.shared.lively), listening: !this.ambient,
       shared: st.shared, params, palette: shown, motion: this.reducedMotion ? 0.5 : 1,
       rest: this.ambient ? 0 : 1 - this.conductor.playing,
       width: w, height: h, aspect: w / h,
@@ -423,6 +426,7 @@ export class Stage {
     // audio runs every frame, even when we skip drawing
     this.audio.update(realDt);
     this.conductor.update(this.audio.features, this.ambient, realDt);
+    this.calm.update(this.conductor.out, realDt);
 
     if (!finOk || !this.cur?.ready) return;
 

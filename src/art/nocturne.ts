@@ -11,7 +11,7 @@
 // vortex and quickens the painter; brightness warms the night.
 //
 // On top of the paint lies a second set of dashes that only the music lights (lib/lightstrokes). A struck note
-// leaves its star as a ring of bright dashes, a bass note leaves the moon and the vortex, and below, the windows,
+// makes its star glow a little wider, a bass note the moon and the currents of the sky, and below, the windows,
 // the lamps in the river and the rows of the field each follow their own pitch.
 //
 // Scenes (variants change the composition): Village with a cypress, River
@@ -180,27 +180,29 @@ vec4 light(inout vec2 p, float id, vec2 rnd) {
   float hz;
   int who = int(mod(id, 20.0));
   if (who < 12) {
-    // around a star, or around the moon: rings that leave it when its pitch is struck
+    // a small glow close around a star, or around the moon, mixed from the paint that is there
+    if (lh(vec2(id, 2.2)) > 0.42) return vec4(0.0);
     int i = who < ${STARS} ? who : ${STARS};
     bool moon = i == ${STARS};
     vec2 home = moon ? uMoon.xy : uStar[i].xy;
-    float far = moon ? 0.24 : 0.17, d = far * sqrt(rnd.x) + 0.012, an = rnd.y * 6.2832;
+    float far = moon ? 0.125 : 0.062, d = far * sqrt(rnd.x) + 0.010, an = rnd.y * 6.2832;
     p = home + vec2(cos(an), sin(an)) * d;
     if (p.y < horizon(p.x) + 0.01 || cypressAll(p) > -0.1) return vec4(0.0);
-    float ago = d * 4.6, v = 0.0;
-    if (moon) v = max(heard(0.05, ago), max(heard(0.12, ago), heard(0.2, ago)));
-    else { float at = (float(i) + 0.5) / ${STARS}.0 * 0.88; v = max(heard(at, ago), max(heard(at - 0.035, ago), heard(at + 0.035, ago))); }
-    vec3 c = mix(mix(uC2, vec3(1.0, 0.97, 0.85), 0.35), mix(uC2, uC1, 0.68), smoothstep(0.0, far, d));
-    return vec4(c, smoothstep(0.1, 0.8, v) * (1.0 - 0.75 * smoothstep(0.2 * far, far, d)));
+    ask = vec2(moon ? 0.10 : (float(i) + 0.5) / ${STARS}.0 * 0.88, d * 5.0); ramp = vec2(0.12, 0.85);
+    float near = 1.0 - smoothstep(0.15 * far, far, d);
+    under = 0.82 - 0.55 * near;
+    return vec4(uC2, 0.18 + 0.42 * near);
   }
   hz = horizon(p.x);
   if (cypressAll(p) > -0.1) return vec4(0.0);
   if (p.y > hz + 0.01) {
     // the currents: the low end rolls out from the vortex along the sky
     vec2 v = vec2(uAspect * (uScene == 2 ? 0.55 : 0.47), 0.72);
-    float d = length(p - v), ago = d * 2.1;
-    float b = max(heard(0.05, ago), max(heard(0.12, ago), heard(0.2, ago)));
-    return vec4(mix(uC1, uC2, 0.22) * 1.15, smoothstep(0.12, 0.85, b) * 0.6 * smoothstep(0.95, 0.15, d));
+    float d = length(p - v);
+    ask = vec2(0.10, d * 2.1); ramp = vec2(0.1, 0.85);
+    // the sky's own blue, a little lighter
+    under = 0.5;
+    return vec4(uC1 * 1.12, 0.55 * smoothstep(0.95, 0.2, d));
   }
   float at = 0.04 + 0.86 * p.x / uAspect;
   if (isWater(p) > 0.5) {
@@ -209,21 +211,23 @@ vec4 light(inout vec2 p, float id, vec2 rnd) {
     float lx = uAspect * (0.12 + 0.13 * i) + 0.02 * sin(i * 7.0);
     p = vec2(lx + (fract(rnd.x * 7.0) - 0.5) * (0.02 + 0.10 * dn), hz - 0.015 - dn * (hz - 0.13));
     if (isWater(p) < 0.5) return vec4(0.0);
-    float q = 0.07 + 0.125 * i, v = max(heard(q, dn * 1.1), max(heard(q - 0.045, dn * 1.1), heard(q + 0.045, dn * 1.1)));
-    return vec4(mix(uC4, uC2, 0.45), v * (1.0 - 0.45 * dn));
+    ask = vec2(0.07 + 0.125 * i, dn * 1.1);
+    return vec4(mix(uC4, uC2, 0.45), 1.0 - 0.45 * dn);
   }
   if (uScene == 1) return vec4(0.0);
   float hill2 = hz - 0.06 - 0.03 * sin(p.x * 4.0 + 2.0);
   if (uScene == 0 && rnd.y > 0.30 && p.x > uAspect * 0.18 && p.x < uAspect * 0.68) {
     // the windows: bass on the left of the village, treble on the right
     p.y = hill2 - 0.055 + 0.075 * fract(rnd.y * 13.0);
-    return vec4(mix(uC4, uC2, 0.5), heard((p.x / uAspect - 0.18) / 0.5 * 0.85 + 0.03, 0.02) * step(0.45, lh(vec2(id, 8.8))));
+    ask = vec2((p.x / uAspect - 0.18) / 0.5 * 0.85 + 0.03, 0.02);
+    return vec4(mix(uC4, uC2, 0.5), step(0.45, lh(vec2(id, 8.8))));
   }
   float top = uScene == 2 ? hz - 0.02 : hill2 - 0.08;
   if (p.y > top) return vec4(0.0);
   // the field: pitches side by side, and what was just played moves down the rows toward you
   float dn = (top - p.y) / top;
-  return vec4(mix(uC4, uC2, 0.55), heard(at, dn * 1.5) * 0.62 * (1.0 - 0.6 * dn));
+  ask = vec2(at, dn * 1.5);
+  return vec4(mix(uC4, uC2, 0.55), 0.6 * (1.0 - 0.6 * dn));
 }`;
 
 const VERT = `#version 300 es
@@ -303,6 +307,7 @@ class Nocturne implements ArtworkInstance {
   private pShow: Program;
   private pLight: Program;
   private hear = new Hear(0.3, 0.3);
+  private slow = { spec: new Float32Array(SPEC_N), hit: new Float32Array(SPEC_N) };
   private trail: Trail;
   private vao: WebGLVertexArrayObject;
   private w = 0; private h = 0;
@@ -437,7 +442,10 @@ class Nocturne implements ArtworkInstance {
     blit(gl, out);
     // the light the music throws on the paint
     this.hear.update(f);
-    this.trail.push(this.hear, f.dt);
+    // the night hears slowly: a note swells and fades, it never snaps, and neighboring notes share their light
+    const h = this.hear, q = this.slow, n = SPEC_N, near = (a: Float32Array, k: number) => Math.max(0.75 * a[Math.max(0, k - 1)], a[k], 0.75 * a[Math.min(n - 1, k + 1)]);
+    for (let k = 0; k < n; k++) { q.spec[k] = env(q.spec[k], near(h.spec, k), f.realDt, 0.16, 0.7); q.hit[k] = env(q.hit[k], near(h.hit, k), f.realDt, 0.14, 0.8); }
+    this.trail.push(q, f.dt);
     const c = this.pal.colors.map(lin), m = this.moonPos(scene, A);
     blendAlpha(gl);
     this.pLight.use().f('uSize', 0.0135 * ss).f('uAlpha', 0.92).f('uAspect', A).f('uClock', this.time).f('uLively', lively)
@@ -457,7 +465,7 @@ export const nocturne: ArtworkDef = {
   id: 'nocturne',
   name: 'Nocturne',
   collection: 'Painterly',
-  blurb: 'A swirling night painted in thick dashes. Each star has its own pitch, and when it’s played, rings of light spread from it. The bass comes from the moon, and the lights below follow the song too.',
+  blurb: 'A swirling night painted in thick dashes. Each star has its own pitch and glows a little wider when it’s played. The bass comes from the moon, and the lights below follow the song too.',
   palettes,
   roles: ['Night sky', 'Currents', 'Starlight', 'Earth & cypress', 'Lamplight', 'Green accent'],
   tint: 2,

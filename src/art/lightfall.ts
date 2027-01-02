@@ -31,6 +31,7 @@ const VERT = STRAND_VERT_HEAD + `
 // aB: seed, color mix (0 center .. 1 edge), side (-1 left, 1 right), spare
 uniform float uA, uPx, uSpread, uFlowT, uHalo, uThin;
 uniform int uForm;
+uniform highp int uZero_;
 uniform float uTurn, uHalf;   // uHalf: 0 draws the whole band, -1 and 1 only its left or right half
 out vec4 vL;             // across in line widths, t, alpha, halo width in line widths
 flat out vec4 vS;        // pitch, seed, color mix, spare
@@ -106,21 +107,24 @@ vec4 place(float t) {
 void main() {
   float t = strandT(${SEG}.0), e = 0.006;
   vec2 v = vec2(0.0), tip = vec2(0.0); float bend = 1.0;
-  bool arch = uForm == 2 || uForm == 5;
+  float gTop = 0.5; bool arch = uForm == 2 || uForm == 5;
   if (arch) {
     // the points are spaced by how fast the thread turns, so even an arch seen from its edge is round at the top
     float top = 0.5;
-    for (int i = 0; i < 3; i++) {
-      vec2 p0 = place(top - 0.03).xy, p1 = place(top).xy, p2 = place(top + 0.03).xy;
-      bend = max((2.0 * p1.y - p0.y - p2.y) / 0.0009, 0.3); v = (p2 - p0) / 0.06;
+    for (int i = 0; i < 3 + uZero_; i++) {
+      vec2 q[3];
+      for (int j = 0; j < 3 + uZero_; j++) q[j] = place(top + 0.03 * float(j - 1)).xy;
+      bend = max((2.0 * q[1].y - q[0].y - q[2].y) / 0.0009, 0.3); v = (q[2] - q[0]) / 0.06;
       top = clamp(top + v.y / bend, 0.3, 0.7);
     }
-    tip = place(top).xy;
+    gTop = top;
     float turn = clamp(abs(v.x) / bend, 2e-4, 0.3), k = t * 2.0 - 1.0, far = k < 0.0 ? top : 1.0 - top, z = abs(k) * asinh(far / turn);
     t = clamp(top + sign(k) * turn * sinh(z), 0.0, 1.0);
     e = 0.003;
   }
-  vec4 p = place(t), a = place(max(t - e, 0.0)), b = place(min(t + e, 1.0));
+  vec4 r[4];
+  for (int j = 0; j < 4 + uZero_; j++) r[j] = place(j == 3 ? gTop : clamp(t + e * float(j - 1), 0.0, 1.0));
+  vec4 p = r[1], a = r[0], b = r[2]; tip = r[3].xy;
   vec2 d = b.xy - a.xy;
   vec2 n = vec2(-d.y, d.x) / max(length(d), 1e-7);
   // a line is never thinner than the pixel grid can carry: it gets fainter instead

@@ -41,7 +41,7 @@ Ask the user before adding any dependency. Run it with `npm run dev`; build with
   - `NIGHT-LOG.md`: a detailed log for each round.
   - `BRIEF.md`: the original brief.
 
-## Status: live (round 21 is online)
+## Status: live (round 22 is online)
 The user considers Aetheria finished for the portfolio. Favour fixes over features. `CASE-STUDY.md` holds the portfolio and résumé material. Before relying on it in public, test phones, Safari and a low-end laptop (not done).
 
 ## Current state (end of round 21)
@@ -178,6 +178,14 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
 2. Optional later: one more painterly piece, only if it can be really good.
 
 ## Latest session
+- **2027-01-02 · Claude Code (Opus 5.6) · Round 22: fountains restored, a new Watercolor, a calm Nocturne, and a Reactivity slider that works.** It's on stefantilke.com. Details in NIGHT-LOG.md.
+  - **Light Fall:** round 21 had changed the shape of the fountains, when Stefan only wanted the glitch at the top of the curves gone. The old shape is back (as in `678176c`). Points are spaced by how fast a thread turns, each thread is drawn as two halves, and the glow is a blur. **When Stefan reports a glitch, fix the glitch and leave the look alone.**
+  - **Watercolor** is new: real wet paint (`watercolor.ts`, no longer on `lib/brushwork.ts`, which only Sumi uses now). Water and pigment live in two textures, about 200 small steps a second. Cycle: paint, dry, rinse, blank paper, next one. A new painting never starts while old paint is visible. Edges must stay soft: whether paper gets wet follows a blurred mask, never single cells, or the rims look pixelated.
+  - **Nocturne:** the music's dashes stay close to their star and are mixed with the paint beneath. `slow` in `nocturne.ts` makes notes swell and fade. Stefan wants the Painterly ones chill.
+  - **Reactivity:** `src/audio/react.ts` changes what an artwork hears, before it hears it. 50 is exactly the old behavior, 0 settles to slow averages, 100 makes every difference bigger. Nothing to do in a new artwork.
+  - Not tested: a phone you can hold, Safari, a weak laptop.
+
+## History
 - **2027-01-01 · Claude Code (Opus 5.6) · Round 21: Studio, Spectrum, Sumi and Watercolor are new, and four artworks are fixed.** It's on stefantilke.com. Details in NIGHT-LOG.md.
   - Sumi and Watercolor share a new paint engine, `src/art/lib/brushwork.ts`, and hills in `src/art/lib/hills.ts`. Nothing is simulated: a painting is a list of strokes and petals in order, drawn again every frame, so what is painted can still bend and open with its note. One composed subject per sheet. It takes about 15 seconds to paint, stays a minute, washes away, and the next one is composed anew. `sumi/motifs.ts` and `lib/brush.ts` are gone (git has them).
   - Studio sits on one grid (`plan()` in `studio.ts`), five layouts. Spectrum has eleven styles, four of them new 3D or round ones with solid geometry.
@@ -187,8 +195,6 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
   - **Third pass the same day:** two new songs, Wider Arc and This City Opens, and a new order Stefan chose: Bach, Let the Quiet Have Its Say, Wider Arc, Porch Light, This City Opens, One Honest Hour, then the rest as before. MP3s go to `public/audio` as they come from Suno.
   - **Fourth pass the same day:** Live looks good by itself now. Colors for Drift and Shuffle come from `src/lib/scheme.ts`: all hues turn together in OKLCH, and schemes with olive, violet with green or red with green are thrown out (`clash()`). On the way between two schemes, a green that clashes fades to silver (`soften()`). `ControlDef.evolve` is the range Evolve may use, and Rings has one for Orbit and Tilt, so the rings never go edge-on by themselves. Your own sliders still reach everything. This version is the one on stefantilke.com.
   - Next: Stefan's notes.
-
-## History
 - **2026-12-31, late night · Claude Code (Opus 5.6) · Round 20: Singularity is back to the look Stefan likes.** Rounds 18 and 19 replaced it, when Stefan only wanted it "a bit more reactive to the music". The version from `50e29d5` is restored: smooth disk, one clean ring, quiet sky. Only the light in the disk changed: bass rolls outward as a soft band, and notes orbit as brighter arcs that show on the dark side too. **Don't redesign it again.** The light bending is an approximation, so never write that it uses a physicist's equations. Checked in headless Chrome on an RTX 4090 with a funk-like song and Bach, all four variants. Not tested: a real iPhone, Safari, a low-end laptop. Next: Stefan looks at it.
 
 - **2026-12-31, night · Claude Code (Opus 5.6) · Round 19: Singularity bends light for real, and Impression is painted by the music.** Singularity's threads are gone, because they covered the lensing. It uses the exact light equation for a black hole now, so the disk arches wide over and under it, and the music is in the light that gets bent: one lane of gas per pitch, bass as a bulge that runs around the disk, notes as stars behind the hole. Impression's floating dashes are gone. Every note is a gesture of the brush (`src/art/lib/pulled.ts`): strokes are pulled along their length, stay on the canvas and get painted over. On the pond a note paints a water lily. Nocturne keeps its look, but its dashes are pulled too and dry out in bristles. "How I got here" on stefantilke.com is about the design problem now (CASE-STUDY.md, section 5). Not tested: a real iPhone, Safari, a low-end laptop. Next: the clips of Singularity, Impression and Nocturne in the case study show older versions. Record them again if Stefan says yes.
