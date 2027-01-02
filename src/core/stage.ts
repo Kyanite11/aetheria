@@ -5,7 +5,7 @@
 import { createContext, Program, Target, type GL, type GLCaps } from '../gl/core';
 import { Finisher } from './finish';
 import { Conductor } from '../audio/conductor';
-import { Calm, Reactor } from '../audio/react';
+import { Calm, Reactor, surge } from '../audio/react';
 import type { AudioEngine } from '../audio/engine';
 import type { ArtworkDef, ArtworkInstance, FinishParams, Frame, Palette, Shared } from '../art/types';
 import { hex } from '../art/types';
@@ -461,7 +461,7 @@ export class Stage {
     const draw = (s: Slot, render = true) => {
       const st = this.settingsFor(s.def.id);
       const sp = st.shared.speed * (this.reducedMotion ? 0.5 : 1);
-      const dt = frameDt * sp;
+      const dt = Math.min(0.1, frameDt * sp * surge(this.conductor.out, st.shared.lively));
       s.time += dt;
       const fr = this.frameFor(s, dt, frameDt);
       if (s === cur) curFrame = fr;

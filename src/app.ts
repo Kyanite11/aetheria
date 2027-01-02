@@ -23,7 +23,7 @@ type ThemeMode = 'dark' | 'light';
 
 interface Preset { name: string; s: ArtSettings }
 /** Motion sliders that Evolve may wander: [id, shared key, low, high]. */
-const MOTION_EVOLVE: [string, 'lively' | 'speed', number, number][] = [['motion.lively', 'lively', 0.25, 0.9], ['motion.speed', 'speed', 0.6, 1.45]];
+const MOTION_EVOLVE: [string, 'lively' | 'speed', number, number][] = [['motion.lively', 'lively', 0.25, 0.65], ['motion.speed', 'speed', 0.6, 1.45]];
 
 export class App {
   audio = new AudioEngine();
@@ -849,8 +849,8 @@ export class App {
     body.append(h('div', { class: 'section-label' }, 'Motion'));
     const pct = (v: number) => `${Math.round(v * 100)}`;
     const sh = st.shared;
-    const react = slider({ label: 'Reactivity', hint: 'How dramatically the artwork responds to beats and dynamics', min: 0, max: 1, step: 0.01, value: sh.lively, def: 0.5, format: pct, onInput: (v) => { sh.lively = v; save(); this.evoHold('motion.lively'); } });
-    const speed = slider({ label: 'Speed', hint: 'How fast the picture moves on its own, music or not', min: 0.25, max: 2, step: 0.01, value: sh.speed, def: 1, format: (v) => `${v.toFixed(2)}×`, onInput: (v) => { sh.speed = v; save(); this.evoHold('motion.speed'); } });
+    const react = slider({ label: 'Reactivity', hint: 'How dramatically the artwork responds to beats and dynamics', min: 0, max: 1, step: 0.01, value: sh.lively, def: 0.5, format: pct, onInput: (v) => { st.shared.lively = v; save(); this.evoHold('motion.lively'); } });
+    const speed = slider({ label: 'Speed', hint: 'How fast the picture moves on its own, music or not', min: 0.25, max: 2, step: 0.01, value: sh.speed, def: 1, format: (v) => `${v.toFixed(2)}×`, onInput: (v) => { st.shared.speed = v; save(); this.evoHold('motion.speed'); } });
     this.tuneSliders['motion.lively'] = react;
     this.tuneSliders['motion.speed'] = speed;
     this.wanderToggle(react.el, 'motion.lively', 'Reactivity', false, st);
@@ -858,7 +858,7 @@ export class App {
     if (!adv) {
       body.append(react.el);
     } else body.append(
-      slider({ label: 'Input gain', hint: 'Boost quiet tracks or tame loud ones so visuals sit in the sweet spot', min: 0, max: 1, step: 0.01, value: sh.sensitivity, def: 0.5, format: pct, onInput: (v) => { sh.sensitivity = v; this.audio.extractor.opts.sensitivity = v; save(); } }).el,
+      slider({ label: 'Input gain', hint: 'Boost quiet tracks or tame loud ones so visuals sit in the sweet spot', min: 0, max: 1, step: 0.01, value: sh.sensitivity, def: 0.5, format: pct, onInput: (v) => { st.shared.sensitivity = v; this.audio.extractor.opts.sensitivity = v; save(); } }).el,
       react.el,
       speed.el,
       slider({ label: 'Detail', hint: 'Finer simulation and more particles. Lower it if the picture stutters', min: 0, max: 1, step: 0.01, value: sh.detail, def: 0.5, format: pct, onInput: (v) => {
@@ -937,7 +937,7 @@ export class App {
       st.params[c.id] = discrete ? c.min + Math.floor(Math.random() * (span + 1)) : c.min + span * (0.05 + 0.9 * Math.random());
     }
     if (!lock.motion) {
-      st.shared.lively = 0.2 + 0.7 * Math.random();
+      st.shared.lively = 0.2 + 0.47 * Math.random();
       st.shared.speed = 0.6 + 0.9 * Math.random();
     }
     st.variant = undefined;
@@ -959,7 +959,7 @@ export class App {
       const discrete = c.step === 1 && !!c.format && span <= 4;
       st.params[c.id] = discrete ? st.params[c.id] ?? c.default : clamp(c.default + rng.gauss() * span * 0.16, c.min + span * 0.1, c.max - span * 0.1);
     }
-    st.shared.lively = clamp(0.5 + rng.gauss() * 0.15, 0.2, 0.85);
+    st.shared.lively = clamp(0.5 + rng.gauss() * 0.1, 0.2, 0.67);
     st.shared.speed = clamp(1 + rng.gauss() * 0.15, 0.7, 1.4);
     this.settings.set(a.id, st);
     this.applyTheme();

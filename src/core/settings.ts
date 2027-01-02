@@ -49,7 +49,8 @@ export class Settings {
   get(id: string): ArtSettings {
     let s = this.all[id];
     if (!s) { s = this.defaults(id); this.all[id] = s; }
-    s.shared = { ...DEFAULT_SHARED, ...s.shared };
+    // keep the same object: the sliders hold on to it, and a fresh copy here would cut them off from the artwork
+    s.shared = Object.assign(s.shared ?? {}, { ...DEFAULT_SHARED, ...s.shared });
     return s;
   }
   set(id: string, s: ArtSettings) { this.all[id] = s; this.save(); }

@@ -17,6 +17,9 @@
 - **Cost at 1920x1080:** Marbling 2.2 to 2.9 ms (72 drops, was 56), Watercolor 0.4.
 - **Checked:** every Watercolor variant for 24 to 48 seconds (longest pause without paint 0.2 s, 0.6 in Glazes), phone size, music paused, gallery tile, all six Marbling variants.
 
+**Third pass the same day, published**
+- **Reactivity does something now.** The slider moved, but the artwork never got its value, and Speed had the same bug. The earlier test set the value in code and missed it. Dragged for real now on Fluid, Marbling, Nocturne, Light Fall, Corona and Horizon: each one moves clearly more at 100 than at 0.
+
 ## Round 21 · Studio, Spectrum, Sumi, Watercolor (2027-01-01), not published yet
 Stefan's voice note: make Studio beautiful and consistent, same idea. Smooth the fountain tops in Light Fall. Blend Marbling's thin lines. Put ground under Night Drive's city. Improve Spectrum and add to it. Corona's red fire a bit bigger and livelier. And Sumi and Watercolor never satisfied, so see what's possible. The koi pond stays.
 - **Studio:** every instrument sits on one grid with the same margin and gap. Layouts Console, Meter bridge, Scope, Waterfall and the new Rack.

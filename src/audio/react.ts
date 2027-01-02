@@ -9,8 +9,11 @@
 import { SPEC_N, WAVE_N, emptyFeatures, type AudioFeatures } from './features';
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-/** How much of every difference is left: 0.08 at 0, 1 at 50, 1.7 at 100. */
-export const reactGain = (lively: number) => (lively <= 0.5 ? mix(0.08, 1, Math.max(0, lively) * 2) : mix(1, 1.7, (Math.min(1, lively) - 0.5) * 2));
+/** How much of every difference is left: none at 0, 1 at 50, 3.5 at 100. */
+export const reactGain = (lively: number) => (lively <= 0.5 ? Math.max(0, lively) * 2 : mix(1, 3.5, (Math.min(1, lively) - 0.5) * 2));
+
+/** Past 50 the music also pushes time itself: everything an artwork moves surges on loud moments and hits. 1 up to 50. */
+export const surge = (a: AudioFeatures, lively: number) => 1 + Math.max(0, lively - 0.5) * 2 * (1.4 * a.energyFast + 1.6 * a.kick);
 
 /** Slow averages of the music, shared by everything on screen. Update once a frame. */
 export class Calm {
@@ -31,13 +34,13 @@ export class Reactor {
   private wave = new Float32Array(WAVE_N);
   apply(a: AudioFeatures, calm: Calm, lively: number): AudioFeatures {
     if (Math.abs(lively - 0.5) < 0.004) return a;
-    const g = reactGain(lively), o = this.out, top = g > 1 ? 1.25 : 1;
+    const g = reactGain(lively), o = this.out, top = Math.min(2, 0.6 + 0.4 * Math.max(1, g));
     // around a slow average, and around nothing for the things that are hits
     const about = (x: number, base: number) => Math.min(top, Math.max(0, base + (x - base) * g)), hit = (x: number) => Math.min(top, x * g);
     const spectrum = o.spectrum, bands = o.bands;
     for (let i = 0; i < SPEC_N; i++) spectrum[i] = about(a.spectrum[i], calm.spectrum[i]);
     for (let i = 0; i < 6; i++) bands[i] = about(a.bands[i], calm.bands[i]);
-    for (let i = 0; i < WAVE_N; i++) this.wave[i] = a.wave[i] * (g > 1 ? mix(1, g, 0.7) : mix(0.15, 1, g));
+    for (let i = 0; i < WAVE_N; i++) this.wave[i] = a.wave[i] * (g > 1 ? mix(1, g, 0.6) : g);
     Object.assign(o, a, {
       spectrum, bands, wave: this.wave,
       kick: hit(a.kick), snap: hit(a.snap), onsetEnv: hit(a.onsetEnv), onsetStrength: hit(a.onsetStrength),

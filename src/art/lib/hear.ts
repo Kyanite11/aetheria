@@ -34,7 +34,7 @@ export class Hear {
   update(f: Frame) {
     const s = f.audio.spectrum, n = SPEC_N, dt = Math.max(1e-4, f.realDt), lively = f.shared.lively;
     // the Reactivity slider: 1 at 50, and past 50 the strongest peaks may stand out of the frame they fill at 50
-    const react = lively <= 0.5 ? 0.3 + 1.4 * lively : 1 + 1.3 * (lively - 0.5), most = lively <= 0.5 ? 1 : 1 + 0.6 * (lively - 0.5);
+    const react = lively <= 0.5 ? 2 * lively : 1 + 3 * (lively - 0.5), most = lively <= 0.5 ? 1 : 1 + 1.4 * (lively - 0.5);
     let top = 0, hTop = 0;
     if (!this.begun) { this.begun = true; this.slow.set(s); } // nothing counts as struck in the first frame
     for (let k = 0; k < n; k++) {
