@@ -19,6 +19,7 @@
 
 **Third pass the same day, published**
 - **Reactivity does something now.** The slider moved, but the artwork never got its value, and Speed had the same bug. The earlier test set the value in code and missed it. Dragged for real now on Fluid, Marbling, Nocturne, Light Fall, Corona and Horizon: each one moves clearly more at 100 than at 0.
+- **Then tuned by Stefan:** 100 is 2x (3.5x was too much), 0 is a low setting and no longer nothing, it's last in Motion, and Evolve doesn't touch it unless its own toggle is on. Checked by dragging and with Evolve running for 24 seconds.
 
 ## Round 21 · Studio, Spectrum, Sumi, Watercolor (2027-01-01), not published yet
 Stefan's voice note: make Studio beautiful and consistent, same idea. Smooth the fountain tops in Light Fall. Blend Marbling's thin lines. Put ground under Night Drive's city. Improve Spectrum and add to it. Corona's red fire a bit bigger and livelier. And Sumi and Watercolor never satisfied, so see what's possible. The koi pond stays.

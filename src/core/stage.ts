@@ -5,7 +5,7 @@
 import { createContext, Program, Target, type GL, type GLCaps } from '../gl/core';
 import { Finisher } from './finish';
 import { Conductor } from '../audio/conductor';
-import { Calm, Reactor, surge } from '../audio/react';
+import { Calm, Reactor, reactivity, surge } from '../audio/react';
 import type { AudioEngine } from '../audio/engine';
 import type { ArtworkDef, ArtworkInstance, FinishParams, Frame, Palette, Shared } from '../art/types';
 import { hex } from '../art/types';
@@ -355,10 +355,10 @@ export class Stage {
     s.inst.setPalette?.(shown);
     const params: Record<string, number> = {};
     for (const c of s.def.controls) params[c.id] = st.params[c.id] ?? c.default;
-    const w = this.canvas.width, h = this.canvas.height;
+    const w = this.canvas.width, h = this.canvas.height, lively = reactivity(st.shared.lively);
     return {
-      time: s.time, dt, realDt, audio: s.react.apply(this.conductor.out, this.calm, st.shared.lively), listening: !this.ambient,
-      shared: st.shared, params, palette: shown, motion: this.reducedMotion ? 0.5 : 1,
+      time: s.time, dt, realDt, audio: s.react.apply(this.conductor.out, this.calm, lively), listening: !this.ambient,
+      shared: { ...st.shared, lively }, params, palette: shown, motion: this.reducedMotion ? 0.5 : 1,
       rest: this.ambient ? 0 : 1 - this.conductor.playing,
       width: w, height: h, aspect: w / h,
       orbit: this.orbitFor(s, params.camDrift),
@@ -461,7 +461,7 @@ export class Stage {
     const draw = (s: Slot, render = true) => {
       const st = this.settingsFor(s.def.id);
       const sp = st.shared.speed * (this.reducedMotion ? 0.5 : 1);
-      const dt = Math.min(0.1, frameDt * sp * surge(this.conductor.out, st.shared.lively));
+      const dt = Math.min(0.1, frameDt * sp * surge(this.conductor.out, reactivity(st.shared.lively)));
       s.time += dt;
       const fr = this.frameFor(s, dt, frameDt);
       if (s === cur) curFrame = fr;

@@ -9,11 +9,14 @@
 import { SPEC_N, WAVE_N, emptyFeatures, type AudioFeatures } from './features';
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-/** How much of every difference is left: none at 0, 1 at 50, 3.5 at 100. */
-export const reactGain = (lively: number) => (lively <= 0.5 ? Math.max(0, lively) * 2 : mix(1, 3.5, (Math.min(1, lively) - 0.5) * 2));
+/** How much of every difference is left: 1 at 50, 2 at 100. */
+export const reactGain = (lively: number) => (lively <= 0.5 ? Math.max(0, lively) * 2 : mix(1, 2, (Math.min(1, lively) - 0.5) * 2));
+
+/** What the slider's 0..1 means to the artworks: its lowest end still reacts a little (like 20), 50 and up are as they say. */
+export const reactivity = (slider: number) => (slider < 0.5 ? 0.2 + 0.6 * Math.max(0, slider) : Math.min(1, slider));
 
 /** Past 50 the music also pushes time itself: everything an artwork moves surges on loud moments and hits. 1 up to 50. */
-export const surge = (a: AudioFeatures, lively: number) => 1 + Math.max(0, lively - 0.5) * 2 * (1.4 * a.energyFast + 1.6 * a.kick);
+export const surge = (a: AudioFeatures, lively: number) => 1 + Math.max(0, lively - 0.5) * 2 * (0.55 * a.energyFast + 0.65 * a.kick);
 
 /** Slow averages of the music, shared by everything on screen. Update once a frame. */
 export class Calm {
@@ -48,7 +51,7 @@ export class Reactor {
       energySlow: g > 1 ? Math.min(1, a.energySlow * mix(1, g, 0.35)) : a.energySlow * mix(0.55, 1, g),
       // near 0 only the strongest notes still count as events
       onset: a.onset && a.onsetStrength >= (0.5 - lively) * 1.5,
-      bigMoment: a.bigMoment && lively > 0.2,
+      bigMoment: a.bigMoment,
     });
     return o;
   }

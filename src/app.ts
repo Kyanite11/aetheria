@@ -304,9 +304,9 @@ export class App {
     if (!this.stage.ambient && this.stage.conductor.playing < 0.5) return;
     const rnd = Math.random;
     if (ev.on) {
-      // Motion: Reactivity and Speed wander gently too (within a tasteful range)
+      // Motion: Speed wanders gently too. Reactivity is fine-tuned by hand, so it only joins when its own toggle was clicked
       for (const [id, key, lo, hi] of MOTION_EVOLVE) {
-        if (!this.evolving(ev, id, false) || (E.held[id] ?? 0) > E.clock) continue;
+        if (!this.evolving(ev, id, id === 'motion.lively') || (E.held[id] ?? 0) > E.clock) continue;
         if (!(E.next[id] > E.clock) || !Number.isFinite(E.target[id])) {
           E.target[id] = lo + (hi - lo) * rnd();
           E.next[id] = E.clock + 12 + 16 * rnd();
@@ -759,7 +759,7 @@ export class App {
           h('div', { class: 'live-title' }, 'Live', h('span', { class: 'live-badge' }, h('i', { class: 'dot', 'aria-hidden': 'true' }), badgeText)),
           h('div', { class: 'live-sub' }, 'Keep the artwork evolving while music plays')),
         h('div', { class: 'live-grid' },
-          pill('Evolve sliders', 'Every slider except the Look drifts smoothly while music plays. Each slider has its own on/off', () => evo().on, () => { st.evolve = { ...evo(), on: !evo().on }; }),
+          pill('Evolve sliders', 'The sliders drift smoothly while music plays, except Reactivity and the Look. Each slider has its own on/off', () => evo().on, () => { st.evolve = { ...evo(), on: !evo().on }; }),
           pill('Drift colors', 'Colors slowly invent and glide to new schemes', () => !!evo().drift, () => { const was = !!evo().drift; st.evolve = { ...evo(), drift: !was }; if (was) this.stage.previewPalette(null); }),
           pill('Cycle palettes', 'Step smoothly through built-in palettes over time', () => !!evo().palettes, () => { st.evolve = { ...evo(), palettes: !evo().palettes }; }),
           pill('Auto tour', 'Switch to another artwork every few minutes on a big moment', () => prefs.get('tour', false), () => { prefs.set('tour', !prefs.get('tour', false)); this.tourAt = 0; })));
@@ -853,19 +853,19 @@ export class App {
     const speed = slider({ label: 'Speed', hint: 'How fast the picture moves on its own, music or not', min: 0.25, max: 2, step: 0.01, value: sh.speed, def: 1, format: (v) => `${v.toFixed(2)}×`, onInput: (v) => { st.shared.speed = v; save(); this.evoHold('motion.speed'); } });
     this.tuneSliders['motion.lively'] = react;
     this.tuneSliders['motion.speed'] = speed;
-    this.wanderToggle(react.el, 'motion.lively', 'Reactivity', false, st);
+    this.wanderToggle(react.el, 'motion.lively', 'Reactivity', true, st);
     this.wanderToggle(speed.el, 'motion.speed', 'Speed', false, st);
     if (!adv) {
       body.append(react.el);
     } else body.append(
       slider({ label: 'Input gain', hint: 'Boost quiet tracks or tame loud ones so visuals sit in the sweet spot', min: 0, max: 1, step: 0.01, value: sh.sensitivity, def: 0.5, format: pct, onInput: (v) => { st.shared.sensitivity = v; this.audio.extractor.opts.sensitivity = v; save(); } }).el,
-      react.el,
       speed.el,
       slider({ label: 'Detail', hint: 'Finer simulation and more particles. Lower it if the picture stutters', min: 0, max: 1, step: 0.01, value: sh.detail, def: 0.5, format: pct, onInput: (v) => {
         sh.detail = v; save();
         clearTimeout(this.detailTimer);
         this.detailTimer = window.setTimeout(() => this.stage.reloadIfTierChanged(), 500);
       } }).el,
+      react.el,
     );
 
     if (adv) {
