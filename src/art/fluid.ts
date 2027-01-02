@@ -9,6 +9,7 @@
 import { PRELUDE, PingPong, Target, blit, carry, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { env, SPEC_N } from '../audio/features';
+import { reactPush } from '../audio/react';
 import { Hear } from './lib/hear';
 
 const NE = 16;   // emitters
@@ -228,7 +229,7 @@ class Fluid implements ArtworkInstance {
     const a = f.audio;
     const size = this.h / 430;   // velocities are in cells per second
     this.hear.update(f);
-    const lively = 0.4 + f.shared.lively * 1.2;
+    const lively = 0.4 + f.shared.lively * 1.2, push = reactPush(f.shared.lively, 0.5, 1.6), pour = reactPush(f.shared.lively, 0.5, 1.1);
     const dt = Math.min(f.dt, 0.033) * f.motion;
     for (let k = 0; k < SPEC_N; k++) this.sm[k] = env(this.sm[k], a.spectrum[k], f.realDt, 0.03, 0.15);
     // how freshly the pitches k0..k0+n were struck
@@ -428,7 +429,7 @@ class Fluid implements ArtworkInstance {
 
       // a struck note pushes harder and pours a brighter breath of its own color right there
       const st = on * (mode === 6 || mode === 9 ? 0 : struck(k0, mode === 4 ? 14 : 4)) * lively;
-      const force = on * (0.9 * st + vFloor * vFloor * 1.9 + (kickHit && mode !== 7 && mode !== 9 ? 1.45 * a.kick : 0)) * lively * 8500 * size;
+      const force = on * (0.9 * st + vFloor * vFloor * 1.9 + (kickHit && mode !== 7 && mode !== 9 ? 1.45 * a.kick : 0)) * lively * push * 8500 * size;
       this.pv.set([x, y, 0.00055 * rad, on], i * 4);
       this.cv.set([vx * force * dt, vy * force * dt, 0, 0], i * 4);
 
@@ -440,8 +441,8 @@ class Fluid implements ArtworkInstance {
       const dyeRgb = paper > 0.5
         ? [Math.max(0.08, 1 - col[0]) * 2.6, Math.max(0.08, 1 - col[1]) * 2.6, Math.max(0.08, 1 - col[2]) * 2.6]
         : col;
-      const amt = on * (0.04 + v * v * 1.15) * dt * 10.5 * (0.65 + inkParam * 1.1) * (mode === 6 ? 2.2 : mode === 9 ? 0.3 : mode === 8 ? 1.1 : mode === 10 ? 1.3 : mode === 3 ? 1.6 : mode === 1 ? 1.7 : mode === 11 ? 0.9 : mode === 5 ? 1.6 : mode === 7 ? (kickHit ? 1.2 : 0.25) : mode === 4 ? 3.2 : 1);
-      const drop = st * dt * (paper ? 3 : 7) * (0.4 + inkParam) * (mode === 0 ? 0.8 : 1);
+      const amt = on * pour * (0.04 + v * v * 1.15) * dt * 10.5 * (0.65 + inkParam * 1.1) * (mode === 6 ? 2.2 : mode === 9 ? 0.3 : mode === 8 ? 1.1 : mode === 10 ? 1.3 : mode === 3 ? 1.6 : mode === 1 ? 1.7 : mode === 11 ? 0.9 : mode === 5 ? 1.6 : mode === 7 ? (kickHit ? 1.2 : 0.25) : mode === 4 ? 3.2 : 1);
+      const drop = st * push * dt * (paper ? 3 : 7) * (0.4 + inkParam) * (mode === 0 ? 0.8 : 1);
       this.pd.set([x, y, (0.00032 + 0.00045 * v) * rad, on], i * 4);
       this.cd.set([dyeRgb[0] * (amt + drop), dyeRgb[1] * (amt + drop), dyeRgb[2] * (amt + drop), 0], i * 4);
     }

@@ -12,11 +12,12 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** How much of every difference is left: 1 at 50, 2 at 100. */
 export const reactGain = (lively: number) => (lively <= 0.5 ? Math.max(0, lively) * 2 : mix(1, 2, (Math.min(1, lively) - 0.5) * 2));
 
-/** What the slider's 0..1 means to the artworks: its lowest end still reacts a little (like 20), 50 and up are as they say. */
-export const reactivity = (slider: number) => (slider < 0.5 ? 0.2 + 0.6 * Math.max(0, slider) : Math.min(1, slider));
+/** The slider's 0..1 as the artworks get it. Narrow on purpose: this value is used here, in `Hear` and again inside many
+ *  artworks, so it multiplies with itself. 0 is a calmer version of the picture and 100 a livelier one, never an extreme. */
+export const reactivity = (slider: number) => 0.35 + 0.3 * Math.min(1, Math.max(0, slider));
 
-/** Past 50 the music also pushes time itself: everything an artwork moves surges on loud moments and hits. 1 up to 50. */
-export const surge = (a: AudioFeatures, lively: number) => 1 + Math.max(0, lively - 0.5) * 2 * (0.55 * a.energyFast + 0.65 * a.kick);
+/** For artworks where the slider hardly shows by itself: `low` at 0, 1 at 50, `high` at 100. Takes the value from `reactivity`. */
+export const reactPush = (lively: number, low: number, high: number) => { const u = Math.max(-1, Math.min(1, (lively - 0.5) / 0.15)); return u < 0 ? 1 + (1 - low) * u : 1 + (high - 1) * u; };
 
 /** Slow averages of the music, shared by everything on screen. Update once a frame. */
 export class Calm {

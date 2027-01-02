@@ -14,6 +14,7 @@ import { PRELUDE, Target, blit, type Program } from '../gl/core';
 import { lin, type ArtContext, type ArtworkDef, type ArtworkInstance, type Frame, type Palette } from './types';
 import { Rng, clamp } from '../lib/rng';
 import { SPEC_N } from '../audio/features';
+import { reactPush } from '../audio/react';
 import { Hear } from './lib/hear';
 import { Instances, QUAD_VERT_HEAD, blendAdd, blendOff } from './lib/gfx';
 
@@ -400,18 +401,18 @@ class Watercolor implements ArtworkInstance {
 
   // ---------------------------------------------------------------- time
   private paint(f: Frame, dt: number, lively: number) {
-    const h = this.hear, a = f.audio, awake = 1 - (f.rest ?? 0), r = this.rng, pv = this.ctx.preview;
+    const h = this.hear, a = f.audio, push = reactPush(f.shared.lively, 0.55, 1.5), awake = 1 - (f.rest ?? 0), r = this.rng, pv = this.ctx.preview;
     this.clock += dt * awake; this.time += dt; this.since += dt; this.rest += dt * awake;
     const loud = clamp(0.35 * h.energy + 0.75 * a.energyFast * lively, 0, 1.2);
     if (!this.strokes.length) this.next();
     // a narrow sheet has less room, so the brush takes its time there
     const pace = Math.min(1, 0.28 + 0.45 * this.A);
-    this.sweep(dt * awake * 0.30 * (0.35 + 1.5 * loud) * pace, loud);
+    this.sweep(dt * awake * 0.30 * (0.35 + 1.5 * loud * push) * pace, loud);
     // the strongest new note of this moment
     let best = -1, top = 0;
     for (let k = 0; k < SPEC_N; k++) { const j = h.hit[k] - this.was[k]; if (j > top) { top = j; best = k; } this.was[k] += (h.hit[k] - this.was[k]) * (h.hit[k] > this.was[k] ? 1 : 0.2); }
-    const gap = this.form === GLAZES ? 0.5 / pace : this.form === RUNS ? 0.28 : 0.13;
-    if (best >= 0 && top * (0.6 + 0.4 * lively) > 0.10 && this.since > gap && awake > 0.5) { this.since = 0; this.note(best / (SPEC_N - 1), clamp(h.hit[best] * (0.5 + 0.5 * lively))); }
+    const gap = this.form === GLAZES ? 0.5 / pace : (this.form === RUNS ? 0.28 : 0.13) / push;
+    if (best >= 0 && top * (0.6 + 0.4 * lively) > 0.10 && this.since > gap && awake > 0.5) { this.since = 0; this.note(best / (SPEC_N - 1), clamp(h.hit[best] * (0.5 + 0.5 * lively) * push)); }
     // the softest passages still get a mark now and then
     else if (this.since > (this.form === GLAZES ? 0.9 : pv ? 0.6 : 2.2) && awake > 0.5) { this.since = 0; this.note(r.next(), 0.35); }
     if (a.kick > 0.6 && this.kicked < 0.3 && awake > 0.5 && this.form !== GLAZES && r.chance(0.35 * lively)) this.spatter(a.kick);
