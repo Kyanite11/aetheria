@@ -5,10 +5,17 @@
 - **Watercolor:** wet paint that flows, mixes, settles and dries (after Curtis et al., 1997). Wet in wet, Glazes, Strata, Runs, One line, Dry brush. Still 6 variants and 6 palettes.
 - **Nocturne:** Stefan found the starbursts too much. Small glows now.
 - **Reactivity:** measured how much the picture moves at 0, 50 and 100, for all 55. Before, most went up by 1.1 to 1.5 times from 0 to 100. Now: Fluid 1.0 to 3.3, Currents 1.3 to 5.2, Strings 1.7 to 3.2, Spectrum 1.3 to 2.6. A few barely change in that number (Wave, Cymatics, Nocturne, Impression, Watercolor), because they move by themselves or slowly, but next to each other the pictures at 0 and 100 differ clearly.
-- **Checked against the version Stefan approved (`4e3b123`):** Marbling, Corona and Night Drive only have the small changes from Stefan's notes.
+- **Checked against the version Stefan approved (`4e3b123`):** Corona and Night Drive only have the small changes from Stefan's notes. Marbling passed this check too, and that was wrong (see below).
 - **Learned:** pixelated rims come from deciding wet or dry per cell. Decide it from a blurred mask. Each cell may never give away more than it has, or the paint turns black (limit 0.13 per side plus 0.10 mixing). The finish has a soft shoulder that bleaches paper above about 0.82, so paper stays below it. Reading the music for three moments inside `light()` took Direct3D 11.8 s to build, reading it once afterwards 1.8 s (4.6 before this round).
 - **Cost at 1920x1080:** Watercolor 0.5 ms, Nocturne 0.3, Light Fall 0.3.
 - **Checked:** all six Watercolor variants through whole cycles (at most 0.03 of paint left when a new one starts), phone size, gallery tiles, all four Nocturne scenes, build.
+
+**Second pass the same day, published**
+- **Watercolor** paints without a break. Before, it painted, then waited about 15 seconds to dry and rinse. New variant Brushstrokes, and it's the first one. Wet in wet is the last. 7 variants, 6 palettes.
+- **Marbling** has its rings and colors back. Single pictures looked fine because rings only vanish where they get thin, and ink only vanishes over time. Compare the same frame with and without a change, and watch it run.
+- **Learned:** taking turns between straight and diagonal neighbors lets a zigzag grow along the grid. A cell that stands out from both neighbors now gives way by 0.11 per step. `teeth.mjs` in the site's `tools/capture/aetheria` counts zigzags in the wet paint: up to 126 before, mostly 0 to 12 now, with one short moment at 67 in Runs.
+- **Cost at 1920x1080:** Marbling 2.2 to 2.9 ms (72 drops, was 56), Watercolor 0.4.
+- **Checked:** every Watercolor variant for 24 to 48 seconds (longest pause without paint 0.2 s, 0.6 in Glazes), phone size, music paused, gallery tile, all six Marbling variants.
 
 ## Round 21 · Studio, Spectrum, Sumi, Watercolor (2027-01-01), not published yet
 Stefan's voice note: make Studio beautiful and consistent, same idea. Smooth the fountain tops in Light Fall. Blend Marbling's thin lines. Put ground under Night Drive's city. Improve Spectrum and add to it. Corona's red fire a bit bigger and livelier. And Sumi and Watercolor never satisfied, so see what's possible. The koi pond stays.

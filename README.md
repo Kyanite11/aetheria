@@ -8,7 +8,7 @@ Living artworks for music, running in the browser. People once thought light tra
 
 ## What's inside
 
-- **55 real-time WebGL2 artworks** across 9 collections, with 326 named variants, 323 curated palettes, and live controls for shaping motion, color, and feel.
+- **55 real-time WebGL2 artworks** across 9 collections, with 327 named variants, 323 curated palettes, and live controls for shaping motion, color, and feel.
 - **Zero runtime dependencies:** raw WebGL2 shaders, Web Audio API analysis, and TypeScript bundled with Vite.
 - **Private and offline-ready:** no backend, no accounts, and no tracking. Audio stays on your device, and the app installs as a PWA that works offline after the first visit.
 - **Desktop and phone UX:** full gallery with live previews, ambient fullscreen mode, live drift/auto-tour, and touch-friendly controls on mobile.

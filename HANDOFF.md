@@ -44,8 +44,8 @@ Ask the user before adding any dependency. Run it with `npm run dev`; build with
 ## Status: live (round 22 is online)
 The user considers Aetheria finished for the portfolio. Favour fixes over features. `CASE-STUDY.md` holds the portfolio and résumé material. Before relying on it in public, test phones, Safari and a low-end laptop (not done).
 
-## Current state (end of round 21)
-- There are **55 active artworks** in nine groups (326 variants, 323 palettes, 347 visible controls):
+## Current state (end of round 22)
+- There are **55 active artworks** in nine groups (327 variants, 323 palettes, 347 visible controls):
   - Flow 8: fluid, paint, silk, lightfall, kaleido, attractor, cymatics, embers
   - Living Light 3: medusa, comb, sparkle
   - Line 11: harmonics, loom, currents, wisp, strings, slipstream, wave, ridges, contours, mesh, scope
@@ -57,7 +57,7 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
   - Meters 3: spectrum, vinyl, studio
 - Ids that differ from their file: `mesh` is meshgrid.ts, `ridges` is waterfall.ts. Names that differ from their id: Jellyfish `medusa`, Soap Film `iris`, Sunflower `phyllo`, Fractal `julia`, Turntable `vinyl`, Voyage `deco`.
 - Retired: bloom, wash, calligraphy, codex, murmuration, harmonograph, corridor, terrain, feathers, mandala (code kept), rain (file removed, replaced by lanterns).
-- **New shared code:** `lib/brushwork.ts` (brush strokes, petals, paper, and how a painting starts and ends) and `lib/hills.ts` for Sumi and Watercolor, `lib/hear.ts` (peaks and struck notes per pitch, and `Trail`, their last seconds as a texture), `lib/print.ts` (posters), `lib/vectorwire.ts` and `lib/orbwires.ts` (crisp lines), `lib/echo.ts`, `lib/solid.ts` (3D), `lib/jelly.ts`, `lib/nightgl.ts`, `lib/product.ts` (Turntable).
+- **New shared code:** `lib/brushwork.ts` (brush strokes, petals, paper, and how a painting starts and ends) and `lib/hills.ts` for Sumi, `lib/hear.ts` (peaks and struck notes per pitch, and `Trail`, their last seconds as a texture), `lib/print.ts` (posters), `lib/vectorwire.ts` and `lib/orbwires.ts` (crisp lines), `lib/echo.ts`, `lib/solid.ts` (3D), `lib/jelly.ts`, `lib/nightgl.ts`, `lib/product.ts` (Turntable).
 - **Round 14b** (details in NIGHT-LOG):
   - New demo music.
   - Evolve rules: continuous sliders and camera evolve; option controls are opt-in and dissolve via `Stage.holdAndFade()`. No panel shift.
@@ -180,7 +180,8 @@ The user considers Aetheria finished for the portfolio. Favour fixes over featur
 ## Latest session
 - **2027-01-02 · Claude Code (Opus 5.6) · Round 22: fountains restored, a new Watercolor, a calm Nocturne, and a Reactivity slider that works.** It's on stefantilke.com. Details in NIGHT-LOG.md.
   - **Light Fall:** round 21 had changed the shape of the fountains, when Stefan only wanted the glitch at the top of the curves gone. The old shape is back (as in `678176c`). Points are spaced by how fast a thread turns, each thread is drawn as two halves, and the glow is a blur. **When Stefan reports a glitch, fix the glitch and leave the look alone.**
-  - **Watercolor** is new: real wet paint (`watercolor.ts`, no longer on `lib/brushwork.ts`, which only Sumi uses now). Water and pigment live in two textures, about 200 small steps a second. Cycle: paint, dry, rinse, blank paper, next one. A new painting never starts while old paint is visible. Edges must stay soft: whether paper gets wet follows a blurred mask, never single cells, or the rims look pixelated.
+  - **Watercolor** is new: real wet paint (`watercolor.ts`, no longer on `lib/brushwork.ts`, which only Sumi uses now). Water and pigment live in two textures, about 200 small steps a second. **The brush never stops**, which is what Stefan had meant all along: paint that has been dry for a moment fades (`uFade`) while the next stroke goes where the sheet has been empty the longest (`free()`). No drying pause, no rinse, no blank sheet. It opens on Brushstrokes, plain strokes on paper. Edges must stay soft: decide from the blurred mask, never cell by cell.
+  - **Marbling:** round 21's closing pass against light hairs also ate whole rings and chunks. It's gone, and the drawing is the one from `0858ea1`. Only in Stones and Combed, a hair of water under about 2 pixels between two inks closes (`uHair`). The oldest ink shrinks a little with every new note and no longer fades out in two seconds.
   - **Nocturne:** the music's dashes stay close to their star and are mixed with the paint beneath. `slow` in `nocturne.ts` makes notes swell and fade. Stefan wants the Painterly ones chill.
   - **Reactivity:** `src/audio/react.ts` changes what an artwork hears, before it hears it. 50 is exactly the old behavior, 0 settles to slow averages, 100 makes every difference bigger. Nothing to do in a new artwork.
   - Not tested: a phone you can hold, Safari, a weak laptop.
